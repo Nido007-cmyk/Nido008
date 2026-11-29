@@ -10,7 +10,7 @@
     "@tesseract.js-data/spa": "1.0.0",
     "better-sqlite3-multiple-ciphers": "13.1.1",
     "classnames": "^2.5.1",
-    "electron-updater": "7.0.0-alpha.13",
+    "electron-updater": "7.0.0-alpha.14",
     "highlight.js": "^11.12.0",
     "markdown-it": "^14.3.3",
     "node-llama-cpp": "^3.22.3",
