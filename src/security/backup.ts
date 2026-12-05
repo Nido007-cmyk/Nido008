@@ -418,11 +418,7 @@ export async function createBackup(opts: {
     // con la grafía de la plataforma. La lectura ya admitía las dos
     // (entryPathSegments), pero la vista previa y el censo de
     // entradas comparan por el nombre canónico.
-<<<<<<< HEAD
-    const entryPath = rawEntryPath.split(/[\\/]/).join("/");
-=======
     const entryPath = canonicalEntryPath(rawEntryPath);
->>>>>>> main
     const bytes = readFileSync(absPath);
     entries.push({ path: entryPath, bytes: bytes.length, sha256: sha256Hex(bytes), sha256Kind: "bytes" });
     payloads.push(bytes);
