@@ -382,6 +382,15 @@ export function readBackupContainer(srcPath: string): ReadContainer {
  * Antes de leer los bytes, cada base se consolida (checkpoint) para
  * que el respaldo no dependa de un -wal suelto.
  */
+/**
+ * La forma canónica de un nombre de entrada: los segmentos unidos con
+ * «/», sea cual sea la grafía de la plataforma que lo escribió
+ * (path.relative en Windows escribe «\\»).
+ */
+export function canonicalEntryPath(raw: string): string {
+  return raw.split(/[\\/]/).join("/");
+}
+
 export async function createBackup(opts: {
   dir: string;
   dbNames: string[];
@@ -401,7 +410,15 @@ export async function createBackup(opts: {
   const keyWrap = await new PasswordCustodyProvider(backupPassword).wrap(dek);
   const entries: BackupManifestEntry[] = [];
   const payloads: Buffer[] = [];
-  const addFile = (absPath: string, entryPath: string) => {
+  const addFile = (absPath: string, rawEntryPath: string) => {
+    // El nombre de entrada se escribe SIEMPRE en su forma canónica,
+    // con «/» (auditoría n.º 3 de Claude a PC, medido en la máquina
+    // Windows de la CI): los nombres llegan de path.relative, que en
+    // Windows escribe «store\nido_memory.db», y el manifiesto salía
+    // con la grafía de la plataforma. La lectura ya admitía las dos
+    // (entryPathSegments), pero la vista previa y el censo de
+    // entradas comparan por el nombre canónico.
+    const entryPath = canonicalEntryPath(rawEntryPath);
     const bytes = readFileSync(absPath);
     entries.push({ path: entryPath, bytes: bytes.length, sha256: sha256Hex(bytes), sha256Kind: "bytes" });
     payloads.push(bytes);

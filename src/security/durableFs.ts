@@ -74,9 +74,21 @@ export function syncDir(dir: string, deps: DurableFsDeps = realDeps): void {
   }
 }
 
-/** Sincroniza un fichero ya escrito, antes de cualquier rename. */
+/**
+ * Sincroniza un fichero ya escrito, antes de cualquier rename.
+ *
+ * El fichero se abre en lectura-escritura («r+»), no en solo lectura:
+ * en Windows, fsync es FlushFileBuffers, que exige un descriptor con
+ * permiso de escritura, y sobre uno abierto con «r» falla con EPERM.
+ * Medido en la máquina Windows de la CI (auditoría n.º 3 de Claude a
+ * PC): con «r», TODA escritura durable fallaba en Windows (la creación
+ * de la bóveda incluida: initializeVault → writeVaultBlob). En POSIX,
+ * «r+» sincroniza igual que «r»; el fichero es el temporal que esta
+ * misma pieza acaba de escribir, o la base que SQLite dejó cerrada, así
+ * que el permiso de escritura existe siempre.
+ */
 function syncFile(filePath: string, deps: DurableFsDeps): void {
-  const fd = deps.openSync(filePath, "r");
+  const fd = deps.openSync(filePath, "r+");
   try {
     deps.fsyncSync(fd);
   } finally {
