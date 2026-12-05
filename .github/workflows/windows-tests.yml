@@ -26,8 +26,15 @@ jobs:
         env:
           NIDO_TEST_ALLOW_MISSING_RESOURCES: "1"
         run: npx vitest run --reporter=json --outputFile=win-report.json || true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: win-report
-          path: win-report.json
-          retention-days: 3
+      - name: Summary
+        shell: bash
+        run: |
+          node -e '
+          const d=require("./win-report.json");
+          console.log("SUMMARY", d.numFailedTestSuites, "suites failed;", d.numFailedTests, "tests failed;", d.numPassedTests, "passed");
+          for (const f of d.testResults) {
+            const fl=f.assertionResults.filter(a=>a.status==="failed");
+            if (f.status!=="failed") continue;
+            console.log("FILE", f.name.replace(/.*nido008[\\/]/,""), fl.length, (f.message||"").slice(0,300).replace(/\s+/g," "));
+            for (const a of fl.slice(0,3)) console.log("  CASE", a.fullName.slice(0,140), "::", (a.failureMessages[0]||"").split("\n").slice(0,6).join(" | ").slice(0,600));
+          }'
