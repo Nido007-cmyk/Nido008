@@ -92,7 +92,7 @@ in this repo's first issue.
 
 ## Install
 
-1. Download the Windows installer, `⟦INSTALLER-FILENAME⟧`,
+1. Download the Windows installer, `nido-pc.Windows.0.1.0.x64.exe`,
    from the
    [v0.1.0-alpha release](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.0-alpha),
    together with its `.sha256` file.
@@ -100,11 +100,11 @@ in this repo's first issue.
    window, in the folder where you saved it:
 
    ```bat
-   certutil -hashfile ⟦INSTALLER-FILENAME⟧ SHA256
+   certutil -hashfile nido-pc.Windows.0.1.0.x64.exe SHA256
    ```
 
    The value must match the `.sha256` file exactly. The
-   SHA-256 of the installer is `⟦INSTALLER-SHA256⟧`. If the
+   SHA-256 of the installer is `867b5fc52936d36d8b7699e380eeb22250fb504069e7d0186406cf73a17e9745`. If the
    value does not match, delete the download and get it again
    from the release page.
 3. Run the installer. Windows will show a SmartScreen notice

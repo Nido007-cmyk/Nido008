@@ -104,7 +104,7 @@ en el primer issue de este repo.
 
 ## Instalación
 
-1. Descarga el instalador de Windows, `⟦INSTALLER-FILENAME⟧`,
+1. Descarga el instalador de Windows, `nido-pc.Windows.0.1.0.x64.exe`,
    desde la [release
    v0.1.0-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.0-alpha),
    junto con su fichero `.sha256`.
@@ -112,12 +112,12 @@ en el primer issue de este repo.
    Símbolo del sistema, en la carpeta donde la guardaste:
 
    ```bat
-   certutil -hashfile ⟦INSTALLER-FILENAME⟧ SHA256
+   certutil -hashfile nido-pc.Windows.0.1.0.x64.exe SHA256
    ```
 
    El valor tiene que coincidir exactamente con el fichero
    `.sha256`. La huella SHA-256 del instalador es
-   `⟦INSTALLER-SHA256⟧`. Si el valor no coincide, borra la
+   `867b5fc52936d36d8b7699e380eeb22250fb504069e7d0186406cf73a17e9745`. Si el valor no coincide, borra la
    descarga y bájala otra vez desde la página de la release.
 3. Abre el instalador. Windows enseñará un aviso de
    SmartScreen porque el instalador no lleva certificado
