@@ -1217,9 +1217,27 @@ async function onLocked(): Promise<void> {
  */
 async function dismantleVaultForSurgery(): Promise<void> {
   const sess = session;
-  if (!sess) return;
+  if (!sess) {
+    await closeSurgeryHandles();
+    return;
+  }
   await onLocked();
   sess.lock();
+  await closeSurgeryHandles();
+}
+
+/**
+ * Los dos mangos que onLocked no cierra (el índice de búsqueda y la
+ * base de memoria de databaseManager), cerrados expresamente. Se
+ * llama también SIN sesión (auditoría n.º 3 de Claude a PC, medido
+ * en la máquina Windows de la CI): tras un desbloqueo y un bloqueo
+ * en el mismo proceso —el bloqueo por inactividad, por ejemplo—
+ * esos dos mangos siguen abiertos, y en Windows la recuperación con
+ * la clave del respaldo (nido:backup-recover, que corre sin sesión)
+ * no podía mover los ficheros que sustituye. También se llama antes
+ * de deshacer en el arranque una restauración cortada.
+ */
+async function closeSurgeryHandles(): Promise<void> {
   try {
     searchDb?.close();
   } catch {
@@ -3271,6 +3289,7 @@ export async function installServices(): Promise<void> {
   // la puerta (`restoreUndoneAtBoot` en la foto).
   restoreUndoneAtBoot = false;
   try {
+    await closeSurgeryHandles();
     if (
       (await recoverPendingRestore({ dir: dirs().base, vaultDir: dirs().vault })) ===
       "recovered"
@@ -4144,6 +4163,9 @@ export async function installServices(): Promise<void> {
       } catch {
         prevCustody = null;
       }
+      // Ningún mango vivo sobre los ficheros que se sustituyen,
+      // aunque no haya sesión (ver closeSurgeryHandles).
+      await closeSurgeryHandles();
       try {
         const result = await recoverVaultWithBackup({
           dir: dirs().base,

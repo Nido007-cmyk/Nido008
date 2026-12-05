@@ -151,7 +151,11 @@ beforeAll(() => {
   setPacksDataDir(packsFixtureDir);
 });
 
-afterAll(() => {
+afterAll(async () => {
+  // En Windows no se borra un fichero abierto (auditoría n.º 3 de
+  // Claude a PC): el pack enlazado se cierra antes del borrado.
+  const { closeAllPacks } = await import("../rag/packs.js");
+  await closeAllPacks();
   setPacksDataDir(null);
   if (packsFixtureDir) rmSync(packsFixtureDir, { recursive: true, force: true });
 });
