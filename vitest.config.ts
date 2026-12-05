@@ -5,14 +5,22 @@
  */
 
 /**
- * Configuración principal de vitest. Lo único que añade a los valores
- * por defecto es el arnés de Windows (src/test/windowsFsSetup.ts), que
- * en cualquier otra plataforma no hace nada.
+ * Configuración principal de vitest. Añade a los valores por defecto
+ * el arnés de Windows (src/test/windowsFsSetup.ts), que en cualquier
+ * otra plataforma no hace nada, y, solo en Windows, más margen de
+ * tiempo por prueba y por gancho: el sistema de archivos de Windows y
+ * sus ejecutores de CI son varias veces más lentos al abrir bases y
+ * crear temporales, y una prueba que en Linux tarda 2 s llegó a pasar
+ * de los 5 s por defecto en un ejecutor cargado. En Linux los
+ * límites siguen siendo los de vitest.
  */
 import { defineConfig } from "vitest/config";
+
+const isWindows = process.platform === "win32";
 
 export default defineConfig({
   test: {
     setupFiles: ["./src/test/windowsFsSetup.ts"],
+    ...(isWindows ? { testTimeout: 30_000, hookTimeout: 60_000 } : {}),
   },
 });
