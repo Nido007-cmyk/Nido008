@@ -38,5 +38,5 @@ jobs:
             const fl=f.assertionResults.filter(a=>a.status==="failed");
             if (f.status!=="failed") continue;
             console.log("FILE", f.name.replace(/.*nido008[\\/]/,""), fl.length, (f.message||"").slice(0,300).replace(/\s+/g," "));
-            for (const a of fl.slice(0,4)) console.log("  CASE", a.fullName.slice(0,140), "::", (a.failureMessages[0]||"").split("\n").slice(0,6).join(" | ").slice(0,600));
+            for (const a of fl.slice(0,4)) console.log("  CASE", a.fullName.slice(0,140), "::", a.failureMessages.join(" || ").split("\n").slice(0,16).join(" | ").slice(0,2000));
           }'
