@@ -23,6 +23,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm ci --prefix app
+      - name: Diagnose
+        shell: bash
+        env:
+          NIDO_TEST_ALLOW_MISSING_RESOURCES: "1"
+        run: npx vitest run app/electron/zzDiagWindows.test.ts 2>&1 | grep -E "DIAG|Error|error" | head -80 || true
       - name: Test (JSON report)
         shell: bash
         env:
