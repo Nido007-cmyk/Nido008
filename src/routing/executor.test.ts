@@ -4,568 +4,478 @@
  * See LICENSE file for details.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+/**
+ * executor.test.ts — el motor de ejecución de planes.
+ *
+ * Escrita de cero en la auditoría n.º 3 de Claude a PC (F-01), desde
+ * la letra de `executor.ts`. Reúne en un solo fichero lo que antes
+ * vivía en tres (la batería general, la de la señal del turno §3.4 y
+ * la de la ventana cargada de la 0.1.102). El motor y la recuperación
+ * van sustituidos por un doble con estado: qué modelo está residente,
+ * con qué ventana, si el GGUF trae plantilla y qué devuelve cada
+ * generación.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RetrievedChunk } from "../rag/retrieve.types.js";
+import type { ConversationHistory } from "../rag/pure.js";
+import { estimateTokens } from "../agent/loop/contextBudget.js";
 
-// The mock's resident state really does mutate on load(), like the
-// real LlamaEngine: getModelInfo() must reflect what a *previous*
-// executeRoutingPlan() call (a separate, earlier "message") left
-// loaded, which is exactly what crossMessageModelSwitch depends on.
-let mockResidentFilename: string | null = null;
-const loadMock = vi.fn(async (filename: string) => {
-  mockResidentFilename = filename;
-});
-const generateMock = vi.fn(async (_opts: any) => "mock answer");
-const retrieveMock = vi.fn(async (_query: string) => [] as any[]);
-const getModelInfoMock = vi.fn(() =>
-  mockResidentFilename ? { filename: mockResidentFilename, nCtx: 4096, nThreads: 4 } : null
-);
-let mockEmbeddedTemplate = false;
-const hasEmbeddedChatTemplateMock = vi.fn(() => mockEmbeddedTemplate);
+// ------------------------------------------------------------------ doble del motor
+const motor = vi.hoisted(() => ({
+  residente: null as string | null,
+  nCtx: undefined as number | undefined,
+  plantilla: false,
+  cargaFalla: new Set<string>(),
+  cargaMs: 0,
+  respuestas: [] as Array<string | ((p: Record<string, unknown>) => Promise<string> | string)>,
+  llamadas: [] as Array<Record<string, unknown>>,
+  cargas: [] as string[],
+}));
 
 vi.mock("../inference/LlamaEngine.js", () => ({
   llamaEngine: {
-    load: (filename: string) => loadMock(filename),
-    generate: (opts: any) => generateMock(opts),
-    getModelInfo: () => getModelInfoMock(),
-    hasEmbeddedChatTemplate: () => hasEmbeddedChatTemplateMock(),
+    getModelInfo: () => (motor.residente ? { filename: motor.residente, nCtx: motor.nCtx } : null),
+    hasEmbeddedChatTemplate: () => motor.plantilla,
+    load: vi.fn(async (filename: string) => {
+      motor.cargas.push(filename);
+      if (motor.cargaMs > 0) await new Promise((r) => setTimeout(r, motor.cargaMs));
+      if (motor.cargaFalla.has(filename)) throw new Error(`no cabe ${filename}`);
+      motor.residente = filename;
+    }),
+    generate: vi.fn(async (params: Record<string, unknown>) => {
+      motor.llamadas.push(params);
+      const siguiente = motor.respuestas.shift() ?? "respuesta";
+      const texto = typeof siguiente === "function" ? await siguiente(params) : siguiente;
+      const onToken = params.onToken as ((s: string) => void) | undefined;
+      if (texto && onToken) onToken(texto);
+      return texto;
+    }),
   },
 }));
 
+const recuperacion = vi.hoisted(() => ({ trozos: [] as unknown[], consultas: [] as string[], alTerminar: null as null | (() => void) }));
 vi.mock("../rag/retrieve.js", () => ({
-  retrieve: (query: string) => retrieveMock(query),
+  retrieve: vi.fn(async (q: string) => {
+    recuperacion.consultas.push(q);
+    recuperacion.alTerminar?.();
+    return recuperacion.trozos;
+  }),
 }));
 
-import { executeRoutingPlan, ExecutableModel } from "./executor.js";
-import { RoutingPlan } from "./router.js";
+import { llamaEngine } from "../inference/LlamaEngine.js";
+import { executeRoutingPlan, type ExecutableModel } from "./executor.js";
+import type { RoutingPlan, RoutingStep } from "./router.js";
 
-const MODELS: Record<string, ExecutableModel> = {
-  phi: { id: "phi", filename: "models/primary-llm.gguf" },
-  "qwen-1.5b": {
-    id: "qwen-1.5b",
-    filename: "models/qwen2.5-1.5b-instruct-q4km.gguf",
-    usesChatTemplate: true,
-  },
-  lfm: {
-    id: "lfm",
-    filename: "models/lfm.gguf",
-    usesChatTemplate: true,
-    minGenerationTokens: 2048,
-  },
+// ------------------------------------------------------------------ utilidades
+const MODELOS: Record<string, ExecutableModel> = {
+  plano: { id: "plano", filename: "plano.gguf" },
+  conPlantilla: { id: "conPlantilla", filename: "con-plantilla.gguf", usesChatTemplate: true },
+  siTrae: { id: "siTrae", filename: "si-trae.gguf", usesChatTemplate: "if-embedded" },
+  razonador: { id: "razonador", filename: "razonador.gguf", minGenerationTokens: 2048 },
+  verificador: { id: "verificador", filename: "verificador.gguf" },
+  catalogo4k: { id: "catalogo4k", filename: "catalogo4k.gguf", usesChatTemplate: true, defaultNCtx: 4096 },
 };
-const resolveModel = (id: string) => MODELS[id];
+const resolver = (id: string) => MODELOS[id];
 
-function plan(overrides: Partial<RoutingPlan>): RoutingPlan {
+function plan(...pasos: Array<Omit<RoutingStep, "id">>): RoutingPlan {
   return {
-    steps: [],
-    selectedModelIds: [],
+    steps: pasos.map((p, i) => ({ ...p, id: `${p.type}-${i}` })),
+    selectedModelIds: [...new Set(pasos.map((p) => p.modelId).filter(Boolean) as string[])],
     estimatedCost: { modelSwitches: 0 },
     fallbackPolicy: "use-default",
     reasonCodes: [],
-    ...overrides,
   };
 }
+const generar = (modelId = "plano", extra: Partial<RoutingStep> = {}): Omit<RoutingStep, "id"> => ({ type: "generate", modelId, required: true, ...extra });
+const recuperar: Omit<RoutingStep, "id"> = { type: "retrieve", required: false };
+const verificar = (modelId = "verificador"): Omit<RoutingStep, "id"> => ({ type: "verify", modelId, required: false, maxTokens: 200 });
 
-beforeEach(() => {
-  loadMock.mockClear();
-  generateMock.mockClear();
-  retrieveMock.mockClear();
-  getModelInfoMock.mockClear();
-  mockResidentFilename = null;
-  generateMock.mockResolvedValue("mock answer");
-  retrieveMock.mockResolvedValue([]);
-});
-
-describe("executeRoutingPlan", () => {
-  it("runs one generate step against the right model", async () => {
-    const p = plan({
-      steps: [{ id: "generate-0", type: "generate", modelId: "qwen-1.5b", required: true, maxTokens: 100 }],
-      selectedModelIds: ["qwen-1.5b"],
-    });
-    const result = await executeRoutingPlan(p, { query: "hi" }, resolveModel);
-    expect(result.answer).toBe("mock answer");
-    expect(loadMock).toHaveBeenCalledWith("models/qwen2.5-1.5b-instruct-q4km.gguf");
-    expect(result.stepsExecuted).toBe(1);
-    expect(result.modelSwitches).toBe(0);
-  });
-
-  // Estudio de modelos (2026-10-12): el piso de generación del modelo
-  // manda sobre el default del paso en la respuesta final.
-  it("generate step: el piso del modelo (2048) vence al default 512", async () => {
-    const p = plan({
-      steps: [{ id: "generate-0", type: "generate", modelId: "lfm", required: true }],
-      selectedModelIds: ["lfm"],
-    });
-    await executeRoutingPlan(p, { query: "hi" }, resolveModel);
-    expect(generateMock).toHaveBeenCalledWith(expect.objectContaining({ nPredict: 2048 }));
-  });
-
-  it("generate step: un maxTokens del paso mayor que el piso gana", async () => {
-    const p = plan({
-      steps: [{ id: "generate-0", type: "generate", modelId: "lfm", required: true, maxTokens: 3000 }],
-      selectedModelIds: ["lfm"],
-    });
-    await executeRoutingPlan(p, { query: "hi" }, resolveModel);
-    expect(generateMock).toHaveBeenCalledWith(expect.objectContaining({ nPredict: 3000 }));
-  });
-
-  it("generate step: sin piso, el default del paso queda intacto", async () => {
-    const p = plan({
-      steps: [{ id: "generate-0", type: "generate", modelId: "qwen-1.5b", required: true }],
-      selectedModelIds: ["qwen-1.5b"],
-    });
-    await executeRoutingPlan(p, { query: "hi" }, resolveModel);
-    expect(generateMock).toHaveBeenCalledWith(expect.objectContaining({ nPredict: 512 }));
-  });
-
-  it("a retrieve step calls retrieve and threads its chunks into the prompt and citations", async () => {
-    const chunks = [{ chunkId: "c1", docId: "d1", title: "T", body: "B", score: 1, matchType: "hybrid" as const }];
-    retrieveMock.mockResolvedValue(chunks);
-    const p = plan({
-      steps: [
-        { id: "retrieve-0", type: "retrieve", required: false },
-        { id: "generate-1", type: "generate", modelId: "phi", required: true },
-      ],
-      selectedModelIds: ["phi"],
-    });
-    const result = await executeRoutingPlan(p, { query: "what is X" }, resolveModel);
-    expect(retrieveMock).toHaveBeenCalledWith("what is X");
-    expect(result.citations).toEqual(chunks);
-    // The retrieved chunk's text should have reached assemblePrompt.
-    const promptArg = generateMock.mock.calls[0][0].prompt as string;
-    expect(promptArg).toContain("B");
-  });
-
-  it("reports retrievalAttempted:true when a retrieve step ran (honest no-result signal)", async () => {
-    retrieveMock.mockResolvedValue([]);
-    const p = plan({
-      steps: [
-        { id: "retrieve-0", type: "retrieve", required: false },
-        { id: "generate-1", type: "generate", modelId: "phi", required: true },
-      ],
-      selectedModelIds: ["phi"],
-    });
-    const result = await executeRoutingPlan(p, { query: "what is X" }, resolveModel);
-    expect(result.retrievalAttempted).toBe(true);
-    // ...and the generate prompt carries the honest no-result nudge.
-    const promptArg = generateMock.mock.calls[0][0].prompt as string;
-    expect(promptArg).toContain("No relevant sources were found in the offline index");
-  });
-
-  it("reports retrievalAttempted:false when no retrieve step ran — no dishonest no-result note", async () => {
-    const p = plan({
-      steps: [{ id: "generate-0", type: "generate", modelId: "phi", required: true }],
-      selectedModelIds: ["phi"],
-    });
-    const result = await executeRoutingPlan(p, { query: "hey!" }, resolveModel);
-    expect(result.retrievalAttempted).toBe(false);
-    const promptArg = generateMock.mock.calls[0][0].prompt as string;
-    expect(promptArg).not.toContain("No relevant sources were found");
-  });
-
-  it("Phi (usesChatTemplate unset) still gets a plain prompt string, unchanged", async () => {
-    const p = plan({
-      steps: [{ id: "generate-0", type: "generate", modelId: "phi", required: true }],
-      selectedModelIds: ["phi"],
-    });
-    await executeRoutingPlan(p, { query: "hey!" }, resolveModel);
-    const call = generateMock.mock.calls[0][0];
-    expect(typeof call.prompt).toBe("string");
-    expect(call.prompt).toContain("Question: hey!");
-    expect(call.messages).toBeUndefined();
-  });
-
-  it("Qwen (usesChatTemplate: true) gets a role-separated messages array, not a prompt string", async () => {
-    const p = plan({
-      steps: [{ id: "generate-0", type: "generate", modelId: "qwen-1.5b", required: true }],
-      selectedModelIds: ["qwen-1.5b"],
-    });
-    await executeRoutingPlan(p, { query: "hey!", systemPrompt: "Be concise." }, resolveModel);
-    const call = generateMock.mock.calls[0][0];
-    expect(call.prompt).toBeUndefined();
-    expect(Array.isArray(call.messages)).toBe(true);
-    expect(call.messages[0].role).toBe("system");
-    expect(call.messages[0].content).toContain("Be concise.");
-    expect(call.messages[call.messages.length - 1]).toEqual({ role: "user", content: "hey!" });
-  });
-
-  it("switches models (and counts the switch) only when the step's model differs from the loaded one", async () => {
-    const p = plan({
-      steps: [
-        { id: "verify-setup", type: "generate", modelId: "phi", required: true },
-        { id: "verify-0", type: "generate", modelId: "phi", required: true },
-        { id: "verify-1", type: "generate", modelId: "qwen-1.5b", required: true },
-      ],
-      selectedModelIds: ["phi", "qwen-1.5b"],
-    });
-    const result = await executeRoutingPlan(p, { query: "hi" }, resolveModel);
-    // When the requested model is already resident, ensureModelLoaded
-    // does not call load() at all: the repeated "phi" step costs nothing,
-    // and only the switch to "qwen-1.5b" actually calls load().
-    expect(loadMock).toHaveBeenCalledTimes(2);
-    expect(result.modelSwitches).toBe(1);
-    // Before this call began, nothing was resident (mockResidentFilename
-    // is reset to null in beforeEach): a cold start, not a cross-message
-    // transition, even though executing this plan did switch models
-    // internally. modelSwitches and crossMessageModelSwitch deliberately
-    // answer two different questions.
-    expect(result.crossMessageModelSwitch).toBe(false);
-  });
-
-  it("stops at once and reports stopped:true when shouldStop is already true", async () => {
-    const p = plan({
-      steps: [{ id: "generate-0", type: "generate", modelId: "phi", required: true }],
-    });
-    const result = await executeRoutingPlan(p, { query: "hi" }, resolveModel, { shouldStop: () => true });
-    expect(result.stopped).toBe(true);
-    expect(generateMock).not.toHaveBeenCalled();
-  });
-
-  it("a required step whose model cannot be resolved aborts with a warning instead of throwing", async () => {
-    const p = plan({
-      steps: [{ id: "generate-0", type: "generate", modelId: "does-not-exist", required: true }],
-    });
-    const result = await executeRoutingPlan(p, { query: "hi" }, resolveModel);
-    expect(result.warnings).toContain("generate-step-failed-no-model");
-    expect(result.answer).toBe("");
-  });
-
-  it("skips (does not abort) when an optional step's model cannot be resolved", async () => {
-    const p = plan({
-      steps: [
-        { id: "verify-0", type: "verify", modelId: "does-not-exist", required: false },
-        { id: "generate-1", type: "generate", modelId: "phi", required: true },
-      ],
-    });
-    const result = await executeRoutingPlan(p, { query: "hi" }, resolveModel);
-    expect(result.answer).toBe("mock answer");
-    expect(result.verification.status).toBe("not_applicable");
-  });
-
-  it("with no retrieved evidence, verification is not_applicable even when a valid verifier model exists", async () => {
-    const p = plan({
-      steps: [
-        { id: "generate-0", type: "generate", modelId: "phi", required: true },
-        { id: "verify-1", type: "verify", modelId: "qwen-1.5b", required: false },
-      ],
-    });
-    const result = await executeRoutingPlan(p, { query: "hi" }, resolveModel);
-    expect(result.verification.status).toBe("not_applicable");
-    // Only the generate step should have called generate(); no verify call on top of it.
-    expect(generateMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("a SUPPORTED verdict parses as passed", async () => {
-    const chunks = [{ chunkId: "c1", docId: "d1", title: "T", body: "B", score: 1, matchType: "hybrid" as const }];
-    retrieveMock.mockResolvedValue(chunks);
-    generateMock.mockResolvedValueOnce("mock answer").mockResolvedValueOnce("SUPPORTED. The claim matches the evidence.");
-    const p = plan({
-      steps: [
-        { id: "retrieve-0", type: "retrieve", required: false },
-        { id: "generate-1", type: "generate", modelId: "phi", required: true },
-        { id: "verify-2", type: "verify", modelId: "qwen-1.5b", required: false },
-      ],
-    });
-    const result = await executeRoutingPlan(p, { query: "hi" }, resolveModel);
-    expect(result.verification.status).toBe("passed");
-  });
-
-  it("an UNSUPPORTED verdict parses as failed, and an off-format response as uncertain", async () => {
-    const chunks = [{ chunkId: "c1", docId: "d1", title: "T", body: "B", score: 1, matchType: "hybrid" as const }];
-    retrieveMock.mockResolvedValue(chunks);
-    const p = plan({
-      steps: [
-        { id: "retrieve-0", type: "retrieve", required: false },
-        { id: "generate-1", type: "generate", modelId: "phi", required: true },
-        { id: "verify-2", type: "verify", modelId: "qwen-1.5b", required: false },
-      ],
-    });
-
-    generateMock.mockResolvedValueOnce("mock answer").mockResolvedValueOnce("UNSUPPORTED — no such claim in evidence.");
-    let result = await executeRoutingPlan(p, { query: "hi" }, resolveModel);
-    expect(result.verification.status).toBe("failed");
-
-    generateMock.mockResolvedValueOnce("mock answer").mockResolvedValueOnce("I think it's probably fine.");
-    result = await executeRoutingPlan(p, { query: "hi" }, resolveModel);
-    expect(result.verification.status).toBe("uncertain");
-  });
-});
-
-describe("crossMessageModelSwitch", () => {
-  const genPlan = (modelId: string) =>
-    plan({ steps: [{ id: "generate-0", type: "generate", modelId, required: true }] });
-
-  it("first request, nothing resident: a cold start, not a cross-message switch", async () => {
-    const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-    expect(result.crossMessageModelSwitch).toBe(false);
-  });
-
-  it("a Phi request after a Qwen request: true", async () => {
-    await executeRoutingPlan(genPlan("qwen-1.5b"), { query: "hi" }, resolveModel);
-    const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-    expect(result.crossMessageModelSwitch).toBe(true);
-  });
-
-  it("Phi followed by Phi: false", async () => {
-    await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-    const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-    expect(result.crossMessageModelSwitch).toBe(false);
-  });
-
-  it("Phi followed by Qwen: true", async () => {
-    await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-    const result = await executeRoutingPlan(genPlan("qwen-1.5b"), { query: "hi" }, resolveModel);
-    expect(result.crossMessageModelSwitch).toBe(true);
-  });
-
-  it("a failed model load leaves residency as it was: no false-positive cross-message switch", async () => {
-    // Phi stays resident from a prior request; this one asks for a model
-    // that resolveModel cannot find at all, so ensureModelLoaded never
-    // calls load() and the real resident state (read fresh from
-    // getModelInfo(), never assumed) is genuinely unchanged.
-    await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-    const result = await executeRoutingPlan(genPlan("does-not-exist"), { query: "hi" }, resolveModel);
-    expect(result.warnings).toContain("generate-step-failed-no-model");
-    expect(loadMock).toHaveBeenCalledTimes(1); // only the first (Phi) request actually loaded anything
-    expect(result.crossMessageModelSwitch).toBe(false);
-  });
-
-  it("a rejected load on a resolvable model is declared, not thrown — residency unchanged", async () => {
-    // El gemelo que ejerce el fallo que el caso anterior nombra
-    // (auditoría de dobles de la tanda 14): el modelo SÍ resuelve
-    // y la carga se invoca y rechaza (fichero corrupto). La
-    // conversión de ensureModelLoaded lo declara con
-    // «model-unavailable:<id>» y el paso requerido añade la
-    // segunda señal; la promesa resuelve, nunca rechaza.
-    await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-    loadMock.mockRejectedValueOnce(new Error("fichero corrupto"));
-    const result = await executeRoutingPlan(genPlan("qwen-1.5b"), { query: "hi" }, resolveModel);
-    expect(loadMock).toHaveBeenCalledTimes(2); // Phi cargó; la de Qwen se invocó y falló
-    expect(loadMock).toHaveBeenLastCalledWith("models/qwen2.5-1.5b-instruct-q4km.gguf");
-    expect(result.warnings).toContain("model-unavailable:qwen-1.5b");
-    expect(result.warnings).toContain("generate-step-failed-no-model");
-    expect(result.answer).toBe("");
-    expect(mockResidentFilename).toBe("models/primary-llm.gguf");
-    expect(result.crossMessageModelSwitch).toBe(false);
-  });
-});
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function trozo(n: number, extra: Partial<RetrievedChunk> = {}): RetrievedChunk {
+  return { chunkId: `t${n}`, docId: `d${n}`, title: `Fuente ${n}`, body: `El cuerpo de la fuente ${n} dice algo concreto.`, score: 0.9, matchType: "semantic", ...extra } as RetrievedChunk;
 }
 
-describe("Phase 7 timing and residency (modelResidency, modelLoadMs, ttftMs, generationLatencyMs)", () => {
-  const genPlan = (modelId: string) =>
-    plan({ steps: [{ id: "generate-0", type: "generate", modelId, required: true }] });
+const ultimaGeneracion = () => motor.llamadas[motor.llamadas.length - 1];
 
-  it("cold load: nothing was resident before this request", async () => {
-    const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-    expect(result.modelResidency).toBe("cold");
-    expect(loadMock).toHaveBeenCalledTimes(1);
+beforeEach(() => {
+  motor.residente = null;
+  motor.nCtx = undefined;
+  motor.plantilla = false;
+  motor.cargaFalla = new Set();
+  motor.cargaMs = 0;
+  motor.respuestas = [];
+  motor.llamadas = [];
+  motor.cargas = [];
+  recuperacion.trozos = [];
+  recuperacion.consultas = [];
+  recuperacion.alTerminar = null;
+  vi.mocked(llamaEngine.load).mockClear();
+  vi.mocked(llamaEngine.generate).mockClear();
+});
+
+// ------------------------------------------------------------------ generación
+describe("executeRoutingPlan · el paso de generar", () => {
+  it("carga el modelo del paso, genera y devuelve el texto", async () => {
+    motor.respuestas = ["Hola, ¿en qué te ayudo?"];
+    const r = await executeRoutingPlan(plan(generar("plano")), { query: "hola" }, resolver);
+    expect(motor.cargas).toEqual(["plano.gguf"]);
+    expect(r).toMatchObject({ answer: "Hola, ¿en qué te ayudo?", stepsExecuted: 1, stopped: false, timedOut: false, warnings: [] });
   });
 
-  it("warm model: already resident, so load() is never called", async () => {
-    await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-    loadMock.mockClear();
-    const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-    expect(result.modelResidency).toBe("resident");
-    expect(result.modelLoadMs).toBe(0);
-    expect(loadMock).not.toHaveBeenCalled();
+  it("los tokens llegan al onToken del llamante", async () => {
+    motor.respuestas = ["trozo"];
+    const piezas: string[] = [];
+    await executeRoutingPlan(plan(generar()), { query: "x" }, resolver, { onToken: (p) => piezas.push(p) });
+    expect(piezas).toEqual(["trozo"]);
   });
 
-  it("Qwen -> Phi: a switch, with a real load() call", async () => {
-    await executeRoutingPlan(genPlan("qwen-1.5b"), { query: "hi" }, resolveModel);
-    const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-    expect(result.modelResidency).toBe("switched");
-    expect(result.modelLoadMs).toBeGreaterThanOrEqual(0);
+  it("el presupuesto es el mayor entre el del paso (512 por defecto) y el piso del modelo", async () => {
+    await executeRoutingPlan(plan(generar("razonador")), { query: "x" }, resolver);
+    expect(ultimaGeneracion().nPredict).toBe(2048);
+    await executeRoutingPlan(plan(generar("razonador", { maxTokens: 3000 })), { query: "x" }, resolver);
+    expect(ultimaGeneracion().nPredict).toBe(3000);
+    await executeRoutingPlan(plan(generar("plano")), { query: "x" }, resolver);
+    expect(ultimaGeneracion().nPredict).toBe(512);
   });
 
-  it("Phi -> Qwen: a switch, with a real load() call", async () => {
-    await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-    const result = await executeRoutingPlan(genPlan("qwen-1.5b"), { query: "hi" }, resolveModel);
-    expect(result.modelResidency).toBe("switched");
-    expect(result.modelLoadMs).toBeGreaterThanOrEqual(0);
+  it("sin fuentes el muestreo es de charla; con fuentes, factual", async () => {
+    await executeRoutingPlan(plan(generar()), { query: "x" }, resolver);
+    expect(ultimaGeneracion().samplingPreset).toBe("chat");
+    recuperacion.trozos = [trozo(1)];
+    await executeRoutingPlan(plan(recuperar, generar()), { query: "x" }, resolver);
+    expect(ultimaGeneracion().samplingPreset).toBe("factual");
   });
 
-  it("ttftMs no longer includes the model-load time: a slow load() does not inflate it", async () => {
-    // A load made deliberately slow (standing in for a real multi-GB
-    // mmap cold start), then a fast, immediate first token. Were ttftMs
-    // still measured from before load() (the old behavior, which mixed the two),
-    // it would be >= the load delay; measured correctly, it is tiny.
-    loadMock.mockImplementationOnce(async (filename: string) => {
-      await delay(60);
-      mockResidentFilename = filename;
-    });
-    generateMock.mockImplementationOnce(async (opts: any) => {
-      opts.onToken?.("hi");
-      return "mock answer";
-    });
-
-    const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-
-    expect(result.modelLoadMs).toBeGreaterThanOrEqual(50);
-    expect(result.ttftMs).toBeLessThan(30);
+  it("el timeout del paso viaja al motor, y sin él la red generosa de 120 s", async () => {
+    await executeRoutingPlan(plan(generar("plano", { timeoutMs: 7000 })), { query: "x" }, resolver);
+    expect(ultimaGeneracion().timeoutMs).toBe(7000);
+    await executeRoutingPlan(plan(generar()), { query: "x" }, resolver);
+    expect(ultimaGeneracion().timeoutMs).toBe(120_000);
   });
 
-  it("generationLatencyMs measures the post-first-token part of generate(), not the whole call", async () => {
-    generateMock.mockImplementationOnce(async (opts: any) => {
-      opts.onToken?.("h");
-      await delay(30);
-      opts.onToken?.("i");
-      return "mock answer";
-    });
-
-    const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
-
-    expect(result.generationLatencyMs).toBeGreaterThanOrEqual(20);
-  });
-
-  it("no generate step ran at all: the timing fields stay undefined, not zero (an honest 'not measured', never a fabricated fast time)", async () => {
-    const result = await executeRoutingPlan(genPlan("does-not-exist"), { query: "hi" }, resolveModel);
-    expect(result.modelResidency).toBeUndefined();
-    expect(result.modelLoadMs).toBeUndefined();
-    expect(result.ttftMs).toBeUndefined();
-    expect(result.generationLatencyMs).toBeUndefined();
-  });
-
-  it("cancellation (shouldStop already true): no timing field is fabricated", async () => {
-    const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel, { shouldStop: () => true });
-    expect(result.stopped).toBe(true);
-    expect(result.modelLoadMs).toBeUndefined();
-    expect(result.ttftMs).toBeUndefined();
+  it("si el motor avisa del tiempo agotado, el resultado lo marca", async () => {
+    motor.respuestas = [(p) => {
+      (p.onTimeout as () => void)();
+      return "parcial";
+    }];
+    const r = await executeRoutingPlan(plan(generar()), { query: "x" }, resolver);
+    expect(r.timedOut).toBe(true);
+    expect(r.answer).toBe("parcial");
   });
 });
 
-describe("prompt format selection", () => {
-  const generatePlan = (modelId: string) =>
-    plan({ steps: [{ id: "generate-0", type: "generate", modelId, required: true, maxTokens: 64 }], selectedModelIds: [modelId] });
-
-  beforeEach(() => {
-    mockEmbeddedTemplate = false;
-    hasEmbeddedChatTemplateMock.mockClear();
+describe("executeRoutingPlan · formato del prompt", () => {
+  it("sin plantilla declarada: prompt de texto plano", async () => {
+    const r = await executeRoutingPlan(plan(generar("plano")), { query: "¿qué es la fiebre?" }, resolver);
+    expect(typeof ultimaGeneracion().prompt).toBe("string");
+    expect(ultimaGeneracion().messages).toBeUndefined();
+    expect(r.promptFormat).toBe("plain");
   });
 
-  it('"if-embedded" takes the model\'s own chat template when its GGUF ships one', async () => {
-    mockEmbeddedTemplate = true;
-    const models = { phi: { id: "phi", filename: "models/primary-llm.gguf", usesChatTemplate: "if-embedded" as const } };
-    const result = await executeRoutingPlan(generatePlan("phi"), { query: "How do vaccines work?" }, (id) => models[id as "phi"]);
-    const opts = generateMock.mock.calls[0][0];
-    expect(opts.messages).toBeDefined();
-    expect(opts.prompt).toBeUndefined();
-    expect(result.promptFormat).toBe("chat-template");
+  it("con plantilla declarada: lista de mensajes por papeles", async () => {
+    const r = await executeRoutingPlan(plan(generar("conPlantilla")), { query: "¿qué es la fiebre?" }, resolver);
+    const msgs = ultimaGeneracion().messages as Array<{ role: string; content: string }>;
+    expect(Array.isArray(msgs)).toBe(true);
+    expect(msgs[msgs.length - 1].role).toBe("user");
+    expect(ultimaGeneracion().prompt).toBeUndefined();
+    expect(r.promptFormat).toBe("chat-template");
   });
 
-  it('"if-embedded" falls back to the plain prompt when the GGUF carries no template', async () => {
-    mockEmbeddedTemplate = false;
-    const models = { x: { id: "x", filename: "models/x.gguf", usesChatTemplate: "if-embedded" as const } };
-    const result = await executeRoutingPlan(generatePlan("x"), { query: "How do vaccines work?" }, (id) => models[id as "x"]);
-    expect(generateMock.mock.calls[0][0].prompt).toBeDefined();
-    expect(result.promptFormat).toBe("plain");
+  it("«if-embedded» usa la plantilla solo si el GGUF la trae", async () => {
+    motor.plantilla = true;
+    expect((await executeRoutingPlan(plan(generar("siTrae")), { query: "x" }, resolver)).promptFormat).toBe("chat-template");
+    motor.plantilla = false;
+    motor.residente = null;
+    expect((await executeRoutingPlan(plan(generar("siTrae")), { query: "x" }, resolver)).promptFormat).toBe("plain");
   });
 
-  it("explicit flags skip the GGUF check, so live chat formatting stays unchanged", async () => {
-    mockEmbeddedTemplate = true;
-    const phiResult = await executeRoutingPlan(generatePlan("phi"), { query: "hi" }, resolveModel);
-    expect(generateMock.mock.calls[0][0].prompt).toBeDefined();
-    expect(phiResult.promptFormat).toBe("plain");
+  it("las banderas explícitas no miran el GGUF", async () => {
+    motor.plantilla = true;
+    expect((await executeRoutingPlan(plan(generar("plano")), { query: "x" }, resolver)).promptFormat).toBe("plain");
+  });
 
-    mockEmbeddedTemplate = false;
-    const qwenResult = await executeRoutingPlan(generatePlan("qwen-1.5b"), { query: "hi" }, resolveModel);
-    expect(generateMock.mock.calls[1][0].messages).toBeDefined();
-    expect(qwenResult.promptFormat).toBe("chat-template");
-    expect(hasEmbeddedChatTemplateMock).not.toHaveBeenCalled();
+  it("el presupuesto de ensamblado es la ventana CARGADA y no la del catálogo (0.1.102)", async () => {
+    // El modelo queda cargado a 1024 aunque el catálogo diga 4096: el
+    // prompt entero, con historia larga y fuentes, ha de caber en 1024.
+    motor.residente = "catalogo4k.gguf";
+    motor.nCtx = 1024;
+    recuperacion.trozos = [1, 2, 3, 4].map((n) => trozo(n, { body: "Texto de relleno. ".repeat(120) }));
+    const historia: ConversationHistory = {
+      summary: "Resumen de lo hablado antes. ".repeat(40),
+      turns: Array.from({ length: 12 }, (_, i) => ({ role: i % 2 ? ("assistant" as const) : ("user" as const), text: "Mensaje largo de la conversación anterior. ".repeat(20) })),
+    };
+    await executeRoutingPlan(plan(recuperar, generar("catalogo4k", { maxTokens: 256 })), { query: "¿y entonces?", history: historia }, resolver);
+    const msgs = ultimaGeneracion().messages as Array<{ content: string }>;
+    const total = msgs.reduce((s, m) => s + estimateTokens(m.content), 0);
+    expect(total + 256).toBeLessThanOrEqual(1024);
   });
 });
 
-describe("P1.4 verify step chat template", () => {
-  const verifyPlan = () =>
-    plan({
-      steps: [
-        { id: "retrieve-0", type: "retrieve", required: false },
-        { id: "generate-1", type: "generate", modelId: "phi", required: true },
-        { id: "verify-2", type: "verify", modelId: "qwen-1.5b", required: false },
+// ------------------------------------------------------------------ recuperación
+describe("executeRoutingPlan · el paso de recuperar", () => {
+  it("sus trozos van a las citas y al prompt", async () => {
+    recuperacion.trozos = [trozo(1), trozo(2)];
+    const r = await executeRoutingPlan(plan(recuperar, generar()), { query: "¿qué dice la fuente?" }, resolver);
+    expect(r.citations.map((c) => c.chunkId)).toEqual(["t1", "t2"]);
+    expect(String(ultimaGeneracion().prompt)).toContain("Fuente 1");
+    expect(r.stepsExecuted).toBe(2);
+  });
+
+  it("retrievalAttempted es cierto solo si un paso de recuperar corrió", async () => {
+    expect((await executeRoutingPlan(plan(recuperar, generar()), { query: "x" }, resolver)).retrievalAttempted).toBe(true);
+    expect((await executeRoutingPlan(plan(generar()), { query: "x" }, resolver)).retrievalAttempted).toBe(false);
+  });
+
+  it("la búsqueda ve la conversación, pero la generación recibe la pregunta tal cual (R-03)", async () => {
+    const historia: ConversationHistory = {
+      turns: [
+        { role: "user", text: "¿Dónde es la reunión del comité de vecinos?" },
+        { role: "assistant", text: "En el centro cívico." },
       ],
-    });
-  const chunks = [{ chunkId: "c1", docId: "d1", title: "T", body: "B", score: 1, matchType: "hybrid" as const }];
-
-  beforeEach(() => {
-    mockEmbeddedTemplate = false;
-    hasEmbeddedChatTemplateMock.mockClear();
-    retrieveMock.mockResolvedValue(chunks);
-  });
-
-  it("sin template: verify usa prompt hand-built", async () => {
-    generateMock.mockResolvedValueOnce("mock answer").mockResolvedValueOnce("SUPPORTED. Yes.");
-    const result = await executeRoutingPlan(verifyPlan(), { query: "hi" }, resolveModel);
-    expect(result.verification.status).toBe("passed");
-    const verifyCall = generateMock.mock.calls[1][0];
-    expect(verifyCall.prompt).toContain("SUPPORTED");
-    expect(verifyCall.messages).toBeUndefined();
-  });
-
-  it("con template: verify usa messages", async () => {
-    mockEmbeddedTemplate = true;
-    generateMock.mockResolvedValueOnce("mock answer").mockResolvedValueOnce("SUPPORTED. Yes.");
-    const result = await executeRoutingPlan(verifyPlan(), { query: "hi" }, resolveModel);
-    expect(result.verification.status).toBe("passed");
-    const verifyCall = generateMock.mock.calls[1][0];
-    expect(verifyCall.messages).toBeDefined();
-    expect(verifyCall.prompt).toBeUndefined();
-    const roles = verifyCall.messages.map((m: { role: string }) => m.role);
-    expect(roles).toEqual(["system", "user"]);
-    const joined = verifyCall.messages.map((m: { content: string }) => m.content).join("\n");
-    expect(joined).toContain("SUPPORTED");
+    };
+    await executeRoutingPlan(plan(recuperar, generar("conPlantilla")), { query: "¿En qué sala?", history: historia }, resolver);
+    expect(recuperacion.consultas[0]).not.toBe("¿En qué sala?");
+    const msgs = ultimaGeneracion().messages as Array<{ role: string; content: string }>;
+    expect(msgs[msgs.length - 1].content).toContain("¿En qué sala?");
   });
 });
 
-describe("P1.5 verify bounded repair", () => {
-  const verifyPlan = () =>
-    plan({
-      steps: [
-        { id: "retrieve-0", type: "retrieve", required: false },
-        { id: "generate-1", type: "generate", modelId: "phi", required: true },
-        { id: "verify-2", type: "verify", modelId: "qwen-1.5b", required: false },
-      ],
+// ------------------------------------------------------------------ modelos y residencia
+describe("executeRoutingPlan · carga, cambios y residencia", () => {
+  it("cuenta un cambio solo cuando el modelo del paso difiere del cargado en este plan", async () => {
+    recuperacion.trozos = [trozo(1)];
+    motor.respuestas = ["La fuente dice algo [1].", "SUPPORTED: coincide."];
+    const r = await executeRoutingPlan(plan(recuperar, generar("plano"), verificar("verificador")), { query: "x" }, resolver);
+    expect(motor.cargas).toEqual(["plano.gguf", "verificador.gguf"]);
+    expect(r.modelSwitches).toBe(1);
+  });
+
+  it("dos pasos con el mismo modelo no lo recargan", async () => {
+    recuperacion.trozos = [trozo(1)];
+    motor.respuestas = ["Respuesta.", "SUPPORTED."];
+    const r = await executeRoutingPlan(plan(recuperar, generar("plano"), verificar("plano")), { query: "x" }, resolver);
+    expect(motor.cargas).toEqual(["plano.gguf"]);
+    expect(r.modelSwitches).toBe(0);
+  });
+
+  it("arranque en frío: residencia «cold», carga medida y sin cambio entre mensajes", async () => {
+    const r = await executeRoutingPlan(plan(generar("plano")), { query: "x" }, resolver);
+    expect(r.modelResidency).toBe("cold");
+    expect(r.modelLoadMs).toBeGreaterThanOrEqual(0);
+    expect(r.crossMessageModelSwitch).toBe(false);
+  });
+
+  it("modelo ya residente: «resident», no se llama a load() y la carga cuenta 0", async () => {
+    motor.residente = "plano.gguf";
+    const r = await executeRoutingPlan(plan(generar("plano")), { query: "x" }, resolver);
+    expect(llamaEngine.load).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ modelResidency: "resident", modelLoadMs: 0, crossMessageModelSwitch: false });
+  });
+
+  it("otro modelo residente: «switched» y cambio entre mensajes", async () => {
+    motor.residente = "con-plantilla.gguf";
+    const r = await executeRoutingPlan(plan(generar("plano")), { query: "x" }, resolver);
+    expect(motor.cargas).toEqual(["plano.gguf"]);
+    expect(r).toMatchObject({ modelResidency: "switched", crossMessageModelSwitch: true });
+  });
+
+  it("una carga que falla se declara (aviso), no lanza, y no inventa un cambio de residencia", async () => {
+    motor.residente = "con-plantilla.gguf";
+    motor.cargaFalla.add("plano.gguf");
+    const r = await executeRoutingPlan(plan(generar("plano")), { query: "x" }, resolver);
+    expect(r.warnings).toEqual(["model-unavailable:plano", "generate-step-failed-no-model"]);
+    expect(r.crossMessageModelSwitch).toBe(false);
+    expect(motor.residente).toBe("con-plantilla.gguf");
+  });
+
+  it("un paso requerido sin modelo resoluble cierra con aviso, sin lanzar", async () => {
+    const r = await executeRoutingPlan(plan(generar("fantasma")), { query: "x" }, resolver);
+    expect(r.answer).toBe("");
+    expect(r.warnings).toEqual(["model-unavailable:fantasma", "generate-step-failed-no-model"]);
+  });
+
+  it("un paso opcional sin modelo se salta y el plan sigue", async () => {
+    motor.respuestas = ["del segundo"];
+    const r = await executeRoutingPlan(plan(generar("fantasma", { required: false }), generar("plano")), { query: "x" }, resolver);
+    expect(r.answer).toBe("del segundo");
+    expect(r.warnings).toEqual(["model-unavailable:fantasma"]);
+  });
+
+  it("onModelLoading avisa antes de una carga fría y calla con el modelo residente", async () => {
+    const avisos: string[] = [];
+    await executeRoutingPlan(plan(generar("plano")), { query: "x" }, resolver, { onModelLoading: () => avisos.push("carga") });
+    expect(avisos).toEqual(["carga"]);
+    await executeRoutingPlan(plan(generar("plano")), { query: "x" }, resolver, { onModelLoading: () => avisos.push("carga") });
+    expect(avisos).toEqual(["carga"]);
+  });
+
+  it("un tipo de paso que el plan aún no produce no se ignora en silencio", async () => {
+    const r = await executeRoutingPlan(plan({ type: "synthesize", required: false }, generar()), { query: "x" }, resolver);
+    expect(r.warnings).toContain("unhandled-step-type:synthesize");
+  });
+});
+
+describe("executeRoutingPlan · tiempos de la generación", () => {
+  it("el ttft no incluye la carga del modelo", async () => {
+    motor.cargaMs = 60;
+    motor.respuestas = ["rápido"];
+    const r = await executeRoutingPlan(plan(generar()), { query: "x" }, resolver);
+    expect(r.modelLoadMs!).toBeGreaterThanOrEqual(50);
+    expect(r.ttftMs!).toBeLessThan(50);
+  });
+
+  it("la latencia de generación es lo que va desde el primer token hasta el final", async () => {
+    motor.respuestas = [async (p) => {
+      (p.onToken as (s: string) => void)("a");
+      await new Promise((r) => setTimeout(r, 40));
+      return "";
+    }];
+    const r = await executeRoutingPlan(plan(generar()), { query: "x" }, resolver);
+    expect(r.generationLatencyMs!).toBeGreaterThanOrEqual(30);
+    expect(r.ttftMs!).toBeLessThan(30);
+  });
+
+  it("sin paso de generar los tiempos quedan sin medir (undefined, nunca 0)", async () => {
+    const r = await executeRoutingPlan(plan(recuperar), { query: "x" }, resolver);
+    expect(r.modelResidency).toBeUndefined();
+    expect(r.ttftMs).toBeUndefined();
+    expect(r.generationLatencyMs).toBeUndefined();
+    expect(r.modelLoadMs).toBeUndefined();
+  });
+});
+
+// ------------------------------------------------------------------ verificación
+describe("executeRoutingPlan · el paso de verificar", () => {
+  it("sin evidencia recuperada, la verificación es not_applicable y no llama al verificador", async () => {
+    motor.respuestas = ["Respuesta sin fuentes."];
+    const r = await executeRoutingPlan(plan(recuperar, generar(), verificar()), { query: "x" }, resolver);
+    expect(r.verification).toEqual({ status: "not_applicable" });
+    expect(motor.cargas).not.toContain("verificador.gguf");
+  });
+
+  it.each([
+    ["SUPPORTED: la evidencia lo dice.", "passed"],
+    ["UNSUPPORTED: no aparece.", "failed"],
+    ["PARTIAL: solo una parte.", "uncertain"],
+  ])("«%s» se lee como %s, con su nota", async (veredicto, estado) => {
+    recuperacion.trozos = [trozo(1)];
+    motor.respuestas = ["Respuesta [1].", veredicto];
+    const r = await executeRoutingPlan(plan(recuperar, generar(), verificar()), { query: "x" }, resolver);
+    expect(r.verification).toEqual({ status: estado, note: veredicto });
+  });
+
+  it("sin plantilla el veredicto se pide con prompt; con plantilla, con mensajes", async () => {
+    recuperacion.trozos = [trozo(1)];
+    motor.respuestas = ["R.", "SUPPORTED."];
+    await executeRoutingPlan(plan(recuperar, generar(), verificar()), { query: "x" }, resolver);
+    expect(String(ultimaGeneracion().prompt)).toContain("Verdict:");
+    motor.plantilla = true;
+    motor.residente = null;
+    motor.respuestas = ["R.", "SUPPORTED."];
+    await executeRoutingPlan(plan(recuperar, generar(), verificar()), { query: "x" }, resolver);
+    const msgs = ultimaGeneracion().messages as Array<{ role: string }>;
+    expect(msgs.map((m) => m.role)).toEqual(["system", "user"]);
+  });
+
+  it("un formato inválido se repara una vez y el reparo se acepta", async () => {
+    recuperacion.trozos = [trozo(1)];
+    motor.respuestas = ["R.", "Creo que sí.", "SUPPORTED: ahora sí."];
+    const r = await executeRoutingPlan(plan(recuperar, generar(), verificar()), { query: "x" }, resolver);
+    expect(r.verification.status).toBe("passed");
+    expect(motor.llamadas).toHaveLength(3);
+    expect(String(motor.llamadas[2].prompt)).toContain("failed validation");
+  });
+
+  it("dos formatos inválidos: incierto, y nunca más de dos intentos", async () => {
+    recuperacion.trozos = [trozo(1)];
+    motor.respuestas = ["R.", "mmm", "tampoco"];
+    const r = await executeRoutingPlan(plan(recuperar, generar(), verificar()), { query: "x" }, resolver);
+    expect(r.verification).toEqual({ status: "uncertain", note: "verifier output failed validation twice" });
+    expect(motor.llamadas).toHaveLength(3);
+  });
+
+  it("un PARTIAL legítimo no se repara", async () => {
+    recuperacion.trozos = [trozo(1)];
+    motor.respuestas = ["R.", "PARTIAL: falta la dosis."];
+    await executeRoutingPlan(plan(recuperar, generar(), verificar()), { query: "x" }, resolver);
+    expect(motor.llamadas).toHaveLength(2);
+  });
+});
+
+// ------------------------------------------------------------------ parada (§3.4)
+describe("executeRoutingPlan · la parada y la señal del turno (§3.4)", () => {
+  it("con la parada ya pedida no corre ningún paso ni inventa tiempos", async () => {
+    const r = await executeRoutingPlan(plan(recuperar, generar()), { query: "x" }, resolver, { shouldStop: () => true });
+    expect(r).toMatchObject({ stopped: true, stepsExecuted: 0, answer: "" });
+    expect(r.ttftMs).toBeUndefined();
+    expect(llamaEngine.generate).not.toHaveBeenCalled();
+  });
+
+  it.each(["plano", "conPlantilla"])("la señal del turno llega a la generación (%s)", async (modelo) => {
+    const ctrl = new AbortController();
+    await executeRoutingPlan(plan(generar(modelo)), { query: "x" }, resolver, { signal: () => ctrl.signal });
+    expect(ultimaGeneracion().signal).toBe(ctrl.signal);
+  });
+
+  it("parada a mitad de la escritura: asienta el parcial con su marca", async () => {
+    let parar = false;
+    motor.respuestas = [() => {
+      parar = true;
+      return "media respues";
+    }];
+    const r = await executeRoutingPlan(plan(generar()), { query: "x" }, resolver, { shouldStop: () => parar });
+    expect(r).toMatchObject({ answer: "media respues", stopped: true });
+  });
+
+  it("parada durante la carga: la generación ni se intenta", async () => {
+    let parar = false;
+    vi.mocked(llamaEngine.load).mockImplementationOnce(async (f: string) => {
+      parar = true;
+      motor.residente = f;
     });
-  const chunks = [{ chunkId: "c1", docId: "d1", title: "T", body: "B", score: 1, matchType: "hybrid" as const }];
-
-  beforeEach(() => {
-    mockEmbeddedTemplate = false;
-    hasEmbeddedChatTemplateMock.mockClear();
-    retrieveMock.mockResolvedValue(chunks);
+    const r = await executeRoutingPlan(plan(generar()), { query: "x" }, resolver, { shouldStop: () => parar });
+    expect(r.stopped).toBe(true);
+    expect(llamaEngine.generate).not.toHaveBeenCalled();
   });
 
-  it("reintenta una vez ante formato inválido y acepta el reparo", async () => {
-    generateMock
-      .mockResolvedValueOnce("mock answer")
-      .mockResolvedValueOnce("Hmm, maybe the evidence sort of agrees?")
-      .mockResolvedValueOnce("SUPPORTED. The claim matches the evidence.");
-    const result = await executeRoutingPlan(verifyPlan(), { query: "hi" }, resolveModel);
-    expect(result.verification.status).toBe("passed");
-    // generate + 2 verify attempts = 3 llamadas.
-    expect(generateMock).toHaveBeenCalledTimes(3);
-    // El reparo incluye el error de validación específico.
-    const repairCall = generateMock.mock.calls[2][0];
-    expect(repairCall.prompt).toMatch(/failed validation/i);
-    expect(repairCall.prompt).toMatch(/SUPPORTED, PARTIAL, or UNSUPPORTED/);
+  it("parada durante la recuperación, siendo el último paso: deja su marca", async () => {
+    let parar = false;
+    recuperacion.alTerminar = () => {
+      parar = true;
+    };
+    const r = await executeRoutingPlan(plan(recuperar), { query: "x" }, resolver, { shouldStop: () => parar });
+    expect(r).toMatchObject({ stopped: true, retrievalAttempted: true, stepsExecuted: 1 });
   });
 
-  it("fail closed: tras dos formatos inválidos queda uncertain (nunca más de 2 intentos)", async () => {
-    generateMock
-      .mockResolvedValueOnce("mock answer")
-      .mockResolvedValueOnce("garbage one")
-      .mockResolvedValueOnce("garbage two");
-    const result = await executeRoutingPlan(verifyPlan(), { query: "hi" }, resolveModel);
-    expect(result.verification.status).toBe("uncertain");
-    expect(generateMock).toHaveBeenCalledTimes(3);
+  it("parada durante el veredicto: la llamada llevaba la señal y el turno queda parado", async () => {
+    const ctrl = new AbortController();
+    let parar = false;
+    recuperacion.trozos = [trozo(1)];
+    motor.respuestas = ["R [1].", () => {
+      parar = true;
+      return "SUPPORTED.";
+    }];
+    const r = await executeRoutingPlan(plan(recuperar, generar(), verificar()), { query: "x" }, resolver, { shouldStop: () => parar, signal: () => ctrl.signal });
+    expect(ultimaGeneracion().signal).toBe(ctrl.signal);
+    expect(r.stopped).toBe(true);
   });
 
-  it("NO reintenta ante un veredicto PARTIAL legítimo", async () => {
-    generateMock
-      .mockResolvedValueOnce("mock answer")
-      .mockResolvedValueOnce("PARTIAL. Only partly supported.");
-    const result = await executeRoutingPlan(verifyPlan(), { query: "hi" }, resolveModel);
-    expect(result.verification.status).toBe("uncertain");
-    // Solo 1 intento de verify: PARTIAL es un veredicto válido, no un fallo de formato.
-    expect(generateMock).toHaveBeenCalledTimes(2);
+  it("parada durante el reparo: el reparo llevaba la señal y no hay una cuarta llamada", async () => {
+    const ctrl = new AbortController();
+    let parar = false;
+    recuperacion.trozos = [trozo(1)];
+    motor.respuestas = ["R [1].", "sin formato", () => {
+      parar = true;
+      return "también sin formato";
+    }];
+    const r = await executeRoutingPlan(plan(recuperar, generar(), verificar()), { query: "x" }, resolver, { shouldStop: () => parar, signal: () => ctrl.signal });
+    expect(motor.llamadas).toHaveLength(3);
+    expect(motor.llamadas[2].signal).toBe(ctrl.signal);
+    expect(r).toMatchObject({ stopped: true, verification: { status: "uncertain" } });
+  });
+
+  it("onStepStart se anuncia en cada paso, en orden", async () => {
+    const vistos: string[] = [];
+    await executeRoutingPlan(plan(recuperar, generar()), { query: "x" }, resolver, { onStepStart: (s) => vistos.push(s.id) });
+    expect(vistos).toEqual(["retrieve-0", "generate-1"]);
   });
 });

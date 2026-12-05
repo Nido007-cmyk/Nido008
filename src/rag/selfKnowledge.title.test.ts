@@ -69,7 +69,7 @@ import { setSummarizeEngine } from "../services/summarize.js";
 import { APP_DISPLAY_NAME } from "../brand.js";
 
 setSummarizeEngine({
-  generate: (opts: any) => generateMock(opts),
+  generate: (o: unknown) => generateMock(o),
   hasEmbeddedChatTemplate: () => false,
 });
 
@@ -85,7 +85,7 @@ describe("D/F3 deterministic self-knowledge titles", () => {
     expect(title.length).toBeGreaterThan(0);
     expect(title).toContain(APP_DISPLAY_NAME);
 
-    expect(generateMock).not.toHaveBeenCalled();
+    expect(generateMock).toHaveBeenCalledTimes(0);
   });
 
   it("1b. every self-knowledge category yields a deterministic title, zero model calls", () => {
@@ -103,7 +103,7 @@ describe("D/F3 deterministic self-knowledge titles", () => {
       expect(first).toBe(second); // deterministic
       expect(first.length).toBeGreaterThan(0);
     }
-    expect(generateMock).not.toHaveBeenCalled();
+    expect(generateMock).toHaveBeenCalledTimes(0);
   });
 
   // Forma PC del caso 2 (acto 4 de piezas sueltas): el original leía
@@ -134,7 +134,7 @@ describe("D/F3 deterministic self-knowledge titles", () => {
       expect(surface).not.toContain("generateSessionTitle(");
       expect(surface).not.toContain("knowledgeSessionTitle(");
     }
-    expect(generateMock).not.toHaveBeenCalled();
+    expect(generateMock).toHaveBeenCalledTimes(0);
   });
 
   it("3. ordinary conversations get a model-free title too (0.1.61; vía retirada en la auditoría I-1) — mitad de superficie", () => {
@@ -151,7 +151,7 @@ describe("D/F3 deterministic self-knowledge titles", () => {
     // recorte de la creación (gobernado por el campo de títulos
     // automáticos desde el cableado, pieza 2). Su
     // diferido a la tanda 14 muere en el acto 4 de piezas sueltas.
-    expect(generateMock).not.toHaveBeenCalled();
+    expect(generateMock).toHaveBeenCalledTimes(0);
   });
 
   it("4. titles are coherent across en/es/pt", () => {
@@ -173,7 +173,7 @@ describe("D/F3 deterministic self-knowledge titles", () => {
     // Locales are not all identical (real localization, not a stub).
     const titles = locales.map((l) => titleForKnowledgeCategory("identity", l));
     expect(new Set(titles).size).toBe(3);
-    expect(generateMock).not.toHaveBeenCalled();
+    expect(generateMock).toHaveBeenCalledTimes(0);
   });
 
   it("5. malformed/unknown metadata falls back safely, never empty, never throws", () => {
@@ -187,7 +187,7 @@ describe("D/F3 deterministic self-knowledge titles", () => {
       const plain = knowledgeSessionTitle("what is the weather today", locale);
       expect(plain, locale).toBe(fallbacks[locale]);
     }
-    expect(generateMock).not.toHaveBeenCalled();
+    expect(generateMock).toHaveBeenCalledTimes(0);
   });
 
   // Forma PC del caso 6 (acto 4 de piezas sueltas): el original
@@ -231,6 +231,6 @@ describe("D/F3 deterministic self-knowledge titles", () => {
     for (const surface of [services, pipeline, summarize]) {
       expect(surface).not.toContain("knowledgeSessionTitle(");
     }
-    expect(generateMock).not.toHaveBeenCalled();
+    expect(generateMock).toHaveBeenCalledTimes(0);
   });
 });

@@ -4,204 +4,212 @@
  * See LICENSE file for details.
  */
 
+/**
+ * retrieve.lexical.test.ts — la pata léxica de la recuperación.
+ *
+ * Escrita de cero en la auditoría n.º 3 de Claude a PC (F-01), desde
+ * la letra de `pure.ts` (buildLexicalQuery y la puerta de cobertura)
+ * y de `retrieve.ts`. A diferencia de la batería anterior, la parte
+ * de integración no reimplementa la búsqueda dentro del test: corre
+ * el `retrieve()` de producción contra una base SQLite real en memoria
+ * (node:sqlite, FTS5) sembrada con el corpus de `assets/corpus`, con
+ * el motor de embeddings ausente (la degradación declarada a solo
+ * léxico) y sin paquetes.
+ */
 /// <reference types="node" />
-import { describe, it, expect, beforeAll } from "vitest";
-import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  buildLexicalQuery,
-  countMatchedTerms,
-  filterByTermCoverage,
-  fuseRetrievalResults,
-  requiredTermMatches,
-} from "./pure.js";
-import type { RetrievedChunk } from "./retrieve.types.js";
+import { DatabaseSync } from "node:sqlite";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
-/**
- * Lexical retrieval over a REAL SQLite FTS5 index (Node's built-in
- * node:sqlite) built on the real bundled corpus: the same 5,300 docs
- * the app seeds, with the same default unicode61 tokenizer as
- * src/rag/db.ts. The SQL below is a simplified copy of the lexicalSearch
- * of retrieve.ts (no chunks / custom_collections join, which only
- * filters inactive user collections); the query building and the
- * coverage gate are the exact pure.ts functions it calls. Every assertion reflects a result measured on this corpus.
- */
+const base = vi.hoisted(() => ({ db: null as unknown as import("node:sqlite").DatabaseSync }));
 
-const CANDIDATE_MULTIPLIER = 4;
+vi.mock("./db.js", () => ({
+  getDb: async () => ({
+    getAllAsync: async (sql: string, params: unknown[] = []) => base.db.prepare(sql).all(...(params as never[])),
+  }),
+}));
+vi.mock("./embed.js", () => ({
+  embeddingEngine: {
+    embedQueryTagged: async () => {
+      throw new Error("native embedding unavailable (prueba)");
+    },
+  },
+}));
+vi.mock("./packs.js", () => ({ searchPacks: async () => ({ lexical: [], semantic: [] }) }));
+vi.mock("./docStorageBudget.js", () => ({ touchCollectionLastAccessed: async () => {} }));
 
-let db: DatabaseSync;
+import { buildLexicalQuery, countMatchedTerms, filterByTermCoverage, lexicalPrefixOf, requiredTermMatches } from "./pure.js";
+import { retrieve } from "./retrieve.js";
 
+// ------------------------------------------------------------------ la consulta
+describe("buildLexicalQuery · de la pregunta a la consulta FTS5", () => {
+  const formas = (q: string) => buildLexicalQuery(q)?.terms.map((t) => t.forms[0]) ?? null;
+
+  it("se queda con las palabras de contenido y suelta el marco de la pregunta", () => {
+    expect(formas("what is a solar eclipse?")).toEqual(["solar", "eclipse"]);
+    expect(formas("¿Cómo hago la RCP a un adulto?")).toEqual(["rcp", "adulto"]);
+    expect(formas("o que faço se alguém desmaiar")).toEqual(["desmaiar"]);
+  });
+
+  it("añade el singular de un plural de verdad y deja en paz lo que solo lo parece", () => {
+    const vacunas = buildLexicalQuery("vaccines")!.terms[0];
+    expect(vacunas.forms).toEqual(["vaccines", "vaccine"]);
+    const familias = buildLexicalQuery("families")!.terms[0];
+    expect(familias.forms).toContain("family");
+    expect(buildLexicalQuery("virus")!.terms[0].forms).toEqual(["virus"]);
+    expect(buildLexicalQuery("glass")!.terms[0].forms).toEqual(["glass"]);
+  });
+
+  it("las palabras de cinco letras o más casan también por su comienzo", () => {
+    expect(lexicalPrefixOf("quemo")).toBe("quem");
+    expect(lexicalPrefixOf("adulto")).toBe("adul");
+    expect(lexicalPrefixOf("quemadura")).toBe("quemadu");
+    expect(lexicalPrefixOf("rcp")).toBeUndefined();
+    expect(lexicalPrefixOf("covid19")).toBeUndefined();
+  });
+
+  it("sin nada con significado devuelve null y la búsqueda léxica se salta", () => {
+    expect(buildLexicalQuery("please explain this to me")).toBeNull();
+    expect(buildLexicalQuery("¿qué es esto?")).toBeNull();
+    expect(buildLexicalQuery("   ")).toBeNull();
+  });
+
+  it("cada forma va entrecomillada: la sintaxis de FTS5 del usuario es texto plano", () => {
+    const q = buildLexicalQuery('volcano NEAR/3 "lava" OR -ash*')!;
+    for (const parte of q.match.split(" OR ")) expect(parte).toMatch(/^"[^"]+"\*?$/);
+    expect(() => base.db.prepare("SELECT count(*) AS n FROM chunks_fts WHERE chunks_fts MATCH ?").get(q.match)).not.toThrow();
+  });
+
+  it("los términos no se repiten y no pasan de doce", () => {
+    expect(formas("lava lava lava volcano volcanoes")).toEqual(["lava", "volcano"]);
+    const larga = Array.from({ length: 30 }, (_, i) => `termino${String.fromCharCode(97 + (i % 26))}${i}`).join(" ");
+    expect(buildLexicalQuery(larga)!.terms).toHaveLength(12);
+  });
+
+  it("detecta el idioma con las mismas pistas que el juez, o no da veredicto", () => {
+    expect(buildLexicalQuery("the eruption of the volcano and the ash")!.lang).toBe("en");
+    expect(buildLexicalQuery("volcán")!.lang).toBeNull();
+  });
+});
+
+describe("la puerta de cobertura de términos", () => {
+  it("las consultas cortas piden todos sus términos y las largas al menos la mitad", () => {
+    expect([1, 2, 3, 4, 5, 6, 7].map(requiredTermMatches)).toEqual([1, 2, 2, 2, 3, 3, 4]);
+  });
+
+  it("un término cuenta si aparece cualquiera de sus formas o su comienzo", () => {
+    const { terms } = buildLexicalQuery("vaccines quemaduras")!;
+    expect(countMatchedTerms("A vaccine is given.", terms)).toBe(1);
+    expect(countMatchedTerms("Tratamiento de la quemadura leve.", terms)).toBe(1);
+    expect(countMatchedTerms("Vaccines and quemaduras", terms)).toBe(2);
+    expect(countMatchedTerms("Nada que ver.", terms)).toBe(0);
+  });
+
+  it("descarta lo que comparte una sola palabra de un tema de dos", () => {
+    const { terms, lang } = buildLexicalQuery("solar eclipse")!;
+    const filas = [
+      { title: "Solar panel", body: "A solar panel turns sunlight into power." },
+      { title: "Solar eclipse", body: "A solar eclipse happens when the Moon covers the Sun." },
+    ];
+    expect(filterByTermCoverage(filas, terms, lang).map((f) => f.title)).toEqual(["Solar eclipse"]);
+  });
+});
+
+// ------------------------------------------------------------------ integración
 beforeAll(() => {
-  db = new DatabaseSync(":memory:");
-  db.exec("CREATE VIRTUAL TABLE chunks_fts USING fts5(chunk_id UNINDEXED, title, body)");
-  const insert = db.prepare("INSERT INTO chunks_fts (chunk_id, title, body) VALUES (?, ?, ?)");
-  const corpusDir = join(__dirname, "../../assets/corpus");
-  for (const file of ["corpus.json", "corpus-standard.json", "corpus-full.json"]) {
-    const docs = JSON.parse(readFileSync(join(corpusDir, file), "utf8")) as Array<{ title: string; body: string }>;
-    docs.forEach((d, i) => insert.run(`${file}:${i}`, d.title, d.body));
+  base.db = new DatabaseSync(":memory:");
+  base.db.exec(`
+    CREATE TABLE custom_collections (id TEXT PRIMARY KEY, name TEXT, active INTEGER, import_complete INTEGER);
+    CREATE TABLE chunks (chunk_id TEXT PRIMARY KEY, doc_id TEXT, title TEXT, body TEXT, collection_id TEXT, page INTEGER, origen TEXT);
+    CREATE TABLE chunk_embeddings (chunk_id TEXT PRIMARY KEY, embedding BLOB);
+    CREATE VIRTUAL TABLE chunks_fts USING fts5(chunk_id UNINDEXED, doc_id UNINDEXED, title, body);
+  `);
+  const chunk = base.db.prepare("INSERT INTO chunks VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const fts = base.db.prepare("INSERT INTO chunks_fts VALUES (?, ?, ?, ?)");
+  const meter = (id: string, doc: string, title: string, body: string, collection: string | null = null, page: number | null = null) => {
+    chunk.run(id, doc, title, body, collection, page, "texto");
+    fts.run(id, doc, title, body);
+  };
+  const ficheros = ["corpus", "corpus-standard", "corpus-full"].map((n) => `${n}.json`);
+  for (const file of ficheros) {
+    const docs = JSON.parse(readFileSync(join(__dirname, "../../assets/corpus", file), "utf8")) as Array<{ title: string; body: string }>;
+    docs.forEach((d, i) => meter(`${file}:${i}`, `${file}:${i}`, d.title, d.body));
   }
+  base.db.prepare("INSERT INTO custom_collections VALUES (?, ?, ?, ?)").run("col-activa", "Mis papeles", 1, 1);
+  base.db.prepare("INSERT INTO custom_collections VALUES (?, ?, ?, ?)").run("col-apagada", "Archivo viejo", 0, 1);
+  base.db.prepare("INSERT INTO custom_collections VALUES (?, ?, ?, ?)").run("col-a-medias", "Importando", 1, 0);
+  meter("u1", "nota-cita", "Cita del dentista", "La cita del dentista es el martes en la sala 214 del centro de salud.", "col-activa", 1);
+  meter("u2", "nota-vieja", "Cita del dentista (vieja)", "La cita del dentista era el lunes en la sala 9 del centro de salud.", "col-apagada", 1);
+  meter("u3", "nota-media", "Cita del dentista (a medias)", "La cita del dentista será el jueves en la sala 5 del centro de salud.", "col-a-medias", 1);
 });
 
-type Row = { chunk_id: string; title: string; body: string; rank: number };
+const titulos = (cs: Array<{ title: string }>) => cs.map((c) => c.title);
 
-function ftsQuery(match: string, limit: number): Row[] {
-  return db
-    .prepare("SELECT chunk_id, title, body, bm25(chunks_fts) AS rank FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?")
-    .all(match, limit) as Row[];
-}
-
-function lexicalSearch(query: string, limit = 12): RetrievedChunk[] {
-  const q = buildLexicalQuery(query);
-  if (!q) return [];
-  return filterByTermCoverage(ftsQuery(q.match, limit * CANDIDATE_MULTIPLIER), q.terms)
-    .slice(0, limit)
-    .map((r) => ({ chunkId: r.chunk_id, docId: r.chunk_id, title: r.title, body: r.body, score: -r.rank, matchType: "lexical" as const }));
-}
-
-function oldPhraseSearch(query: string): Row[] {
-  return ftsQuery(`"${query.replace(/"/g, '""')}"`, 12);
-}
-
-const titles = (chunks: Array<{ title: string }>) => chunks.map((c) => c.title);
-
-describe("buildLexicalQuery", () => {
-  it("keeps the content words and drops the question framing", () => {
-    expect(buildLexicalQuery("what is a black hole?")?.match).toBe('"black" OR "blac"* OR "hole"');
-    expect(buildLexicalQuery("Compare the French Revolution and the Industrial Revolution")?.match).toBe(
-      '"french" OR "fren"* OR "revolution" OR "revoluti"* OR "industrial" OR "industri"*'
-    );
-  });
-
-  // 0.1.59: words of 6+ letters also match by their start ("adulto" → "adultos"):
-  // the index has no stemmer, and Spanish first aid questions missed their guide.
-  // C-03: five-letter words join in with a four-letter start ("quemo" → "quem"),
-  // so a family's first-person verb reaches the guide's noun ("quemaduras").
-  // Four literal expectations moved with that measured widening ("black",
-  // "french", "virus", "quasar"/"pulsar"); every corpus behaviour below is
-  // unchanged.
-  it("adds the singular form of true plurals, but not of words that merely look plural", () => {
-    expect(buildLexicalQuery("how do vaccines work")?.match).toBe('"vaccines" OR "vaccine" OR "vaccin"*');
-    expect(buildLexicalQuery("theories about viruses")?.match).toBe(
-      '"theories" OR "theory" OR "theori"* OR "viruses" OR "viruse" OR "virus" OR "virus"*'
-    );
-    expect(buildLexicalQuery("volcanoes")?.terms[0].forms).toContain("volcano");
-    expect(buildLexicalQuery("explain photosynthesis")?.match).toBe('"photosynthesis" OR "photosynthes"*');
-    expect(buildLexicalQuery("virus analysis gas")?.match).toBe('"virus" OR "viru"* OR "analysis" OR "analys"* OR "gas"');
-  });
-
-  it("matches five-letter words by a four-letter start, and leaves the gerund gap as measured", () => {
-    expect(buildLexicalQuery("me quemo")?.match).toBe('"quemo" OR "quem"*');
-    // The gerund and the noun diverge at the tenth letter ("atragantando" /
-    // "atragantamiento"), so the prefix does not bridge them, before or after
-    // C-03; the choking guide is reached through its `questions:` keys.
-    expect(buildLexicalQuery("atragantando")?.match).toBe('"atragantando" OR "atragantan"*');
-  });
-
-  it("returns null when only filler remains, so the lexical search is skipped", () => {
-    expect(buildLexicalQuery("tell me something")).toBeNull();
-    expect(buildLexicalQuery("what is it?")).toBeNull();
-    expect(buildLexicalQuery("   ?!  ")).toBeNull();
-  });
-
-  it("quotes every term, so FTS5 operator syntax in user input cannot break the query", () => {
-    const q = buildLexicalQuery('NEAR(black hole) AND "quasar" OR -pulsar* ^star');
-    expect(q?.match).toBe('"near" OR "black" OR "blac"* OR "hole" OR "quasar" OR "quas"* OR "pulsar" OR "puls"* OR "star"');
-    expect(() => ftsQuery(q!.match, 5)).not.toThrow();
-  });
-
-  it("dedupes the terms and caps how many there are", () => {
-    expect(buildLexicalQuery("volcano volcano volcanoes")?.terms).toEqual([{ forms: ["volcano"], prefix: "volca" }]);
-    const long = Array.from({ length: 20 }, (_, i) => `term${i}`).join(" ");
-    expect(buildLexicalQuery(long)?.terms).toHaveLength(12);
-  });
-});
-
-describe("term coverage gate", () => {
-  it("short queries need every term; longer ones need at least half", () => {
-    expect([1, 2, 3, 4, 5].map(requiredTermMatches)).toEqual([1, 2, 2, 2, 3]);
-  });
-
-  it("a term counts as matched when any of its forms shows up", () => {
-    const terms = buildLexicalQuery("vaccines and viruses")!.terms;
-    expect(countMatchedTerms("A vaccine trains immunity against a virus.", terms)).toBe(2);
-    expect(countMatchedTerms("Vaccines protect against viruses.", terms)).toBe(2);
-    expect(countMatchedTerms("A vaccine trains immunity.", terms)).toBe(1);
-  });
-});
-
-describe("lexical retrieval over the real corpus", () => {
+describe("retrieve() · solo léxico sobre el corpus real", () => {
   it.each([
-    ["what is a black hole?", "Black hole"],
-    ["how do vaccines work", "Vaccine"],
-    ["explain photosynthesis", "Photosynthesis"],
-    ["Why did the Roman Empire fall?", "Fall of the Western Roman Empire"],
-  ])("finds the relevant article for %j", (query, expected) => {
-    expect(titles(lexicalSearch(query)).slice(0, 3)).toContain(expected);
+    ["photosynthesis", "Photosynthesis"],
+    ["how is coffee grown and roasted", "Coffee"],
+    ["volcanoes lava eruptions", "Volcano"],
+    ["vaccines immune response", "Vaccine"],
+  ])("«%s» trae «%s» entre los tres primeros", async (q, esperado) => {
+    expect(titulos(await retrieve(q, 6)).slice(0, 3)).toContain(esperado);
   });
 
-  it("finds both sides of a comparison question in the corpus", () => {
-    const top = titles(lexicalSearch("compare the French Revolution and the Industrial Revolution")).slice(0, 2);
-    expect(top).toEqual(expect.arrayContaining(["French Revolution", "Industrial Revolution"]));
+  it("una comparación trae los dos lados", async () => {
+    const top = new Set(titulos(await retrieve("French Revolution versus Industrial Revolution: which changed Europe more", 6)));
+    expect(top.has("French Revolution") && top.has("Industrial Revolution")).toBe(true);
   });
 
-  it("regression: none of these were found by the old exact-phrase query", () => {
-    for (const q of ["what is a black hole?", "how do vaccines work", "Why did the Roman Empire fall?"]) {
-      expect(oldPhraseSearch(q)).toEqual([]);
+  it("todo lo servido es léxico, con puntuación mayor-es-mejor y cobertura absoluta", async () => {
+    const r = await retrieve("photosynthesis in plants", 6);
+    expect(r.length).toBeGreaterThan(0);
+    for (const c of r) {
+      expect(c.matchType).toBe("lexical");
+      expect(c.termCoverage).toBeGreaterThan(0);
+      expect(c.termCoverage).toBeLessThanOrEqual(1);
     }
   });
 
-  it("returns nothing for gibberish, and for questions the corpus has nothing on", () => {
-    expect(lexicalSearch("asdfghjkl qwerty")).toEqual([]);
-    expect(lexicalSearch("what is the airspeed velocity of an unladen swallow")).toEqual([]);
-    expect(lexicalSearch("what is the best pizza topping in Tokyo?")).toEqual([]);
-    expect(lexicalSearch("tell me something")).toEqual([]);
+  it("nada para un galimatías ni para lo que el corpus no trae", async () => {
+    expect(await retrieve("xqzv blorptastic wuggle", 6)).toEqual([]);
+    expect(await retrieve("please explain this to me", 6)).toEqual([]);
   });
 
-  it("rejects documents that share only one word of a two-word topic", () => {
-    const q = buildLexicalQuery("black holes")!;
-    const hits = lexicalSearch("black holes");
-    expect(hits.length).toBeGreaterThan(0);
-    for (const h of hits) expect(countMatchedTerms(`${h.title} ${h.body}`, q.terms)).toBe(2);
+  it("nunca devuelve más de lo pedido", async () => {
+    for (const k of [1, 3, 6]) expect((await retrieve("history of the roman empire", k)).length).toBeLessThanOrEqual(k);
   });
 
-  it("never returns more than the limit that was requested", () => {
-    expect(lexicalSearch("Why did the Roman Empire fall?", 3).length).toBeLessThanOrEqual(3);
-  });
-
-  it("is deterministic", () => {
-    expect(lexicalSearch("Why did the Roman Empire fall?")).toEqual(lexicalSearch("Why did the Roman Empire fall?"));
+  it("es determinista", async () => {
+    const a = await retrieve("how do earthquakes happen", 6);
+    const b = await retrieve("how do earthquakes happen", 6);
+    expect(b.map((c) => c.chunkId)).toEqual(a.map((c) => c.chunkId));
   });
 });
 
-describe("hybrid ranking over real lexical hits", () => {
-  it("a chunk found by both lexical and semantic search ranks first, as hybrid", () => {
-    const lexical = lexicalSearch("what is a black hole?", 12);
-    const blackHole = lexical.find((c) => c.title === "Black hole")!;
-    const semantic: RetrievedChunk[] = [
-      { ...blackHole, score: 0.62, matchType: "semantic" },
-      { chunkId: "sem-only", docId: "sem-only", title: "Neutron star", body: "", score: 0.55, matchType: "semantic" },
-    ];
-    const fused = fuseRetrievalResults(lexical.slice(0, 12), semantic, 6);
-    expect(fused[0].title).toBe("Black hole");
-    expect(fused[0].matchType).toBe("hybrid");
-    expect(fused.length).toBeLessThanOrEqual(6);
+describe("retrieve() · los documentos propios", () => {
+  it("sirve la colección activa y completa, con su nombre, página y procedencia", async () => {
+    const r = await retrieve("cita dentista sala", 6, "documents");
+    const propio = r.find((c) => c.chunkId === "u1");
+    expect(propio).toMatchObject({ collectionId: "col-activa", collectionName: "Mis papeles", page: 1, sourceKind: "user", origen: "texto" });
   });
 
-  it("a semantic-only match survives when lexical search finds nothing", () => {
-    const semantic: RetrievedChunk[] = [
-      { chunkId: "s1", docId: "s1", title: "DNA", body: "", score: 0.65, matchType: "semantic" },
-    ];
-    // La premisa «sin resultados léxicos» se mide contra el corpus real:
-    // hasta C-01 la pregunta era «How does DNA replication work?», pero
-    // con el corpus de 858 documentos el artículo «Protein» (que trata la
-    // replicación del ADN) ya supera la puerta léxica y la premisa dejó
-    // de ser cierta. En la línea de packs la sustituta fue la rueda de
-    // bicicleta; al traer el arreglo a este árbol (2026-11-01) esa
-    // también mide falsa aquí: el «Tallinn–Tartu GP» del nivel completo
-    // supera la puerta de ESTE árbol. La forma que queda es una
-    // pregunta doméstica medida vacía en los tres niveles.
-    expect(lexicalSearch("How do I unclog my bathroom sink?")).toEqual([]);
-    expect(titles(fuseRetrievalResults([], semantic, 6))).toEqual(["DNA"]);
+  it("no sirve una colección apagada ni una importación a medias", async () => {
+    const ids = (await retrieve("cita dentista sala", 6, "documents")).map((c) => c.chunkId);
+    expect(ids).not.toContain("u2");
+    expect(ids).not.toContain("u3");
+  });
+
+  it("con el ámbito «packs» la base local no se consulta", async () => {
+    expect(await retrieve("cita dentista sala", 6, "packs")).toEqual([]);
+  });
+
+  it("lo del corpus integrado no lleva nombre de colección y es «builtin»", async () => {
+    const r = await retrieve("volcanoes lava eruptions", 6, "documents");
+    expect(r.length).toBeGreaterThan(0);
+    for (const c of r) {
+      expect(c.collectionName).toBeUndefined();
+      expect(c.sourceKind).toBe("builtin");
+    }
   });
 });

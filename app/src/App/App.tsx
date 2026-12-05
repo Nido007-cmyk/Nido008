@@ -10454,7 +10454,7 @@ function EvaluationView({
             </select>
           </label>
         ))}
-        <div className="row-line">
+        <label className="row-line">
           <span>{P("evalAdaptiveLabel")}</span>
           <input
             type="checkbox"
@@ -10466,7 +10466,7 @@ function EvaluationView({
                 .then(() => refresh())
             }
           />
-        </div>
+        </label>
         <p style={{ color: "var(--muted)", fontSize: "0.85em" }}>{P("evalAdaptiveEffect")}</p>
       </div>
 

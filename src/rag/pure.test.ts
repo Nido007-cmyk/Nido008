@@ -45,397 +45,222 @@ import { assertPromptBudget, estimatePromptTokens } from "../agent/loop/agentLoo
 import { classifyTask, isRetrievalIrrelevant } from "../routing/classify.js";
 import type { RetrievedChunk } from "./retrieve.types.js";
 
-describe("cosineSimilarity", () => {
-  it("is 1 for identical vectors", () => {
-    const v = new Float32Array([1, 2, 3]);
-    expect(cosineSimilarity(v, v)).toBeCloseTo(1);
+// ---------------------------------------------------------------------
+// Las piezas de arriba de pure.ts — coseno, ensamblado del prompt de
+// completado y de la lista de mensajes, y la serialización de vectores
+// — se reescribieron de cero en la auditoría n.º 3 de Claude a PC
+// (F-01), desde la letra de pure.ts y no desde la batería anterior.
+// ---------------------------------------------------------------------
+
+const FUENTE: RetrievedChunk = { chunkId: "f1", docId: "f1", title: "Guía de quemaduras", body: "Enfría la zona con agua templada durante veinte minutos.", score: 0.88, matchType: "hybrid" };
+const OTRA: RetrievedChunk = { chunkId: "f2", docId: "f2", title: "Guía de cortes", body: "Presiona la herida con un paño limpio.", score: 0.7, matchType: "semantic" };
+const LIMITES = "You can only respond with text.";
+const CITAS = "cite sources as [n] after each sentence";
+const SIN_FUENTES = "No relevant sources were found in the offline index";
+
+describe("cosineSimilarity · la medida entre vectores", () => {
+  it("un vector consigo mismo da 1", () => {
+    const v = new Float32Array([0.3, -0.4, 1.2]);
+    expect(cosineSimilarity(v, v)).toBeCloseTo(1, 6);
   });
 
-  it("is 0 for orthogonal vectors", () => {
-    const a = new Float32Array([1, 0]);
-    const b = new Float32Array([0, 1]);
-    expect(cosineSimilarity(a, b)).toBeCloseTo(0);
+  it("dos ejes distintos dan 0 y dos sentidos opuestos dan -1", () => {
+    expect(cosineSimilarity(new Float32Array([0, 2]), new Float32Array([5, 0]))).toBeCloseTo(0, 6);
+    expect(cosineSimilarity(new Float32Array([1, 2, 3]), new Float32Array([-1, -2, -3]))).toBeCloseTo(-1, 6);
   });
 
-  it("is -1 for opposite vectors", () => {
-    const a = new Float32Array([1, 0]);
-    const b = new Float32Array([-1, 0]);
-    expect(cosineSimilarity(a, b)).toBeCloseTo(-1);
-  });
-
-  it("gives 0 for zero-norm vectors instead of NaN", () => {
-    const a = new Float32Array([0, 0]);
-    const b = new Float32Array([1, 1]);
-    expect(cosineSimilarity(a, b)).toBe(0);
-  });
-});
-
-describe("assemblePrompt", () => {
-  const chunks: RetrievedChunk[] = [
-    {
-      chunkId: "1",
-      docId: "1",
-      title: "Doc One",
-      body: "Body one.",
-      score: 0.9,
-      matchType: "hybrid",
-    },
-  ];
-
-  it("the prompt carries the question and the numbered citations", () => {
-    const prompt = assemblePrompt("What is X?", chunks);
-    expect(prompt).toContain("Question: What is X?");
-    expect(prompt).toContain("[1] Doc One");
-    expect(prompt).toContain("Body one.");
-  });
-
-  it("a valid prompt still comes out when there is no context", () => {
-    const prompt = assemblePrompt("What is X?", []);
-    expect(prompt).toContain("Question: What is X?");
-  });
-
-  it("with no system prompt given, the default instruction is used", () => {
-    const prompt = assemblePrompt("What is X?", []);
-    expect(prompt).toContain("You are a research assistant that works without a connection.");
-  });
-
-  it("a custom system prompt replaces the default instruction", () => {
-    const prompt = assemblePrompt("What is X?", [], "You are a pirate.");
-    expect(prompt).toContain("You are a pirate.");
-    expect(prompt).not.toContain("You are a research assistant that works without a connection.");
-  });
-
-  it("with a custom system prompt, the citation instruction is still appended when there is context to cite", () => {
-    const prompt = assemblePrompt("What is X?", chunks, "You are a pirate.");
-    expect(prompt).toContain("cite sources as [n]");
-  });
-
-  // Regression: a "Context:\n\n" section that is present but empty (with the
-  // "cite sources as [n]" instruction still attached) pushed a small
-  // model toward inventing content to fill it instead of answering
-  // conversationally. That is what let unrelated retrieved corpus
-  // chunks ("Pikachu", "Deadmau5", "Weezer") leak into a "hey, what's
-  // up?" response even after isRetrievalIrrelevant had correctly gated
-  // retrieve() itself. With zero chunks, the whole context/citation section must be absent, never just empty.
-  it("when there are no chunks, the entire context/citation section is omitted", () => {
-    const prompt = assemblePrompt("hey, what's up?", []);
-    expect(prompt).not.toContain("Context:");
-    expect(prompt).not.toContain("cite sources as [n]");
-  });
-
-  describe("noSourcesFoundNote (honest no-result, 2026-09-28)", () => {
-    it("adds the no-sources instruction when retrieval ran and found nothing", () => {
-      const prompt = assemblePrompt("What is X?", [], undefined, undefined, undefined, true);
-      expect(prompt).toContain("No relevant sources were found in the offline index");
-      // FIX 2026-10-09 (Phase 3): stronger instruction - do NOT invent facts,
-      // say honestly that you don't know for factual questions without sources.
-      expect(prompt).toMatch(/do NOT invent facts/i);
-      expect(prompt).toMatch(/say honestly that you don't know/i);
-    });
-
-    it("omits the no-sources instruction by default", () => {
-      const prompt = assemblePrompt("What is X?", []);
-      expect(prompt).not.toContain("No relevant sources were found");
-    });
-
-    it("omits the no-sources instruction when chunks exist even if the flag is set", () => {
-      const prompt = assemblePrompt("What is X?", chunks, undefined, undefined, undefined, true);
-      expect(prompt).not.toContain("No relevant sources were found");
-    });
-
-    it("adds the no-sources instruction in chat-template messages too", () => {
-      const messages = assembleChatMessages("What is X?", [], undefined, undefined, undefined, true);
-      const system = messages.find((m) => m.role === "system");
-      expect(system?.content).toContain("No relevant sources were found in the offline index");
-    });
-
-    it("omits the no-sources instruction in chat-template messages by default", () => {
-      const messages = assembleChatMessages("What is X?", []);
-      const system = messages.find((m) => m.role === "system");
-      expect(system?.content).not.toContain("No relevant sources were found");
-    });
-  });
-
-  it("an empty or whitespace system prompt falls back to the default instruction", () => {
-    const prompt = assemblePrompt("What is X?", [], "   ");
-    expect(prompt).toContain("You are a research assistant that works without a connection.");
-  });
-
-  it("recent turns are included verbatim when history is given", () => {
-    const prompt = assemblePrompt("What is X?", [], undefined, {
-      turns: [
-        { role: "user", text: "My name is Alex." },
-        { role: "assistant", text: "Nice to meet you, Alex." },
-      ],
-    });
-    expect(prompt).toContain("User: My name is Alex.");
-    expect(prompt).toContain("Assistant: Nice to meet you, Alex.");
-  });
-
-  it("a conversation summary is included when the history carries one", () => {
-    const prompt = assemblePrompt("What is X?", [], undefined, {
-      summary: "User is planning a trip to Japan.",
-    });
-    expect(prompt).toContain("Summary of earlier conversation:");
-    expect(prompt).toContain("User is planning a trip to Japan.");
-  });
-
-  it("when no history is given, the history sections are omitted entirely", () => {
-    const prompt = assemblePrompt("What is X?", []);
-    expect(prompt).not.toContain("Summary of earlier conversation:");
-    expect(prompt).not.toContain("Recent conversation:");
-  });
-
-  it("history sections are omitted when history is given but empty", () => {
-    const prompt = assemblePrompt("What is X?", [], undefined, { summary: null, turns: [] });
-    expect(prompt).not.toContain("Summary of earlier conversation:");
-    expect(prompt).not.toContain("Recent conversation:");
-  });
-
-  // Regression: "wake up" led to "morning alarm set / room temperature
-  // adjusted" (a hallucinated action the app cannot perform). The
-  // grounding instruction is universal (it is not a hardcoded response
-  // to any specific phrase): always present, whatever the query, the
-  // persona or the retrieval state.
-  it("the no-real-world-actions grounding instruction is always included", () => {
-    const prompt = assemblePrompt("wake up", []);
-    expect(prompt).toContain("no ability to control real-world devices or take physical actions");
-    expect(prompt).toContain("Never claim to have done something");
-  });
-
-  it("the grounding instruction is included whatever the persona", () => {
-    const prompt = assemblePrompt("wake up", [], "You are a pirate.");
-    expect(prompt).toContain("no ability to control real-world devices or take physical actions");
-  });
-
-  it("the grounding instruction is included even with retrieved context and history", () => {
-    const prompt = assemblePrompt("wake up", chunks, undefined, {
-      turns: [{ role: "user", text: "hi" }],
-    });
-    expect(prompt).toContain("no ability to control real-world devices or take physical actions");
-  });
-
-  // End-to-end regression that mirrors the exact decision logic of
-  // ChatScreen.send() (classifyTask -> isRetrievalIrrelevant gates
-  // whether retrieve() is even called -> assemblePrompt) for the
-  // real-device report: "hey, what's up?" produced a response with
-  // unrelated retrieved corpus chunks (Pikachu, Deadmau5, Weezer)
-  // leaking in. The final prompt must contain no retrieved-context or
-  // citation section at all for a greeting, but conversation history
-  // is a SEPARATE mechanism (the summary/turns params of assemblePrompt,
-  // unconditional and untouched by the retrieval gate) and must still work, so "what did I just tell you?" keeps functioning.
-  //
-  // COBRADO en la tanda 11 (E3.4) — asiento de la decisión de puerta
-  // de J-1: el caso ejercita routing/classify, recreada y acreditada
-  // en esa tanda con sus baterías propias; se cobra literal contra la
-  // pieza real (las dos funciones se importan de ../routing/classify
-  // y la fixture diferidosJ1.ts perdió sus dos declaraciones).
-  it('regression: "hey, what\'s up?" yields a prompt with no retrieved context, but the conversation history survives', () => {
-    const query = "hey, what's up?";
-    expect(classifyTask(query)).toBe("greeting");
-
-    // The exact branch of ChatScreen.send(): retrieve() is never even
-    // called when isRetrievalIrrelevant is true: chunks is [] by
-    // construction, not because retrieve() happened to return nothing.
-    const chunksForThisQuery = isRetrievalIrrelevant(classifyTask(query)) ? [] : chunks;
-    expect(chunksForThisQuery).toEqual([]);
-
-    const prompt = assemblePrompt(query, chunksForThisQuery, undefined, {
-      turns: [
-        { role: "user", text: "My favorite color is blue." },
-        { role: "assistant", text: "Got it, blue it is." },
-      ],
-    });
-
-    expect(prompt).not.toContain("Context:");
-    expect(prompt).not.toContain("cite sources as [n]");
-    expect(prompt).not.toContain("Doc One");
-    expect(prompt).not.toContain("Body one.");
-    // The retrieval gate leaves conversation history unaffected.
-    expect(prompt).toContain("Recent conversation:");
-    expect(prompt).toContain("My favorite color is blue.");
+  it("no depende de la longitud de los vectores, solo de su dirección", () => {
+    const a = new Float32Array([1, 1, 0]);
+    const b = new Float32Array([10, 10, 0]);
+    expect(cosineSimilarity(a, b)).toBeCloseTo(1, 6);
   });
 });
 
-describe("assemblePrompt style reminder", () => {
-  it("goes right after the question", () => {
-    const chunks: RetrievedChunk[] = [
-      { chunkId: "1", docId: "1", title: "Doc One", body: "Body one.", score: 0.9, matchType: "hybrid" },
-    ];
-    const prompt = assemblePrompt("Why?", chunks, "You are Nido.", undefined, "Be brief.");
-    expect(prompt).toContain("Body one.");
-    expect(prompt.endsWith("Question: Why?\n\n(Response style: Be brief.)\n\nAnswer:")).toBe(true);
-  });
-});
-
-describe("assembleChatMessages", () => {
-  const chunks: RetrievedChunk[] = [
-    { chunkId: "1", docId: "1", title: "Doc One", body: "Body one.", score: 0.9, matchType: "hybrid" },
-  ];
-
-  it("the instruction and the grounding boundary go in a single system message, and the query as the final user message", () => {
-    const messages = assembleChatMessages("hey!", [], "You are a pirate.");
-    expect(messages[0]).toMatchObject({ role: "system" });
-    expect(messages[0].content).toContain("You are a pirate.");
-    expect(messages[0].content).toContain("no ability to control real-world devices");
-    expect(messages[messages.length - 1]).toEqual({ role: "user", content: "hey!" });
+describe("assemblePrompt · la forma de completado", () => {
+  it("con fuentes: sección de contexto numerada, la regla de citar y la pregunta al final", () => {
+    const p = assemblePrompt("¿Cómo trato una quemadura?", [FUENTE, OTRA]);
+    expect(p).toContain("Context:\n[1] Guía de quemaduras");
+    expect(p).toContain("[2] Guía de cortes");
+    expect(p).toContain(CITAS);
+    expect(p.endsWith("Question: ¿Cómo trato una quemadura?\n\nAnswer:")).toBe(true);
   });
 
-  it("the tone's style reminder is appended to the current question only", () => {
-    const history = { turns: [{ role: "user" as const, text: "earlier" }, { role: "assistant" as const, text: "reply" }] };
-    const messages = assembleChatMessages("q", chunks, "You are Nido.", history, "Be thorough.");
-    // RAG-GROUNDING 2026-10-11: con fuentes, el turno actual es
-    // "Sources … Question: q" y el recordatorio de estilo sigue al final.
-    expect(messages[messages.length - 1].content.endsWith("Question: q\n\n(Response style: Be thorough.)")).toBe(true);
-    expect(messages[1].content).toBe("earlier");
-    expect(messages[0].content).not.toContain("Response style:");
+  it("cada cuerpo va encerrado como contenido no confiable; el número y el título quedan fuera", () => {
+    const p = assemblePrompt("x", [FUENTE]);
+    expect(p).toContain('[1] Guía de quemaduras\n<untrusted source="retrieval">\nEnfría la zona');
+    expect(p).toContain("</untrusted>");
   });
 
-  it("without a reminder, the question is left alone", () => {
-    const messages = assembleChatMessages("q", [], "You are Nido.");
-    expect(messages[messages.length - 1].content).toBe("q");
-    const withSources = assembleChatMessages("q", chunks, "You are Nido.");
-    expect(withSources[withSources.length - 1].content.endsWith("Question: q")).toBe(true);
-    expect(withSources[withSources.length - 1].content).not.toContain("Response style:");
+  it("sin fuentes no hay sección de contexto colgando ni orden de citar", () => {
+    const p = assemblePrompt("hola, ¿qué tal?", []);
+    expect(p).not.toContain("Context:");
+    expect(p).not.toContain(CITAS);
+    expect(p).toContain("Question: hola, ¿qué tal?");
   });
 
-  it("with no system prompt given, the default instruction is used", () => {
-    const messages = assembleChatMessages("hi", []);
-    expect(messages[0].content).toContain("You are a research assistant that works without a connection.");
+  it("sin instrucción propia usa la de la casa; con una de solo espacios, también", () => {
+    expect(assemblePrompt("x", []).startsWith("You are a research assistant that works without a connection.")).toBe(true);
+    expect(assemblePrompt("x", [], "   ").startsWith("You are a research assistant that works without a connection.")).toBe(true);
   });
 
-  // RAG-GROUNDING 2026-10-11: la regla de citar sigue en el sistema, pero
-  // las fuentes van en el turno del usuario, pegadas a la pregunta.
-  it("puts the grounding rule in the system message and the sources right before the question", () => {
-    const messages = assembleChatMessages("What is X?", chunks);
-    expect(messages[0].content).toContain("cite sources as [n]");
-    expect(messages[0].content).not.toContain("Body one.");
-    const last = messages[messages.length - 1];
-    expect(last.role).toBe("user");
-    expect(last.content).toContain("[1] Doc One");
-    expect(last.content).toContain("Body one.");
-    expect(last.content.indexOf("Body one.")).toBeLessThan(last.content.indexOf("Question: What is X?"));
+  it("la instrucción de la persona va delante, recortada, y no apaga la regla de citar", () => {
+    const p = assemblePrompt("x", [FUENTE], "  Eres un bibliotecario amable.  ");
+    expect(p.startsWith("Eres un bibliotecario amable. ")).toBe(true);
+    expect(p).toContain(CITAS);
   });
 
-  it("never tells the model to fall back on general knowledge when there are sources (fotosíntesis evidence)", () => {
-    const messages = assembleChatMessages("What is X?", chunks);
-    const all = messages.map((m) => m.content).join("\n");
-    expect(all).not.toMatch(/general knowledge/i);
-    expect(all).toContain("Answer ONLY with facts written in those sources");
-    expect(all).toContain("say that you don't know");
-    expect(assemblePrompt("What is X?", chunks)).not.toMatch(/answer from general knowledge/i);
+  it("los límites de capacidad viajan siempre: sin fuentes, con instrucción propia y con historia", () => {
+    expect(assemblePrompt("enciende la luz", [])).toContain(LIMITES);
+    expect(assemblePrompt("enciende la luz", [], "Eres un pirata.")).toContain(LIMITES);
+    expect(assemblePrompt("enciende la luz", [FUENTE], undefined, { turns: [{ role: "user", text: "hola" }] })).toContain(LIMITES);
   });
 
-  it("keeps sources next to the question even with long history in between", () => {
-    const history = {
+  it("la historia entra como turnos «User:» / «Assistant:» bajo su encabezado", () => {
+    const p = assemblePrompt("¿Cómo me llamo?", [], undefined, {
       turns: [
-        { role: "user" as const, text: "earlier question" },
-        { role: "assistant" as const, text: "earlier answer" },
-      ],
-    };
-    const messages = assembleChatMessages("What is X?", chunks, "sys", history);
-    expect(messages[1].content).toBe("earlier question");
-    expect(messages[messages.length - 1].content).toContain("Body one.");
-    expect(messages[1].content).not.toContain("Body one.");
-  });
-
-  it("when there are no chunks, the context/citation framing is omitted entirely", () => {
-    const messages = assembleChatMessages("hey!", []);
-    expect(messages[0].content).not.toContain("cite sources as [n]");
-    expect(messages[0].content).not.toContain("Context:");
-  });
-
-  it("conversation history is threaded in as separate role-tagged messages, between system and the current query", () => {
-    const messages = assembleChatMessages("What did I just tell you?", [], undefined, {
-      turns: [
-        { role: "user", text: "My favorite color is blue." },
-        { role: "assistant", text: "Got it, blue it is." },
+        { role: "user", text: "Me llamo Rosa." },
+        { role: "assistant", text: "Encantado, Rosa." },
       ],
     });
-    expect(messages).toEqual([
-      expect.objectContaining({ role: "system" }),
-      { role: "user", content: "My favorite color is blue." },
-      { role: "assistant", content: "Got it, blue it is." },
-      { role: "user", content: "What did I just tell you?" },
-    ]);
+    expect(p).toContain("Recent conversation:\nUser: Me llamo Rosa.\nAssistant: Encantado, Rosa.");
   });
 
-  it("a conversation summary goes into the system message when the history carries one", () => {
-    const messages = assembleChatMessages("hi", [], undefined, { summary: "User is planning a trip to Japan." });
-    expect(messages[0].content).toContain("Summary of earlier conversation:");
-    expect(messages[0].content).toContain("User is planning a trip to Japan.");
+  it("el resumen de lo antiguo entra bajo su encabezado", () => {
+    const p = assemblePrompt("x", [], undefined, { summary: "  Rosa prepara un viaje a Cusco.  " });
+    expect(p).toContain("Summary of earlier conversation:\nRosa prepara un viaje a Cusco.");
   });
 
-  it("P2.3: without a budget, long history is appended unbounded (legacy behavior)", () => {
-    const big = "x".repeat(5000);
-    const history = {
-      turns: [
-        { role: "user" as const, text: big },
-        { role: "assistant" as const, text: big },
-        { role: "user" as const, text: big },
-      ],
-    };
-    const messages = assembleChatMessages("q", [], "sys", history);
-    // system + 3 history + current = 5 messages, nothing cut.
-    expect(messages).toHaveLength(5);
-  });
-
-  it("P2.3: with a budget, history is cut recent-first and the invariant holds", () => {
-    const big = "x".repeat(5000); // ~1716 tokens each by the conservative counter
-    const history = {
-      turns: [
-        { role: "user" as const, text: big },
-        { role: "assistant" as const, text: big },
-        { role: "user" as const, text: big },
-        { role: "assistant" as const, text: big },
-      ],
-    };
-    const messages = assembleChatMessages("q", [], "sys", history, undefined, false, {
-      nCtx: 4096,
-      reserveGeneration: 512,
-    });
-    // Fewer than the unbounded 6 messages; system first, current query last.
-    expect(messages.length).toBeLessThan(6);
-    expect(messages[0].role).toBe("system");
-    expect(messages[messages.length - 1]).toEqual({ role: "user", content: "q" });
-    // No orphaned assistant turn at the start of the kept history.
-    const firstHistory = messages[1];
-    if (messages.length > 2) expect(firstHistory.role).not.toBe("assistant");
-  });
-});
-
-describe("serializeEmbedding/deserializeEmbedding", () => {
-  it("round-trips a Float32Array", () => {
-    const original = new Float32Array([0.1, 0.2, 0.3, 0.4]);
-    const bytes = serializeEmbedding(original);
-    expect(bytes).toBeInstanceOf(Uint8Array);
-    expect(bytes.byteLength).toBe(16); // 4 floats * 4 bytes
-
-    const restored = deserializeEmbedding(bytes, 4);
-    expect(restored).toBeInstanceOf(Float32Array);
-    expect(restored.length).toBe(4);
-    // Float32 precision: compare with tolerance
-    for (let i = 0; i < 4; i++) {
-      expect(restored[i]).toBeCloseTo(original[i], 6);
+  it("sin historia, o con historia vacía, no aparece ningún encabezado de conversación", () => {
+    for (const h of [undefined, { summary: null, turns: [] }, { summary: "   " }]) {
+      const p = assemblePrompt("x", [], undefined, h);
+      expect(p).not.toContain("Summary of earlier conversation:");
+      expect(p).not.toContain("Recent conversation:");
     }
   });
 
-  it("throws on dimension mismatch", () => {
-    const original = new Float32Array([0.1, 0.2, 0.3]);
-    const bytes = serializeEmbedding(original);
+  it("el recordatorio de estilo va justo detrás de la pregunta", () => {
+    const p = assemblePrompt("¿Por qué?", [FUENTE], undefined, undefined, "  Responde en dos frases.  ");
+    expect(p.endsWith("Question: ¿Por qué?\n\n(Response style: Responde en dos frases.)\n\nAnswer:")).toBe(true);
+    expect(assemblePrompt("¿Por qué?", [], undefined, undefined, "   ")).not.toContain("Response style:");
+  });
+});
 
-    expect(() => deserializeEmbedding(bytes, 4)).toThrow(
-      "Embedding dimension mismatch: expected 4, got 3"
-    );
+describe("assemblePrompt · la nota honesta de «sin fuentes» (2026-09-28)", () => {
+  it("si la recuperación corrió y no trajo nada, el prompt pide no inventar", () => {
+    const p = assemblePrompt("¿Cuál es la capital de Mongolia?", [], undefined, undefined, undefined, true);
+    expect(p).toContain(SIN_FUENTES);
+    expect(p).toContain("Do NOT invent facts.");
   });
 
-  it("handles empty arrays", () => {
-    const original = new Float32Array(0);
-    const bytes = serializeEmbedding(original);
-    expect(bytes.byteLength).toBe(0);
+  it("sin la marca, o con fuentes delante, la nota no aparece", () => {
+    expect(assemblePrompt("x", [])).not.toContain(SIN_FUENTES);
+    expect(assemblePrompt("x", [FUENTE], undefined, undefined, undefined, true)).not.toContain(SIN_FUENTES);
+  });
 
-    const restored = deserializeEmbedding(bytes, 0);
-    expect(restored.length).toBe(0);
+  it("la nota va en la cabecera, antes de la pregunta", () => {
+    const p = assemblePrompt("x", [], undefined, undefined, undefined, true);
+    expect(p.indexOf(SIN_FUENTES)).toBeLessThan(p.indexOf("Question: x"));
+  });
+});
+
+describe("assemblePrompt · un saludo con historia no arrastra fuentes", () => {
+  it("«hey, what's up?» es saludo, no recupera, y la conversación anterior sobrevive", () => {
+    const pregunta = "hey, what's up?";
+    expect(classifyTask(pregunta)).toBe("greeting");
+    const trozos = isRetrievalIrrelevant(classifyTask(pregunta)) ? [] : [FUENTE];
+    const p = assemblePrompt(pregunta, trozos, undefined, { turns: [{ role: "user", text: "Mi color es el verde." }, { role: "assistant", text: "Apuntado: verde." }] });
+    expect(p).not.toContain("Context:");
+    expect(p).not.toContain("Guía de quemaduras");
+    expect(p).toContain("Mi color es el verde.");
+  });
+});
+
+describe("assembleChatMessages · la forma por papeles", () => {
+  it("sistema primero (con instrucción y límites) y la pregunta como último mensaje de usuario", () => {
+    const m = assembleChatMessages("¡hola!", [], "Eres un pirata.");
+    expect(m[0].role).toBe("system");
+    expect(m[0].content).toContain("Eres un pirata.");
+    expect(m[0].content).toContain(LIMITES);
+    expect(m[m.length - 1]).toEqual({ role: "user", content: "¡hola!" });
+  });
+
+  it("la historia va entre el sistema y la pregunta, cada turno con su papel", () => {
+    const m = assembleChatMessages("¿Qué te dije?", [], undefined, {
+      turns: [
+        { role: "user", text: "Mi color es el verde." },
+        { role: "assistant", text: "Apuntado: verde." },
+      ],
+    });
+    expect(m.map((x) => x.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(m[1].content).toBe("Mi color es el verde.");
+    expect(m[3].content).toBe("¿Qué te dije?");
+  });
+
+  it("las fuentes van pegadas a la pregunta en el turno de usuario, no en el sistema", () => {
+    const m = assembleChatMessages("¿Cómo trato una quemadura?", [FUENTE]);
+    const ultimo = m[m.length - 1].content;
+    expect(ultimo.startsWith("Sources:\n[1] Guía de quemaduras")).toBe(true);
+    expect(ultimo.endsWith("Question: ¿Cómo trato una quemadura?")).toBe(true);
+    expect(m[0].content).not.toContain("Guía de quemaduras");
+    expect(m[0].content).toContain(CITAS);
+  });
+
+  it("sin fuentes el sistema no pide citar ni anuncia contexto", () => {
+    const m = assembleChatMessages("hey", []);
+    expect(m[0].content).not.toContain(CITAS);
+    expect(m[0].content).not.toContain("Context:");
+    expect(m).toHaveLength(2);
+  });
+
+  it("el resumen va al final del sistema y el recordatorio de estilo pegado a la pregunta", () => {
+    const m = assembleChatMessages("q", [], undefined, { summary: "Rosa prepara un viaje." }, "Breve.");
+    expect(m[0].content.endsWith("Summary of earlier conversation:\nRosa prepara un viaje.")).toBe(true);
+    expect(m[m.length - 1].content).toBe("q\n\n(Response style: Breve.)");
+  });
+
+  it("la nota de «sin fuentes» va en el sistema, igual que en la forma de completado", () => {
+    expect(assembleChatMessages("x", [], undefined, undefined, undefined, true)[0].content).toContain(SIN_FUENTES);
+    expect(assembleChatMessages("x", [FUENTE], undefined, undefined, undefined, true)[0].content).not.toContain(SIN_FUENTES);
+  });
+
+  it("con presupuesto, la historia se recorta antes de desbordar y nunca deja un turno de asistente huérfano delante", () => {
+    const turnos = Array.from({ length: 40 }, (_, i) => ({ role: i % 2 === 0 ? ("user" as const) : ("assistant" as const), text: `Turno ${i}: ${"texto largo de relleno ".repeat(12)}` }));
+    const m = assembleChatMessages("q", [], undefined, { turns: turnos }, undefined, false, { nCtx: 2048, reserveGeneration: 256 });
+    expect(m.length).toBeLessThan(42);
+    expect(m[0].role).toBe("system");
+    expect(m[m.length - 1]).toEqual({ role: "user", content: "q" });
+    if (m.length > 2) expect(m[1].role).not.toBe("assistant");
+    const total = m.reduce((s, x) => s + estimatePromptTokens(x.content), 0);
+    expect(total + 256).toBeLessThanOrEqual(2048);
+  });
+
+  it("sin presupuesto entra toda la historia, tal cual", () => {
+    const turnos = Array.from({ length: 6 }, (_, i) => ({ role: i % 2 === 0 ? ("user" as const) : ("assistant" as const), text: `t${i}` }));
+    expect(assembleChatMessages("q", [], undefined, { turns: turnos })).toHaveLength(8);
+  });
+});
+
+describe("serializeEmbedding / deserializeEmbedding", () => {
+  it("ida y vuelta de un Float32Array, a cuatro bytes por componente", () => {
+    const v = new Float32Array([0.25, -1.5, 3.75, 0]);
+    const bytes = serializeEmbedding(v);
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    expect(bytes.byteLength).toBe(16);
+    expect(Array.from(deserializeEmbedding(bytes, 4))).toEqual([0.25, -1.5, 3.75, 0]);
+  });
+
+  it("una dimensión que no cuadra lanza con las dos cifras en el mensaje", () => {
+    const bytes = serializeEmbedding(new Float32Array([1, 2, 3]));
+    expect(() => deserializeEmbedding(bytes, 8)).toThrow(/expected 8, got 3/);
+  });
+
+  it("un desplazamiento que no es múltiplo de cuatro se rechaza", () => {
+    const buf = new Uint8Array(20);
+    expect(() => deserializeEmbedding(buf.subarray(2, 18), 4)).toThrow(/multiple of 4/);
+  });
+
+  it("el vector vacío también hace la ida y vuelta", () => {
+    expect(deserializeEmbedding(serializeEmbedding(new Float32Array(0)), 0)).toHaveLength(0);
   });
 });
 

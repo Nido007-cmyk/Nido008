@@ -4,200 +4,210 @@
  * See LICENSE file for details.
  */
 
-import { describe, it, expect } from "vitest";
-import { planRoute, RoutingContext, InferenceBudget } from "./router.js";
-import { ModelProfile } from "./profiles.js";
+/**
+ * router.test.ts — la política de enrutado (`planRoute`).
+ *
+ * Escrita de cero en la auditoría n.º 3 de Claude a PC (F-01), desde
+ * la letra de `router.ts`: la tabla de preferencia de papel, la
+ * degradación a lo encendido, la recuperación por clase de tarea, la
+ * verificación con verificador distinto, los techos de tokens (saludo
+ * y bajo consumo) y el coste en cambios de modelo.
+ */
+import { describe, expect, it } from "vitest";
+import type { ModelProfile } from "./profiles.js";
+import type { ModelRole, RoutingPreset, TaskType } from "./types.js";
+import { planRoute, type RoutingContext } from "./router.js";
 
-function profile(role: ModelProfile["role"], modelId: string, enabled = true): ModelProfile {
-  return { modelId, role, enabled, userOverride: false, compatibilityStatus: "green" };
+function perfil(role: ModelRole, modelId: string, enabled = true): ModelProfile {
+  return { role, modelId, enabled, userOverride: false, compatibilityStatus: "green" };
 }
 
-const BUDGET: InferenceBudget = { maxTokens: 512, allowVerification: true, allowRetrieval: true };
+const TRES = [perfil("fast", "m-rapido"), perfil("general", "m-general"), perfil("reasoning", "m-razona")];
 
-function context(overrides: Partial<RoutingContext>): RoutingContext {
+function contexto(over: Partial<RoutingContext> & { taskType?: TaskType; preset?: RoutingPreset } = {}): RoutingContext {
   return {
     taskType: "chat",
-    query: "hi",
+    query: "una consulta cualquiera",
     hasLocalKnowledgeBase: true,
     retrievalAvailable: true,
-    availableModels: [profile("general", "phi"), profile("fast", "qwen-1.5b")],
+    availableModels: TRES,
     preset: "balanced",
-    budget: BUDGET,
-    ...overrides,
+    budget: { maxTokens: 512, allowVerification: true, allowRetrieval: true },
+    ...over,
   };
 }
 
-describe("planRoute", () => {
-  it("the simple preset picks the general-role model for a plain chat task", () => {
-    const plan = planRoute(context({ preset: "simple" }));
-    const genStep = plan.steps.find((s) => s.type === "generate");
-    expect(genStep?.modelId).toBe("phi");
-    expect(plan.selectedModelIds).toEqual(["phi"]);
+const motivos = (p: { reasonCodes: string[] }) => new Set(p.reasonCodes);
+const pasos = (ctx: RoutingContext) => planRoute(ctx).steps.map((s) => s.type);
+const generar = (ctx: RoutingContext) => planRoute(ctx).steps.find((s) => s.type === "generate");
+
+describe("planRoute · qué papel genera", () => {
+  it("«simple» con una charla genera con el papel general", () => {
+    expect(generar(contexto({ preset: "simple" }))?.modelId).toBe("m-general");
   });
 
-  it("the balanced preset picks the fast-role model for a plain chat task", () => {
-    const plan = planRoute(context({ preset: "balanced" }));
-    const genStep = plan.steps.find((s) => s.type === "generate");
-    expect(genStep?.modelId).toBe("qwen-1.5b");
+  it("«balanced» con una charla genera con el papel rápido", () => {
+    expect(generar(contexto({ preset: "balanced" }))?.modelId).toBe("m-rapido");
   });
 
-  it("a research task always prefers the reasoning role, even under a preset that is not research", () => {
-    const plan = planRoute(
-      context({
-        preset: "balanced",
-        taskType: "research",
-        availableModels: [profile("general", "phi"), profile("fast", "qwen-1.5b"), profile("reasoning", "qwen-7b")],
-      })
-    );
-    const genStep = plan.steps.find((s) => s.type === "generate");
-    expect(genStep?.modelId).toBe("qwen-7b");
+  it.each<RoutingPreset>(["simple", "balanced", "custom"])(
+    "una tarea de investigación o comparación quiere el razonador también bajo «%s»",
+    (preset) => {
+      expect(generar(contexto({ preset, taskType: "research" }))?.modelId).toBe("m-razona");
+      expect(generar(contexto({ preset, taskType: "compare" }))?.modelId).toBe("m-razona");
+    },
+  );
+
+  it("el saludo va al rápido aunque la configuración sea «research»", () => {
+    expect(generar(contexto({ preset: "research", taskType: "greeting" }))?.modelId).toBe("m-rapido");
   });
 
-  it("when the preferred role has no model, the plan degrades instead of coming back empty", () => {
-    const plan = planRoute(
-      context({ preset: "research", taskType: "research", availableModels: [profile("fast", "qwen-1.5b")] })
-    );
-    const genStep = plan.steps.find((s) => s.type === "generate");
-    expect(genStep?.modelId).toBe("qwen-1.5b");
-    expect(plan.reasonCodes).toContain("generate:role-reasoning-unavailable-fell-back-to-fast");
+  it("sin el papel preferido encendido, degrada (general → razonador → rápido) y lo anota", () => {
+    const soloRazona = [perfil("fast", "m-rapido", false), perfil("reasoning", "m-razona")];
+    const plan = planRoute(contexto({ availableModels: soloRazona, preset: "balanced" }));
+    expect(plan.steps.find((s) => s.type === "generate")?.modelId).toBe("m-razona");
+    expect(motivos(plan)).toContain("generate:role-fast-unavailable-fell-back-to-reasoning");
   });
 
-  it("with nothing enabled at all, the plan has no generate step and nothing throws", () => {
-    const plan = planRoute(context({ availableModels: [] }));
-    expect(plan.steps.find((s) => s.type === "generate")).toBeUndefined();
-    expect(plan.reasonCodes).toContain("generate:no-model-available");
+  it("sin ningún perfil encendido no hay paso de generar, se anota, y nada lanza", () => {
+    const apagados = TRES.map((p) => ({ ...p, enabled: false }));
+    const plan = planRoute(contexto({ availableModels: apagados }));
+    expect(plan.steps.some((s) => s.type === "generate")).toBe(false);
+    expect(motivos(plan)).toContain("generate:no-model-available");
+    expect(plan.selectedModelIds).toEqual([]);
   });
 
-  it("retrieval is skipped for calculate/translate/code/greeting tasks even when a knowledge base is available", () => {
-    for (const taskType of ["calculate", "translate", "code", "greeting"] as const) {
-      const plan = planRoute(context({ taskType }));
-      expect(plan.steps.find((s) => s.type === "retrieve")).toBeUndefined();
+  it("el paso de generar es el único requerido", () => {
+    const plan = planRoute(contexto({ preset: "research", taskType: "research", availableModels: [...TRES, perfil("verifier", "m-verifica")] }));
+    expect(plan.steps.filter((s) => s.required).map((s) => s.type)).toEqual(["generate"]);
+  });
+});
+
+describe("planRoute · recuperación", () => {
+  it.each<TaskType>(["calculate", "translate", "code", "greeting", "conversation"])(
+    "«%s» no recupera aunque haya base local",
+    (taskType) => {
+      const plan = planRoute(contexto({ taskType }));
+      expect(plan.steps.some((s) => s.type === "retrieve")).toBe(false);
+      expect(motivos(plan)).toContain("retrieve:skipped-task-not-knowledge-based");
+    },
+  );
+
+  it.each<TaskType>(["research", "lookup", "chat", "summarize"])("«%s» recupera cuando hay base y está permitido", (taskType) => {
+    expect(pasos(contexto({ taskType }))[0]).toBe("retrieve");
+  });
+
+  it("sin permiso, sin recuperación disponible o sin base local, no recupera", () => {
+    for (const over of [
+      { budget: { maxTokens: 512, allowVerification: true, allowRetrieval: false } },
+      { retrievalAvailable: false },
+      { hasLocalKnowledgeBase: false },
+    ]) {
+      const plan = planRoute(contexto({ taskType: "research", ...over }));
+      expect(plan.steps.some((s) => s.type === "retrieve")).toBe(false);
+      expect(motivos(plan)).toContain("retrieve:skipped-unavailable-or-disabled");
     }
   });
 
-  it('regression: "wake up!" (classifies as greeting) yields a plan with no retrieval, no verification, and one generate step on the fast role', () => {
+  it("el paso de recuperar nunca es requerido", () => {
+    expect(planRoute(contexto({ taskType: "research" })).steps[0]).toMatchObject({ type: "retrieve", required: false });
+  });
+});
+
+describe("planRoute · verificación", () => {
+  const conVerificador = [...TRES, perfil("verifier", "m-verifica")];
+
+  it("research + tarea de investigación + recuperación + verificador distinto: verifica con 200 tokens", () => {
+    const plan = planRoute(contexto({ preset: "research", taskType: "research", availableModels: conVerificador }));
+    expect(plan.steps.map((s) => s.type)).toEqual(["retrieve", "generate", "verify"]);
+    expect(plan.steps[2]).toMatchObject({ modelId: "m-verifica", required: false, maxTokens: 200 });
+    expect(motivos(plan)).toContain("verify:enabled");
+  });
+
+  it("si el único verificador es el mismo modelo que generó, no verifica", () => {
+    const mismo = [perfil("reasoning", "m-razona"), perfil("verifier", "m-razona")];
+    const plan = planRoute(contexto({ preset: "research", taskType: "research", availableModels: mismo }));
+    expect(plan.steps.some((s) => s.type === "verify")).toBe(false);
+    expect(motivos(plan)).toContain("verify:skipped-no-distinct-verifier-model");
+  });
+
+  it("fuera de la configuración «research», o con una charla, o sin recuperación, no verifica", () => {
+    const casos: Array<Partial<RoutingContext>> = [
+      { preset: "balanced", taskType: "research" },
+      { preset: "research", taskType: "chat" },
+      { preset: "research", taskType: "research", hasLocalKnowledgeBase: false },
+      { preset: "research", taskType: "research", budget: { maxTokens: 512, allowVerification: false, allowRetrieval: true } },
+    ];
+    for (const over of casos) {
+      const plan = planRoute(contexto({ availableModels: conVerificador, ...over }));
+      expect(plan.steps.some((s) => s.type === "verify")).toBe(false);
+      expect(motivos(plan)).toContain("verify:not-applicable");
+    }
+  });
+});
+
+describe("planRoute · techos de tokens", () => {
+  it("el saludo baja el presupuesto a 128 y lo anota", () => {
+    const plan = planRoute(contexto({ taskType: "greeting" }));
+    expect(plan.steps.find((s) => s.type === "generate")?.maxTokens).toBe(128);
+    expect(motivos(plan)).toContain("budget:greeting-caps-tokens");
+  });
+
+  it("el techo del saludo nunca sube un presupuesto menor", () => {
+    expect(generar(contexto({ taskType: "greeting", budget: { maxTokens: 64, allowVerification: true, allowRetrieval: true } }))?.maxTokens).toBe(64);
+  });
+
+  it("una tarea que no es saludo conserva el presupuesto de la persona", () => {
+    expect(generar(contexto({ taskType: "summarize" }))?.maxTokens).toBe(512);
+  });
+
+  it("un saludo: sin recuperar, sin verificar y un solo paso de generar en el rápido", () => {
+    const plan = planRoute(contexto({ preset: "research", taskType: "greeting", availableModels: [...TRES, perfil("verifier", "m-verifica")] }));
+    expect(plan.steps.map(({ type }) => type)).toEqual(["generate"]);
+    expect(plan.steps[0].modelId).toBe("m-rapido");
+  });
+
+  it("el bajo consumo fuerza el rápido, topa en 256 y apaga la verificación", () => {
     const plan = planRoute(
-      context({
-        taskType: "greeting",
-        preset: "simple",
-        availableModels: [profile("general", "phi"), profile("fast", "qwen-1.5b")],
-      })
-    );
-    expect(plan.steps.map((s) => s.type)).toEqual(["generate"]);
-    const genStep = plan.steps[0];
-    expect(genStep.modelId).toBe("qwen-1.5b");
-    expect(plan.estimatedCost.modelSwitches).toBe(0);
-    expect(plan.reasonCodes).toContain("retrieve:skipped-task-not-knowledge-based");
-    expect(plan.reasonCodes).toContain("verify:not-applicable");
-  });
-
-  it("regression: a greeting caps the generate step's token budget well below the user's Max Output Tokens setting", () => {
-    // Found on a real device: "whats up?" ran all the way to the full
-    // 512-token default and produced a long, free-associated ramble
-    // spanning several questions: a greeting has no substantive content
-    // to fill a large budget with. The cap never raises the user's own
-    // setting (which may be even smaller).
-    const plan = planRoute(context({ taskType: "greeting", budget: { ...BUDGET, maxTokens: 512 } }));
-    const genStep = plan.steps.find((s) => s.type === "generate");
-    expect(genStep?.maxTokens).toBeLessThanOrEqual(128);
-    expect(plan.reasonCodes).toContain("budget:greeting-caps-tokens");
-  });
-
-  it("the greeting token cap never lifts a user budget that is already smaller", () => {
-    const plan = planRoute(context({ taskType: "greeting", budget: { ...BUDGET, maxTokens: 40 } }));
-    expect(plan.steps.find((s) => s.type === "generate")?.maxTokens).toBe(40);
-  });
-
-  it("task types that are not greetings are untouched by the greeting token cap", () => {
-    const plan = planRoute(context({ taskType: "chat", budget: { ...BUDGET, maxTokens: 512 } }));
-    expect(plan.steps.find((s) => s.type === "generate")?.maxTokens).toBe(512);
-  });
-
-  it("for a greeting, the fast role wins even under the research preset", () => {
-    const plan = planRoute(
-      context({
-        taskType: "greeting",
-        preset: "research",
-        availableModels: [profile("fast", "qwen-1.5b"), profile("reasoning", "qwen-7b")],
-      })
-    );
-    expect(plan.steps.find((s) => s.type === "generate")?.modelId).toBe("qwen-1.5b");
-  });
-
-  it("a research task includes retrieval when a knowledge base is available", () => {
-    const plan = planRoute(context({ taskType: "research", preset: "research" }));
-    expect(plan.steps[0].type).toBe("retrieve");
-  });
-
-  it("retrieval is skipped when the caller disables it, or when none is available", () => {
-    expect(planRoute(context({ hasLocalKnowledgeBase: false })).steps.find((s) => s.type === "retrieve")).toBeUndefined();
-    expect(
-      planRoute(context({ budget: { ...BUDGET, allowRetrieval: false } })).steps.find((s) => s.type === "retrieve")
-    ).toBeUndefined();
-  });
-
-  it("verification only happens for research-preset research/compare tasks with a distinct verifier model and retrieval in the plan", () => {
-    const withVerifier = context({
-      preset: "research",
-      taskType: "research",
-      availableModels: [profile("reasoning", "qwen-7b"), profile("verifier", "phi")],
-    });
-    const plan = planRoute(withVerifier);
-    expect(plan.steps.find((s) => s.type === "verify")?.modelId).toBe("phi");
-  });
-
-  it("the model that generated the answer never verifies it", () => {
-    const sameModel = context({
-      preset: "research",
-      taskType: "research",
-      availableModels: [profile("reasoning", "qwen-7b"), profile("verifier", "qwen-7b")],
-    });
-    const plan = planRoute(sameModel);
-    expect(plan.steps.find((s) => s.type === "verify")).toBeUndefined();
-    expect(plan.reasonCodes).toContain("verify:skipped-no-distinct-verifier-model");
-  });
-
-  it("a simple chat task is not verified even under the research preset when its type is not research/compare", () => {
-    const plan = planRoute(
-      context({ preset: "research", taskType: "chat", availableModels: [profile("reasoning", "qwen-7b"), profile("verifier", "phi")] })
-    );
-    expect(plan.steps.find((s) => s.type === "verify")).toBeUndefined();
-  });
-
-  it("low-power mode forces the fast role and caps the token budget whatever the task or preset", () => {
-    const plan = planRoute(
-      context({
+      contexto({
         preset: "research",
         taskType: "research",
         deviceState: { lowPowerMode: true },
-        availableModels: [profile("general", "phi"), profile("fast", "qwen-1.5b"), profile("reasoning", "qwen-7b")],
-      })
+        availableModels: [...TRES, perfil("verifier", "m-verifica")],
+        budget: { maxTokens: 2048, allowVerification: true, allowRetrieval: true },
+      }),
     );
-    const genStep = plan.steps.find((s) => s.type === "generate");
-    expect(genStep?.modelId).toBe("qwen-1.5b");
-    expect(genStep?.maxTokens).toBeLessThanOrEqual(256);
-    expect(plan.steps.find((s) => s.type === "verify")).toBeUndefined();
+    const gen = plan.steps.find((s) => s.type === "generate");
+    expect(gen).toMatchObject({ modelId: "m-rapido", maxTokens: 256 });
+    expect(plan.steps.some((s) => s.type === "verify")).toBe(false);
+    expect(motivos(plan)).toContain("budget:low-power-mode-caps-tokens-and-role");
   });
 
-  it("estimatedCost.modelSwitches counts the distinct models minus one", () => {
-    const plan = planRoute(
-      context({
-        preset: "research",
-        taskType: "research",
-        availableModels: [profile("reasoning", "qwen-7b"), profile("verifier", "phi")],
-      })
-    );
-    expect(plan.selectedModelIds).toHaveLength(2);
-    expect(plan.estimatedCost.modelSwitches).toBe(1);
+  it("el techo de latencia viaja como timeoutMs del paso de generar", () => {
+    expect(generar(contexto({ budget: { maxTokens: 300, maxTotalLatencyMs: 9000, allowVerification: false, allowRetrieval: false } }))?.timeoutMs).toBe(9000);
+  });
+});
+
+describe("planRoute · coste y determinismo", () => {
+  it("los cambios de modelo son los modelos distintos menos uno", () => {
+    const plan = planRoute(contexto({ preset: "research", taskType: "compare", availableModels: [...TRES, perfil("verifier", "m-verifica")] }));
+    expect(plan.selectedModelIds).toEqual(["m-razona", "m-verifica"]);
+    expect(plan.estimatedCost).toEqual({ modelSwitches: 1 });
   });
 
-  it("a plan with a single model has zero estimated model switches", () => {
-    const plan = planRoute(context({ preset: "simple" }));
-    expect(plan.estimatedCost.modelSwitches).toBe(0);
+  it("un plan de un solo modelo no cambia ninguna vez", () => {
+    expect(planRoute(contexto()).estimatedCost.modelSwitches).toBe(0);
   });
 
-  it("planning is deterministic: identical input always yields an identical plan", () => {
-    const ctx = context({ preset: "research", taskType: "compare" });
-    expect(planRoute(ctx)).toEqual(planRoute(ctx));
+  it("la política de caída es siempre «use-default»", () => {
+    expect(planRoute(contexto()).fallbackPolicy).toBe("use-default");
+  });
+
+  it("la misma entrada da siempre el mismo plan, con ids de paso estables", () => {
+    const ctx = contexto({ preset: "research", taskType: "research", availableModels: [...TRES, perfil("verifier", "m-verifica")] });
+    const a = planRoute(ctx);
+    const b = planRoute(ctx);
+    expect(b).toEqual(a);
+    expect(a.steps.map((s) => s.id)).toEqual(["retrieve-0", "generate-1", "verify-2"]);
   });
 });

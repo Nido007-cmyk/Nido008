@@ -145,7 +145,7 @@ const NOUN_CANON: Record<string, string> = {
   telefono: "phone", celular: "phone", phone: "phone", telefone: "phone",
   banco: "bank", bank: "bank",
   correo: "email", email: "email", correio: "email",
-  direccion: "address",
+  direccion: "address", address: "address", endereco: "address",
   equipo: "team", team: "team", time: "team",
   perro: "dog", dog: "dog", cachorro: "dog",
   gato: "cat", cat: "cat",
@@ -262,6 +262,46 @@ export function factAttribute(text: string): FactAttribute | null {
     };
   }
 
+  // — Porte del lote 0.1.132 del móvil (auditoría n.º 2, A-4;
+  //   F-13 de la auditoría n.º 3 de Claude a PC): conteo de hijos y
+  //   estado civil, espejo de las filas que DIET_ALLERGY_RES
+  //   ya captura en rememberRouter. Se capturaban solos y no
+  //   firmaban nada: la corrección afirmativa («tengo dos
+  //   hijos» → «tengo tres hijos», «estoy casado» → «estoy
+  //   divorciado») dejaba las dos filas servidas. El valor
+  //   del conteo se canoniza a dígito (palabra de número en
+  //   los tres idiomas) para que «dos» y «2» firmen igual;
+  //   el del estado, a su forma canónica única.
+  const NUM_CANON: Record<string, string> = {
+    un: "1", una: "1", uno: "1", um: "1", uma: "1", a: "1", an: "1", one: "1",
+    dos: "2", dois: "2", duas: "2", two: "2",
+    tres: "3", three: "3",
+    cuatro: "4", quatro: "4", four: "4",
+    cinco: "5", five: "5",
+  };
+  const childCount =
+    /^tengo (un|una|uno|dos|tres|cuatro|cinco|\d+) hij[oa]s?$/.exec(f) ??
+    /^i have (a|an|one|two|three|four|five|\d+) (?:kids?|children)$/.exec(f) ??
+    /^(?:eu )?tenho (um|uma|dois|duas|tres|quatro|cinco|\d+) filh[oa]s?$/.exec(f);
+  if (childCount) {
+    return { key: "count:hijos", value: NUM_CANON[childCount[1]] ?? childCount[1], singleValued: true };
+  }
+  const MARITAL_CANON: Record<string, string> = {
+    casado: "casado", casada: "casado", married: "casado",
+    soltero: "soltero", soltera: "soltero", solteiro: "soltero", solteira: "soltero", single: "soltero",
+    divorciado: "divorciado", divorciada: "divorciado", divorced: "divorciado",
+    viudo: "viudo", viuda: "viudo", viuvo: "viudo", viuva: "viudo", widowed: "viudo",
+    comprometido: "comprometido", comprometida: "comprometido", engaged: "comprometido",
+  };
+  const marital =
+    /^(?:estoy|soy) (casad[oa]|solter[oa]|divorciad[oa]|viud[oa]|comprometid[oa])$/.exec(f) ??
+    /^i(?:'m| am) (married|single|divorced|widowed|engaged)$/.exec(f) ??
+    /^(?:eu )?(?:sou|estou) (casad[oa]|solteir[oa]|divorciad[oa]|viuv[oa]|comprometid[oa])$/.exec(f);
+  if (marital) {
+    const v = MARITAL_CANON[marital[1]];
+    if (v) return { key: "marital:self", value: v, singleValued: true };
+  }
+
   // — Cumpleaños propio. Segunda auditoría (paridad PT,
   //   H-Δ3): porte del lote 0.1.132 del móvil (A-7): el
   //   artículo PT opcional («o meu aniversário é…»), la misma
@@ -340,6 +380,17 @@ export function factAttribute(text: string): FactAttribute | null {
 
   // — Residencia (solo primera persona). El valor con conjunción o
   //   verbo, o de más de 5 tokens, es frase compuesta: sin clave.
+  // Los nombres que, tras «vivo en / i live in / moro em», dicen un
+  // estado o una situación y no un lugar (F-09 de la auditoría n.º 3).
+  const RESIDENCE_ARTICLES = new Set(["el", "la", "los", "las", "un", "una", "the", "a", "an", "o", "os", "as", "um", "uma", "constant", "constante", "permanente", "permanent"]);
+  const RESIDENCE_NOT_PLACE = new Set([
+    "paz", "tension", "estres", "ansiedad", "miedo", "calma", "armonia", "guerra", "alerta", "angustia", "soledad", "pobreza", "negacion", "crisis", "panico", "duda", "incertidumbre",
+    "peace", "tension", "stress", "anxiety", "fear", "calm", "harmony", "war", "denial", "poverty", "loneliness", "panic", "doubt", "uncertainty",
+    "paz", "tensao", "estresse", "ansiedade", "medo", "harmonia", "solidao", "pobreza", "negacao", "panico", "duvida", "incerteza",
+  ]);
+  // «la calle» sola es no tener casa; «la calle Mayor» es una
+  // dirección y sí firma.
+  const RESIDENCE_STREET = new Set(["calle", "street", "streets", "rua"]);
   const home =
     /^(?:yo )?vivo en\s+(.+)$/.exec(f) ??
     /^i live in\s+(.+)$/.exec(f) ??
@@ -359,14 +410,29 @@ export function factAttribute(text: string): FactAttribute | null {
   if (home) {
     const rawTokens = home[1].split(/[^a-z0-9]+/).filter(Boolean);
     if (rawTokens.length > 5 || rawTokens.some((w) => COMPOUND_TOKENS.has(w))) return null;
+    // Auditoría n.º 3 de Claude a PC (F-09): «vivo en paz», «vivo
+    // en tensión», «vivo en un estrés constante» o «vivo en la
+    // calle» no dicen una ciudad: son un estado o una situación,
+    // y con valor único desplazaban la residencia real. Si la
+    // cabeza del valor (tras el artículo) es uno de esos nombres,
+    // no hay clave; el hecho se guarda igual, sin firmar.
+    const head = rawTokens.find((w) => !RESIDENCE_ARTICLES.has(w));
+    if (head && RESIDENCE_NOT_PLACE.has(head)) return null;
+    const content = rawTokens.filter((w) => !RESIDENCE_ARTICLES.has(w));
+    if (content.length === 1 && RESIDENCE_STREET.has(content[0])) return null;
     const value = signature(home[1]);
     if (!value) return null;
     return { key: "residence", value, singleValued: true };
   }
 
   // — Lugar de trabajo (valor corto, como el extractor implícito).
+  //   Porte del lote 0.1.132 del móvil (A-5): «trabajo de»
+  //   entra como en el extractor, que ya lo captura («trabajo
+  //   de médico» se guardaba y no firmaba: el par de
+  //   profesiones convivía).
   const job =
     /^trabajo en\s+(.+)$/.exec(f) ??
+    /^trabajo de\s+(.+)$/.exec(f) ??
     /^i work at\s+(.+)$/.exec(f) ??
     /^trabalho em\s+(.+)$/.exec(f);
   if (job) {
@@ -379,13 +445,32 @@ export function factAttribute(text: string): FactAttribute | null {
   // — Sustantivo curado: «mi coche es un…», «my car is a…», «meu carro é um…».
   const noun =
     /^mi (coche|carro|auto|telefono|celular|banco|correo|direccion|equipo|perro|gato|mascota|ciudad|pueblo|trabajo) (?:es|se llama)\s+(.+)$/.exec(f) ??
-    /^my (car|phone|bank|email|dog|cat|team|city|job) is\s+(.+)$/.exec(f) ??
-    /^(?:meu|minha) (carro|telefone|celular|banco|correio|time|cachorro|gato|cidade|trabalho) (?:e|se chama)\s+(.+)$/.exec(f);
+    /^my (car|phone|bank|email|address|dog|cat|team|city|job) is\s+(.+)$/.exec(f) ??
+    /^(?:(?:o|a) )?(?:meu|minha) (carro|telefone|celular|banco|correio|endereco|time|cachorro|gato|cidade|trabalho) (?:e|se chama|chama-se)\s+(.+)$/.exec(f);
   if (noun) {
     const canon = NOUN_CANON[noun[1]];
     const value = signature(noun[2]);
     if (!canon || !value) return null;
     return { key: `noun:${canon}`, value, singleValued: true };
+  }
+
+  // — Porte del lote 0.1.132 del móvil (auditoría n.º 2, A-10): la dosis vigente
+  //   de una medicación. «Tomo metformina 500 mg» → «tomo
+  //   metformina 850 mg» no firmaba nada y las dos dosis se
+  //   servían juntas. La clave lleva la sustancia plegada y
+  //   SOLO firma con dosis explícita (cifra + unidad de dosis
+  //   o de comprimidos): sin dosis no hay clave, y la
+  //   convivencia de fármacos distintos queda como hoy
+  //   (puede ser polimedicación legítima, sospecha S-A2).
+  const med =
+    /^tomo\s+(.+?)\s+(\d+(?:[.,]\d+)?)\s*(mg|ml|mcg|g|comprimidos?|tabletas?|capsulas?)$/.exec(f) ??
+    /^i take\s+(.+?)\s+(\d+(?:[.,]\d+)?)\s*(mg|ml|mcg|g|tablets?|capsules?|pills?)$/.exec(f);
+  if (med) {
+    const substance = valueTokens(med[1]).join(" ");
+    if (substance && substance.split(" ").length <= 3) {
+      const unit = med[3].replace(/s$/, "");
+      return { key: `med:${substance}`, value: `${med[2].replace(",", ".")} ${unit}`, singleValued: true };
+    }
   }
 
   // — Favorito por sustantivo: la clave lleva el sustantivo plegado

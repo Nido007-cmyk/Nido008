@@ -75,12 +75,13 @@ vi.mock("node-llama-cpp", () => ({
   getLlama: async () => ({
     loadModel: async () => ({
       createEmbeddingContext: async () => ({
-        // Mirrors llama.rn: a second call while one is in flight gets rejected.
+        // Como el motor nativo: una segunda llamada con otra en vuelo
+        // se rechaza, así que el motor ha de ponerlas en fila.
         getEmbeddingFor: async (text: string) => {
-          if (busy) throw new Error("Context is busy");
+          if (busy) throw new Error("contexto ocupado");
           mockEmbedCount++;
           busy = true;
-          await new Promise((r) => setTimeout(r, 5));
+          await new Promise<void>((done) => setTimeout(done, 5));
           busy = false;
           return { vector: [text.length] };
         },
@@ -115,23 +116,26 @@ vi.mock("../core/loadPath.js", () => ({
 
 import { EmbeddingEngine } from "./embed.js";
 
+/** El fichero de incrustador que estas pruebas cargan (bge por la huella del doble). */
+const MODELO = "models/embedding.gguf";
+
 describe("EmbeddingEngine", () => {
-  it("serializes overlapping embed calls, one at a time", async () => {
+  it("las incrustaciones solapadas se ponen en fila y ninguna choca con el contexto ocupado", async () => {
     const engine = new EmbeddingEngine();
-    await engine.load("models/embedding.gguf");
-    const results = await Promise.all(["a", "bb", "ccc"].map((t) => engine.embed(t)));
-    expect(results.map((r) => r[0])).toEqual([1, 2, 3]);
+    await engine.load(MODELO);
+    const vectores = await Promise.all(["x", "xy", "xyz", "wxyz"].map((t) => engine.embed(t)));
+    expect(vectores.map((v) => v[0])).toEqual([1, 2, 3, 4]);
   });
 
-  it("embeds only after a load still in progress has finished", async () => {
+  it("una incrustación pedida durante la carga espera a que la carga termine", async () => {
     const engine = new EmbeddingEngine();
-    const load = engine.load("models/embedding.gguf");
+    const load = engine.load(MODELO);
     const embedded = engine.embed("abcd");
     await load;
     expect((await embedded)[0]).toBe(4);
   });
 
-  it("refuses to load with a clear RAM error when the device cannot fit it", async () => {
+  it("se niega a cargar con un error de RAM claro cuando el aparato no da para él", async () => {
     // 2 GiB device fully crowded: nothing fits, not even the small embedding context.
     mockTotalRamBytes = 2 * 1024 ** 3;
     mockRssBytes = 2 * 1024 ** 3;
@@ -148,7 +152,7 @@ describe("EmbeddingEngine", () => {
 describe("EmbeddingEngine — residencia bajo demanda (optimización 2026-11-08, fase 4)", () => {
   it("tras descargar, el siguiente uso recarga solo con la memoria de la sesión", async () => {
     const engine = new EmbeddingEngine();
-    await engine.load("models/embedding.gguf");
+    await engine.load(MODELO);
     await engine.unload();
     expect(engine.isLoaded).toBe(false);
     expect((await engine.embed("ab"))[0]).toBe(2);
@@ -184,7 +188,7 @@ describe("EmbeddingEngine — residencia bajo demanda (optimización 2026-11-08,
 
   it("las recargas concurrentes comparten un solo vuelo", async () => {
     const engine = new EmbeddingEngine();
-    await engine.load("models/embedding.gguf");
+    await engine.load(MODELO);
     await engine.unload();
     const [a, b] = await Promise.all([engine.embed("a"), engine.embed("bb")]);
     expect([a[0], b[0]]).toEqual([1, 2]);
@@ -197,7 +201,7 @@ describe("EmbeddingEngine — residencia bajo demanda (optimización 2026-11-08,
     // así que el pulso descargaba el motor pese a uso reciente.
     const engine = new EmbeddingEngine();
     expect(engine.lastUsedAtMs).toBeNull();
-    await engine.load("models/embedding.gguf");
+    await engine.load(MODELO);
     const afterLoad = engine.lastUsedAtMs;
     expect(afterLoad).not.toBeNull();
     const realNow = Date.now;
@@ -228,7 +232,7 @@ describe("EmbeddingEngine — per-model prefixes (multilingual search)", () => {
 
   it("bge: no prefixes, exactly as before", async () => {
     const engine = new EmbeddingEngine();
-    await engine.load("models/embedding.gguf");
+    await engine.load(MODELO);
     expect((await engine.embedQuery("ab"))[0]).toBe(2);
     expect((await engine.embedPassage("ab"))[0]).toBe(2);
     expect((await engine.embedQueryTagged("ab")).modelSha256).toBe(
@@ -239,7 +243,7 @@ describe("EmbeddingEngine — per-model prefixes (multilingual search)", () => {
 
   it("unloaded → no model tag", async () => {
     const engine = new EmbeddingEngine();
-    await engine.load("models/embedding.gguf");
+    await engine.load(MODELO);
     await engine.unload();
     expect(engine.loadedModelSha256).toBeNull();
   });
@@ -270,7 +274,7 @@ describe("EmbeddingEngine — caché del vector de consulta por turno (OPT-1)", 
   // consumidor muta el vector, los cosenos solo leen).
   it("dos consultas con el mismo texto dentro del turno incrustan una sola vez y devuelven la misma referencia", async () => {
     const engine = new EmbeddingEngine();
-    await engine.load("models/embedding.gguf");
+    await engine.load(MODELO);
     mockEmbedCount = 0;
     const a = await engine.embedQueryTagged("¿qué hago si se corta la luz?");
     const b = await engine.embedQueryTagged("¿qué hago si se corta la luz?");
@@ -281,7 +285,7 @@ describe("EmbeddingEngine — caché del vector de consulta por turno (OPT-1)", 
 
   it("dos textos distintos incrustan dos veces", async () => {
     const engine = new EmbeddingEngine();
-    await engine.load("models/embedding.gguf");
+    await engine.load(MODELO);
     mockEmbedCount = 0;
     await engine.embedQueryTagged("una pregunta");
     await engine.embedQueryTagged("otra pregunta distinta");
@@ -290,7 +294,7 @@ describe("EmbeddingEngine — caché del vector de consulta por turno (OPT-1)", 
 
   it("la caché muere con el turno: tras clearQueryVectorCache el mismo texto se re-incrusta", async () => {
     const engine = new EmbeddingEngine();
-    await engine.load("models/embedding.gguf");
+    await engine.load(MODELO);
     mockEmbedCount = 0;
     await engine.embedQueryTagged("la misma pregunta");
     engine.clearQueryVectorCache();
@@ -300,7 +304,7 @@ describe("EmbeddingEngine — caché del vector de consulta por turno (OPT-1)", 
 
   it("la caché muere con el modelo: tras descargar y cargar otro, el mismo texto se re-incrusta con la etiqueta nueva", async () => {
     const engine = new EmbeddingEngine();
-    await engine.load("models/embedding.gguf");
+    await engine.load(MODELO);
     mockEmbedCount = 0;
     const a = await engine.embedQueryTagged("la misma pregunta");
     expect(a.modelSha256).toBe(BGE_SHA256);
@@ -314,7 +318,7 @@ describe("EmbeddingEngine — caché del vector de consulta por turno (OPT-1)", 
 
   it("los pasajes no usan la caché: dos embedPassage con el mismo texto incrustan dos veces", async () => {
     const engine = new EmbeddingEngine();
-    await engine.load("models/embedding.gguf");
+    await engine.load(MODELO);
     mockEmbedCount = 0;
     await engine.embedPassage("un texto guardado");
     await engine.embedPassage("un texto guardado");

@@ -1318,7 +1318,10 @@ async function runAgentLoopCore(
   // nPredict=2048, solo quedan ~258 tokens para memoria+query+herramientas
   // (acantilado de presupuesto). Se calcula por paso según lo disponible.
   const maxNPredict = options.nPredict ?? 512;
-  const intent = classifyIntent(userText);
+  // Porte del lote 0.1.132 del móvil (C-1): el turno sin persona
+  // (restrictFastPathsToHandlers, la vía programada) clasifica sin
+  // rellenos, para no anular lo pendiente del usuario.
+  const intent = classifyIntent(userText, { fills: !options.restrictFastPathsToHandlers });
   const uiLang: FallbackLang = options.lang ?? "es";
   /**
    * NEVER-SILENT 2026-10-11: antes, si el modelo no producía nada usable,

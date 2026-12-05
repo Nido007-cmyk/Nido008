@@ -5,7 +5,8 @@ proyecto vive en la raíz del repositorio:
 [../README.md](../README.md); su sección «Instalación /
 Installation» trae la instalación, la verificación por huella
 y el aviso de SmartScreen. La arquitectura vive en
-[../ARQUITECTURA.md](../ARQUITECTURA.md).
+[docs/ARCHITECTURE.md](https://github.com/Nido007-cmyk/Nido008/blob/main/docs/ARCHITECTURE.md)
+(la cara pública del proyecto).
 
 Para trabajar en esta carpeta:
 

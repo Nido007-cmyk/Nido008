@@ -23,7 +23,7 @@ let mockHasTemplate = false;
 
 vi.mock("../inference/LlamaEngine.js", () => ({
   llamaEngine: {
-    generate: (opts: any) => generateMock(opts),
+    generate: (o: unknown) => generateMock(o),
     hasEmbeddedChatTemplate: () => mockHasTemplate,
     // El contador del motor, con la misma regla de los
     // arneses hermanos (la cura 11 cobra los tokens de las
@@ -33,7 +33,7 @@ vi.mock("../inference/LlamaEngine.js", () => ({
 }));
 
 vi.mock("../rag/retrieve.js", () => ({
-  retrieve: (query: string) => retrieveMock(query),
+  retrieve: (q: string) => retrieveMock(q),
   assemblePrompt: () => "mock sub-question prompt",
 }));
 
@@ -128,7 +128,7 @@ describe("D/F5 — legitimate synthesis preserved", () => {
     const result = await runDeepResearch("query", undefined, undefined, 200);
     expect(result.noSourcesFound).toBe(false);
     expect(synthesisPrompts(prompts)).toHaveLength(1);
-    expect(result.answer).toBe("mock answer");
+    expect(result.answer).toEqual("mock answer");
     // Núcleo 3 · N-08: «mock answer» no cita ningún marcador, así
     // que la lista de respaldo va vacía aunque se recuperaron tres
     // chunks (antes volvía la unión entera: la pantalla la dibujaba
@@ -343,8 +343,8 @@ describe("R-07 — segunda red: la emergencia no se vuelve tema de investigació
     expect(result.answer).toBe("");
     expect(result.citations).toHaveLength(0);
     // Ninguna pasada de investigación ni de síntesis: solo descompuso.
-    expect(retrieveMock).not.toHaveBeenCalled();
-    expect(generateMock).toHaveBeenCalledTimes(1);
+    expect(retrieveMock).toHaveBeenCalledTimes(0);
+    expect(generateMock.mock.calls).toHaveLength(1);
   });
 
   it("una subpregunta de emergencia destapada al descomponer también abandona el pipeline", async () => {
@@ -368,14 +368,14 @@ describe("R-07 — segunda red: la emergencia no se vuelve tema de investigació
       "es"
     );
     expect(result.emergencyIntercepted).toBe(true);
-    expect(retrieveMock).not.toHaveBeenCalled();
+    expect(retrieveMock).toHaveBeenCalledTimes(0);
   });
 
   it("una investigación ordinaria no se intercepta", async () => {
     const prompts = scriptPipeline([[chunk(1)], [chunk(2)], [chunk(3)]]);
     const result = await runDeepResearch("query", undefined, undefined, 200);
     expect(result.emergencyIntercepted).toBeUndefined();
-    expect(result.answer).toBe("mock answer");
+    expect(result.answer).toEqual("mock answer");
     expect(synthesisPrompts(prompts)).toHaveLength(1);
   });
 

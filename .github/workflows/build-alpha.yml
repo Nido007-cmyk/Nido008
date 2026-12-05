@@ -1,0 +1,57 @@
+name: Build alpha installer
+
+# De un solo uso, a mano: construye el instalador de Windows de la
+# alfa v0.1.1-alpha desde este commit, tras typecheck y la suite
+# entera, y lo deja como artefacto del flujo junto a su .sha256 y
+# su build-seal.json. Publicar no es un paso de este flujo: la
+# release se compone aparte, con los activos verificados. El flujo
+# se retira en el commit siguiente, cobrado el artefacto.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix app
+      - run: npm run typecheck
+      - run: npm run typecheck --prefix app
+      - run: npm test
+        env:
+          NIDO_TEST_ALLOW_MISSING_RESOURCES: "1"
+      - name: Build the renderer and core
+        working-directory: app
+        run: npm run build:vite
+      - name: Build the NSIS installer (x64, unsigned)
+        working-directory: app
+        run: npx electron-builder --config ./electron-builder.ts --win nsis --x64 --publish never
+      - name: Hash the installer
+        working-directory: app/release
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la
+          f=$(ls nido-pc.Windows.*.x64.exe)
+          sha256sum "$f" | tee "$f.sha256"
+          git -C ../.. status --short | head -20 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nido-pc-windows-installer
+          path: |
+            app/release/nido-pc.Windows.*.x64.exe
+            app/release/nido-pc.Windows.*.x64.exe.sha256
+            app/release/*.yml
+            app/release/**/build-seal.json
+          retention-days: 7

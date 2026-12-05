@@ -39,6 +39,7 @@ import {
 import type { ReminderRepeat } from "../memory/reminderRepeat.js";
 import { extractImplicitFact, extractPeople, extractRememberFact } from "./rememberRouter.js";
 import { BUILT_IN_SKILLS } from "../skills/builtIn.js";
+import { classifyPeelingCourtesy, isContentIntroducerTail, isPureCourtesy } from "./courtesy.js";
 import type { DispatchStatus } from "./contactRouter.js";
 
 export type RouterLang = "es" | "en" | "pt";
@@ -156,7 +157,14 @@ export type CalendarRange = "today" | "tomorrow" | "week" | "day";
  * regla es es/pt, el de la app es el otro y el texto no trae marcas propias
  * del idioma de la regla, se responde en el idioma de la app.
  */
-const ES_ONLY = /[ñ¿¡]|\b(?:que diga|tengo|mis|mi|el|los|las|del|para el|hoy|mañana|ahora|llamar|comprar|pagar la|y)\b/i;
+// Porte del lote 0.1.132 del móvil (S-D1; F-14 de la auditoría n.º 3
+// de Claude a PC): «comprar» fuera de ES_ONLY — es palabra compartida
+// es/pt («comprar leite» es portugués), y como marca «solo española»
+// bloqueaba el desempate por el idioma de la interfaz: «anota: comprar
+// leite» con la interfaz en pt se confirmaba en español. Las marcas
+// con artículo («pagar la», «comprar o» en PT_ONLY) sí son de un solo
+// idioma y se quedan.
+const ES_ONLY = /[ñ¿¡]|\b(?:que diga|tengo|mis|mi|el|los|las|del|para el|hoy|mañana|ahora|llamar|pagar la|y)\b/i;
 const PT_ONLY = /[ãõç]|\b(?:preciso|tenho|minhas?|meus?|você|não|amanhã|hoje|agora|ligar|comprar o|pagar a|e)\b|\bé\b/i;
 export function settleSharedLang<T extends { lang: RouterLang }>(action: T, text: string, uiLang: RouterLang | undefined): T {
   if (!uiLang || uiLang === action.lang) return action;
@@ -306,6 +314,16 @@ function peelTrailingPoliteness(t: string): string {
   }
   return out;
 }
+/*
+ * F-14 de la auditoría n.º 3 de Claude a PC: desde esta ronda la
+ * doble pasada de la cabeza es la del módulo compartido `courtesy.ts`
+ * (ver extractToolAction). Esta pela propia queda solo como RED de la
+ * clasificación: si la doble pasada no clasifica nada, se prueba el
+ * texto con esta pela y solo vale un tipo SIN captura de texto libre
+ * (hora, lista, arrancador…), de modo que lo que ya clasificaba antes
+ * («qué hora es gracias») sigue clasificando y ninguna captura puede
+ * llevarse ni perder la cortesía por esta vía.
+ */
 
 const POLITE = "(?:(?:por favor|please|nido),?\\s+)?";
 
@@ -346,6 +364,8 @@ const LENIENT_COUNTDOWN_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
  * «crea uno» / «make one» / «faz um» es la oferta de crear uno: se explica
  * cómo pedirlo (sin inventar qué ni cuándo).
  */
+/** Porte del lote 0.1.132 del móvil (D-7): la oferta gemela para notas — ver noteEmptyNoteList. */
+let emptyNoteList: { lang: RouterLang; at: number; turn: number } | null = null;
 let emptyReminderList: { range: "today" | "tomorrow" | null; lang: RouterLang; at: number; turn: number } | null = null;
 const OFFER_WINDOW_MS = 3 * 60_000;
 
@@ -375,6 +395,7 @@ export function resetConversationState(): void {
   // reinicio desde 0.1.37; aquí muere DENTRO del reinicio, así
   // la clase no se reabre si nace un cuarto sitio que reinicie.
   chatChoiceStore.current = null;
+  emptyNoteList = null;
 }
 function followupExpired(at: number, turn: number, now: Date): boolean {
   const t = now.getTime();
@@ -383,6 +404,32 @@ function followupExpired(at: number, turn: number, now: Date): boolean {
 export function noteEmptyReminderList(range: "today" | "tomorrow" | null, lang: RouterLang, now: Date): void {
   emptyReminderList = { range, lang, at: now.getTime(), turn: followupTurn };
 }
+/**
+ * Porte del lote 0.1.132 del móvil (auditoría n.º 2, D-7): la oferta de crear una
+ * nota tras la lista vacía, gemela de la de recordatorios. La
+ * de recordatorios existía desde la 0.1.34 y la de notas no:
+ * tras «Todavía no tienes notas guardadas», el «haz una» del
+ * usuario caía al modelo. Se arma al salir la lista de notas
+ * vacía (solo con persona, como su gemela) y su aceptación
+ * abre el arrancador de nota, que pregunta qué guardar.
+ */
+export function noteEmptyNoteList(lang: RouterLang, now: Date): void {
+  emptyNoteList = { lang, at: now.getTime(), turn: followupTurn };
+}
+const NOTE_OFFER_CREATE_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
+  { re: /^(?:s[ií],?\s+|vale,?\s+|ok,?\s+|bueno,?\s+)?(?:haz(?:me)?|crea(?:me)?|cr[eé]ame|pon(?:me)?|agr[eé]ga(?:me)?|a[ñn][aá]de(?:me)?)\s+una$/i, lang: "es" },
+  { re: /^(?:yes,?\s+|ok,?\s+|sure,?\s+)?(?:make|create|add|write)\s+(?:me\s+)?one$/i, lang: "en" },
+  { re: /^(?:sim,?\s+|ok,?\s+)?(?:faz|fa[cç]a|cria|crie|p[oõ]e|coloca|escreve)\s+uma$/i, lang: "pt" },
+];
+function noteOfferCreateAction(t: string, now: Date): ToolAction | null {
+  const offer = emptyNoteList;
+  if (!offer || followupExpired(offer.at, offer.turn, now)) return null;
+  for (const { re, lang } of NOTE_OFFER_CREATE_RULES) {
+    if (re.test(t)) return { kind: "noteStarter", lang };
+  }
+  return null;
+}
+
 const OFFER_CREATE_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
   { re: /^(?:s[ií],?\s+|vale,?\s+|ok,?\s+|bueno,?\s+)?(?:haz(?:me)?|crea(?:me)?|cr[eé]ame|pon(?:me)?|agr[eé]ga(?:me)?|a[ñn][aá]de(?:me)?)\s+(?:uno|un\s+recordatorio)$/i, lang: "es" },
   { re: /^(?:yes,?\s+|ok,?\s+|sure,?\s+)?(?:make|create|add|set)\s+(?:me\s+)?(?:one|a\s+reminder)$/i, lang: "en" },
@@ -494,12 +541,15 @@ const STARTER_RULES: Array<{ re: RegExp; tool: "note" | "reminder" | "message"; 
   { re: new RegExp(`^${POLITE}lembra-me de$`, "i"), tool: "reminder", lang: "pt" },
   { re: new RegExp(`^${POLITE}lembre-me de$`, "i"), tool: "reminder", lang: "pt" },
   { re: new RegExp(`^${POLITE}(?:cria|faz|fa[çc]a|p[õo]e|coloca) um lembrete$`, "i"), tool: "reminder", lang: "pt" },
-  { re: new RegExp(`^${POLITE}(?:save|take|make|write|add|create) a note:?\\s*$`, "i"), tool: "note", lang: "en" },
+  { re: new RegExp(`^${POLITE}(?:save|take|make|write|add|create)(?:\\s+a)?\\s+note:?\\s*$`, "i"), tool: "note", lang: "en" },
   // Sin verbos pelados de una palabra («anota», «apunta»): la suite
   // adversaria de la casa los sella como demasiado ambiguos para
   // disparar nada. Solo formas con su objeto o la locución entera.
-  { re: new RegExp(`^${POLITE}(?:toma nota|guarda una nota|crea una nota|haz una nota|escribe una nota|agrega una nota|a[ñn]ade una nota):?\\s*$`, "i"), tool: "note", lang: "es" },
-  { re: new RegExp(`^${POLITE}(?:toma nota|tome nota|salva uma nota|salve uma nota|cria uma nota|crie uma nota|escreve uma nota|escreva uma nota|guarda uma nota|guarde uma nota):?\\s*$`, "i"), tool: "note", lang: "pt" },
+  // Porte del lote 0.1.132 del móvil (D-6): el artículo es opcional
+  // en el arrancador como en la captura («crea nota» abre la pregunta
+  // igual que «crea una nota»); el objeto «nota» sigue exigido.
+  { re: new RegExp(`^${POLITE}(?:toma nota|(?:guarda|crea|haz|escribe|agrega|a[ñn]ade)(?:\\s+una)?\\s+nota):?\\s*$`, "i"), tool: "note", lang: "es" },
+  { re: new RegExp(`^${POLITE}(?:toma nota|tome nota|(?:salva|salve|cria|crie|escreve|escreva|guarda|guarde)(?:\\s+uma)?\\s+nota):?\\s*$`, "i"), tool: "note", lang: "pt" },
   // «nota:» pelado, como la regla de contenido de la casa: solo con
   // los dos puntos («nota» sola es demasiado común). La palabra es
   // igual en es y pt; el idioma fino lo fija la interfaz al llamar.
@@ -725,26 +775,31 @@ export function weekdayAction(t: string, now: Date): ToolAction | null {
 
 // ---------------------------------------------------------------- notas
 
+// Porte del lote 0.1.132 del móvil (auditoría n.º 2, D-6): el artículo es opcional
+// en la captura con sustantivo («crea nota: …», «create
+// note: …», «cria nota: …», «take note: …») como ya lo era
+// en las formas sin sustantivo («anota: …»): los seis verbos
+// medidos daban null sin artículo y la frase caía al modelo.
 const NOTE_SAVE_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
   {
     re: new RegExp(
       // 0.1.42 (barrido): «apúntame» con tilde; «anota en tu memoria…» es
       // memoria (rememberRouter), no una nota.
-      `^${POLITE}(?!(?:anota|apunta|guarda)(?:lo)?\\s+en\\s+(?:tu|la)\\s+memoria)(?!anota\\s+a[ií](?:\\s|:))(?:an[oó]ta(?:me)?|ap[uú]nta(?:me)?|toma nota|guarda una nota|crea una nota|haz una nota|escribe una nota|agrega una nota|a[ñn]ade una nota)(?:\\s+(?:que diga|diciendo|que|de|con)|:)?\\s+(.+)$`,
+      `^${POLITE}(?!(?:anota|apunta|guarda)(?:lo)?\\s+en\\s+(?:tu|la)\\s+memoria)(?!anota\\s+a[ií](?:\\s|:))(?:an[oó]ta(?:me)?|ap[uú]nta(?:me)?|toma nota|(?:guarda|crea|haz|escribe|agrega|a[ñn]ade)(?:\\s+una)?\\s+nota)(?:\\s+(?:que diga|diciendo|que|de|con)|:)?\\s+(.+)$`,
       "is",
     ),
     lang: "es",
   },
   {
     re: new RegExp(
-      `^${POLITE}(?:take a note|make a note|write a note|save a note|add a note|create a note|write down|jot down|note)(?:\\s+(?:saying|that|of)|:)?\\s+(.+)$`,
+      `^${POLITE}(?:(?:take|make|write|save|add|create)(?:\\s+a)?\\s+note|write down|jot down|note)(?:\\s+(?:saying|that|of)|:)?\\s+(.+)$`,
       "is",
     ),
     lang: "en",
   },
   {
     re: new RegExp(
-      `^${POLITE}(?:anota a[ií]|anote|tome nota|toma nota|salva uma nota|salve uma nota|cria uma nota|crie uma nota|escreve uma nota|escreva uma nota|guarda uma nota|guarde uma nota)(?:\\s+(?:dizendo|que|de)|:)?\\s+(.+)$`,
+      `^${POLITE}(?:anota a[ií]|anote|tome nota|toma nota|(?:salva|salve|cria|crie|escreve|escreva|guarda|guarde)(?:\\s+uma)?\\s+nota)(?:\\s+(?:dizendo|que|de)|:)?\\s+(.+)$`,
       "is",
     ),
     lang: "pt",
@@ -1035,7 +1090,10 @@ const NIDO_SEND_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
   { re: new RegExp(`^${POLITE}d[ií]le\\s+a\\s+(.+?)\\s+(?:por|v[ií]a)\\s+nido(?:${SEP}|\\s+)(.+)$`, "is"), lang: "es" },
   { re: new RegExp(`^${POLITE}send\\s+(?:a\\s+)?nido\\s+message\\s+to\\s+(.+?)(?:${SEP}(.+))?$`, "is"), lang: "en" },
   { re: new RegExp(`^${POLITE}(?:send|message)\\s+(.+?)\\s+(?:on|via|through|by)\\s+nido(?:${SEP}(.+))?$`, "is"), lang: "en" },
-  { re: new RegExp(`^${POLITE}(?:manda|mande|envia|envie)\\s+(?:uma\\s+)?mensagem\\s+(?:pelo|no|via)\\s+nido\\s+(?:para|pra|pro)\\s+(?:o\\s+|a\\s+)?(.+?)(?:${SEP}(.+))?$`, "is"), lang: "pt" },
+  // Porte del bloque 5 del móvil (auditoría 0.1.112): también
+  // «mensagem NIDO para…» sin preposición, gemela de «mensaje NIDO
+  // a…» y «NIDO message to…».
+  { re: new RegExp(`^${POLITE}(?:manda|mande|envia|envie)\\s+(?:uma\\s+)?mensagem\\s+(?:(?:pelo|no|via|do)\\s+)?nido\\s+(?:para|pra|pro)\\s+(?:o\\s+|a\\s+)?(.+?)(?:${SEP}(.+))?$`, "is"), lang: "pt" },
   // 0.1.32 (paridad es/en/pt): las formas con marca que solo tenía un idioma.
   { re: new RegExp(`^${POLITE}(?:manda|mande|envia|envie|escreve|escreva)\\s+(?:pelo|via)\\s+nido\\s+(?:para|pra|pro)\\s+(?:o\\s+|a\\s+)?(.+?)(?:${SEP}(.+))?$`, "is"), lang: "pt" },
   { re: new RegExp(`^${POLITE}(?:send|write)\\s+(?:on|via|through|by)\\s+nido\\s+to\\s+(.+?)(?:${SEP}(.+))?$`, "is"), lang: "en" },
@@ -1082,7 +1140,9 @@ const NIDO_CODE_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
 const NIDO_TASKS_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
   { re: /^(?:(?:mu[eé]strame|revisa|ver)\s+)?(?:mis\s+|las\s+)?tareas\s+(?:pendientes|remotas)(?:\s+de\s+nido)?$/i, lang: "es" },
   { re: /^(?:(?:show(?: me)?|review|check)\s+)?(?:my\s+)?pending\s+(?:nido\s+)?tasks$/i, lang: "en" },
-  { re: /^(?:(?:mostra|ver)\s+)?(?:minhas\s+|as\s+)?tarefas\s+pendentes$/i, lang: "pt" },
+  // Porte del bloque 5 del móvil (auditoría 0.1.112): «remotas» y
+  // «do nido», como el español de la línea de arriba.
+  { re: /^(?:(?:mostra|mostre|ver|revisa|revise)\s+)?(?:minhas\s+|as\s+)?tarefas\s+(?:pendentes|remotas)(?:\s+(?:do|no)\s+nido)?$/i, lang: "pt" },
 ];
 
 // --------------------------------------------------------- enlaces/archivos
@@ -1324,20 +1384,33 @@ export function extractToolAction(
   // Tras la cura, la pela opera solo sobre ≤600 caracteres y su
   // cuadratura queda acotada a lo despreciable.
   if (!raw || raw.length > 600) return null;
+  // F-14 de la auditoría n.º 3 de Claude a PC: la doble pasada de la
+  // cabeza pasa a la del módulo compartido `courtesy.ts`, la misma que
+  // ya envuelve recordatorios, temporizadores y hechos (y la que el
+  // móvil usa aquí desde la 0.1.128). La pela propia de esta cabeza
+  // (#115) dejaba tres huecos medidos: «obrigado/obrigada» no se
+  // pelaba («lista as minhas notas, obrigado» daba null); sin coma, la
+  // pasada cruda ganaba y la cortesía entraba en la nota («anota
+  // comprar pan porfa» guardaba «comprar pan porfa», y lo mismo con
+  // «pls», «porfavor» y 🙏); y en el cuerpo de un mensaje para otra
+  // persona se pelaba la cortesía que era para ella («manda un
+  // mensaje a Ana: ven a cenar, por favor» enviaba «ven a cenar»).
+  // El tope de 600 sobre el texto limpio (H-6) se cobra antes, como
+  // siempre.
+  const shared = classifyPeelingCourtesy(
+    raw,
+    (t) => {
+      const c = clean(t);
+      return c ? classifyToolAction(c, now, opts) : null;
+    },
+    (r) => r.kind === "nidoSend" && typeof r.text === "string" && r.text.trim().length > 0,
+    (peeled, r) => peeled.kind === r.kind && peeled.lang === r.lang && CAPTURE_KINDS.has(peeled.kind),
+  );
+  if (shared) return shared;
   const t = peelTrailingPoliteness(raw);
-  if (!t) return null;
+  if (!t || t === raw) return null;
   const a = classifyToolAction(t, now, opts);
-  if (!a || t === raw || !CAPTURE_KINDS.has(a.kind)) return a;
-  // Curas #115 (H-3, guarda medida en el nacimiento de su batería):
-  // la cortesía que la pela quitó tras una coma es una cláusula
-  // aparte dirigida a NIDO («anota que el tren sale a las seis, por
-  // favor»: su cuerpo es «el tren sale a las seis»), no contenido, y
-  // manda la pasada pelada. La integrada en la cláusula dictada
-  // («hay que decir por favor») sí puede ser el contenido, y de ella
-  // manda la captura íntegra de la pasada cruda.
-  if (/^\s*,/.test(raw.slice(t.length))) return a;
-  const b = classifyToolAction(raw, now, opts);
-  return b !== null && b.kind === a.kind && b.lang === a.lang ? b : a;
+  return a && !CAPTURE_KINDS.has(a.kind) ? a : null;
 }
 
 function classifyToolAction(t: string, now: Date, opts?: { fills?: boolean; peek?: boolean }): ToolAction | null {
@@ -1350,8 +1423,21 @@ function classifyToolAction(t: string, now: Date, opts?: { fills?: boolean; peek
   // conocimiento y el modelo podía decir que lo había cancelado sin hacer
   // nada. Un temporizador es un recordatorio llamado «Temporizador»/«Timer»:
   // se cancela por la ruta de borrado (con su confirmación y su «¿cuál?»).
-  const offer = offerCreateAction(t, now);
-  if (offer) return offer;
+  // Porte del lote 0.1.132 del móvil (partida 2 del acumulado y
+  // D-7): las ofertas de lista vacía solo se consultan CON persona.
+  // La de recordatorios se consultaba aquí sin mirar opts.fills, y
+  // en el turno sin persona (tarea programada) una instrucción con
+  // la forma de aceptación («haz uno») ejecutaba la oferta que el
+  // usuario había dejado armada; la gemela de notas nace con la
+  // misma puerta. La guarda de los rellenos al final de esta
+  // función ya hacía esto para los otros dos pendientes: la oferta
+  // era la excepción.
+  if (opts?.fills !== false) {
+    const offer = offerCreateAction(t, now);
+    if (offer) return offer;
+    const noteOffer = noteOfferCreateAction(t, now);
+    if (noteOffer) return noteOffer;
+  }
   for (const { re, lang } of COUNTDOWN_RULES) {
     const m = re.exec(t);
     if (!m) continue;
@@ -1398,6 +1484,35 @@ function classifyToolAction(t: string, now: Date, opts?: { fills?: boolean; peek
     const body = m[1].trim();
     // "anota que" sin nada, o una orden de recordatorio/calendario disfrazada: no.
     if (body.length < 2 || /^(?:un recordatorio|a reminder|um lembrete)\b/i.test(body)) return null;
+    // Porte del lote de la casa del móvil (L-19, X-1): el «cuerpo»
+    // capturado es SOLO la cortesía («crea una nota gracias», «save a
+    // note thanks», «crea una nota por favor gracias»). La pela se
+    // abstiene a propósito ante el agradecimiento sin coma, porque a
+    // menudo es el contenido de un cuerpo mayor («la carta dice
+    // gracias»); pero cuando el cuerpo entero es la forma, no hay nota
+    // que guardar: manda la cabeza sin ella (el arranque, si la cabeza
+    // es el arranque). Tres frenos: tras dos puntos la palabra es lo
+    // dictado («anota: gracias» se guarda); tras palabra de lo dicho o
+    // lo nombrado también («save a note saying please» guarda
+    // «please»); y si la cabeza reclasifica a otra nota, no se resucita
+    // ninguna: el resultado es null, no la nota basura.
+    if (isPureCourtesy(body)) {
+      const bodyStart = m.index + m[0].length - m[1].length;
+      const head = t.slice(0, bodyStart);
+      // Desenlace propio de PC, gobernado en toolRouter.frases.test.ts
+      // (#115-curas, H-2): tras «anota:» un cuerpo que es solo la
+      // cortesía no crea nota ni se resucita (el móvil la guarda; la
+      // diferencia está declarada en su propia batería). El emoji
+      // desnudo tras los dos puntos sí se guarda («anota: 🙏», X-3 de
+      // courtesy.test.ts): solo las formas con letras no crean nota.
+      if (/:\s*$/.test(head)) {
+        if (/\p{L}/u.test(body)) return null;
+      } else if (!isContentIntroducerTail(head)) {
+        const candidate = head.replace(/[\s,;:]+$/, "").trim();
+        const b = candidate ? classifyToolAction(candidate, now) : null;
+        return b?.kind === "noteSave" ? null : b;
+      }
+    }
     // F-6: con marco de título explícito, el título es el
     // nombrado y el cuerpo es el texto, sin el andamiaje.
     const titled = splitTitledNote(body);
@@ -2351,7 +2466,12 @@ export function choiceTurnKind(text: string, pending: PendingChoice, now: Date =
 function isNewCommand(text: string, now: Date): boolean {
   const t = text.trim();
   return Boolean(
-    extractToolAction(t, now) ||
+    // Porte del lote 0.1.132 del móvil (C-1): la consulta va sin
+    // rellenos — un relleno no es una orden nueva, y consultar con
+    // ellos destruía lo pendiente del usuario como efecto lateral
+    // (la anulación de pendingFillAction/starterFillAction) cada vez
+    // que choiceTurnKind clasificaba la respuesta a una elección.
+    extractToolAction(t, now, { fills: false }) ||
       extractTimerAction(t) ||
       extractReminderAction(t, now) ||
       reminderMissingText(t) ||
@@ -2564,7 +2684,12 @@ export async function runToolAction(action: ToolAction, deps: ToolRouterDeps): P
         if (deps.listNotes) {
           const notes = await deps.listNotes();
           uses.push({ name: "list_notes", result: `${notes.length} notes` });
-          if (notes.length === 0) return say(routerMessage("noNotes", lang));
+          if (notes.length === 0) {
+            // Porte del lote 0.1.132 del móvil (D-7): se arma la oferta
+            // gemela de la de recordatorios (solo con persona, como ella).
+            if (!deps.unattended) noteEmptyNoteList(lang, now);
+            return say(routerMessage("noNotes", lang));
+          }
           return say(`${routerMessage("notesHeader", lang)}\n${notes.slice(0, 20).map((n) => `• ${n.title}`).join("\n")}`);
         }
         const out = await run("list_notes", {});

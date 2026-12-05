@@ -19,9 +19,15 @@
  * «La referencia» como nombre común (la fecha de referencia, la
  * referencia en memoria, la guía como referencia) no la firma
  * ningún patrón: medido sede a sede en el censo del barrido.
- * Este fichero se excluye a sí mismo del barrido: guarda la
- * lista cerrada como dato.
+ * Desde la auditoría n.º 3 de Claude a PC (F-05) la lista cerrada se
+ * guarda como HUELLAS sha256 y no en claro, igual que
+ * heritageTextCensus: los hashes de commit y la palabra prohibida no
+ * aparecen escritos en este fichero ni en su nombre. El barrido
+ * calcula la huella de cada candidato del texto (cada corrida de 8
+ * cifras hexadecimales, cada palabra de 4 letras) y la compara con la
+ * lista. Este fichero se excluye a sí mismo del barrido.
  */
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,12 +36,23 @@ import { describe, expect, it } from "vitest";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, "..");
 const APP = join(HERE, "..", "..", "app");
-const SELF = join(HERE, "boarChain.contract.test.ts");
+const SELF = join(HERE, "cadenaSeparada.contract.test.ts");
 
-const REFERENCE_HASHES = [
-  "e66e0c23", "f090410e", "44bb63d0", "4795e282", "8d84f71c",
-  "bd43ca90", "0f7ba39c", "53829087", "adfbfb04",
-];
+const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+/** Huellas sha256 de los nueve hashes de commit de la lista cerrada. */
+const REFERENCE_HASH_PRINTS = new Set([
+  "dca3401b825a5dc013c3ac84affd210f9c3a786ccbdb7c99df99d25426525fea",
+  "cce9e1a13bffe72842831aa358d31560beb0dfa8f5e3e8f79eb5629b0a02267c",
+  "3c29a4cf3acae1d610f6fe3e1f9f0406ea5fd3eaee72c9c1fdf7f3cb8425bc34",
+  "53f15889a472b7b5149e425cb411970a799dd6f8cd36f07a6eae12b7ec1b908e",
+  "8518e04e2bd33981a36a88f5269fa021bb75490b37284b9ad8322b34fd8b4857",
+  "25c7932400640093805b0717aa0d9a6e9c2ecbd1749e08c920330c9167bbffa8",
+  "3f9b28fcf3225336a0c6247cfe7a47660193d7cb79969b5ff9a36dbbd0629ed7",
+  "6eeb4906377852e6c0a802771e21cd1ee2e93b6ec5ff934cb6c9b35f18919acc",
+  "85d4da406e69b20b2117288418868c713ac09290222b5d9c724209f2650218b5",
+]);
+/** Huella sha256 de la palabra prohibida (en minúsculas). */
+const FORBIDDEN_WORD_PRINT = "5d790795330b9003623dd05d7a63e9bd00806273ce3a033ebee49bbaa52f090b";
 const DIRECTION_WORDS = [
   "guarda", "invariante", "pagó", "quitado", "novedades",
   "DrawRequestTest", "estudió", "PR #",
@@ -60,8 +77,9 @@ describe("la cadena no vuelve (F-06)", () => {
     const hits: string[] = [];
     for (const f of treeFiles()) {
       const text = readFileSync(f, "utf8");
-      for (const h of REFERENCE_HASHES) {
-        if (text.includes(h)) hits.push(`${relative(SRC, f)}: ${h}`);
+      for (const m of text.matchAll(/[0-9a-f]{8}/gi)) {
+        const h = m[0].toLowerCase();
+        if (REFERENCE_HASH_PRINTS.has(sha256(h))) hits.push(`${relative(SRC, f)}: huella ${sha256(h).slice(0, 12)}`);
       }
     }
     expect(hits).toEqual([]);
@@ -99,7 +117,9 @@ describe("la cadena no vuelve (F-06)", () => {
     for (const f of treeFiles()) {
       const lines = readFileSync(f, "utf8").split("\n");
       lines.forEach((line, i) => {
-        if (/\bboar\b/i.test(line)) hits.push(`${relative(SRC, f)}:${i + 1}`);
+        for (const m of line.matchAll(/\b\p{L}{4}\b/gu)) {
+          if (sha256(m[0].toLowerCase()) === FORBIDDEN_WORD_PRINT) hits.push(`${relative(SRC, f)}:${i + 1}`);
+        }
       });
     }
     expect(hits).toEqual([]);

@@ -38,13 +38,13 @@ const retrieveMock = vi.fn();
 
 vi.mock("../inference/LlamaEngine.js", () => ({
   llamaEngine: {
-    generate: (opts: any) => generateMock(opts),
+    generate: (o: unknown) => generateMock(o),
     hasEmbeddedChatTemplate: () => false,
   },
 }));
 
 vi.mock("../rag/retrieve.js", () => ({
-  retrieve: (query: string) => retrieveMock(query),
+  retrieve: (q: string) => retrieveMock(q),
   assemblePrompt: () => "mock sub-question prompt",
 }));
 
@@ -94,8 +94,8 @@ describe("R-07 composición — el turno con Investigar activo", () => {
     expect(r.route).toBe("protected");
     // Ni descomposición, ni recuperación, ni síntesis: la puerta paró
     // el turno antes de la bifurcación.
-    expect(generateMock).not.toHaveBeenCalled();
-    expect(retrieveMock).not.toHaveBeenCalled();
+    expect(generateMock).toHaveBeenCalledTimes(0);
+    expect(retrieveMock).toHaveBeenCalledTimes(0);
   });
 
   it("la vía de emergencia primero aterriza protegida: el texto tecleado durante una investigación en curso se reenvía por send() y no vuelve a Investigar", async () => {
@@ -105,7 +105,7 @@ describe("R-07 composición — el turno con Investigar activo", () => {
     scriptEngine("¿Qué es un argumento?\n¿Cómo se estructura un debate?");
     const r = await routeTurn(ROUND_PHRASE, true, "es");
     expect(r.route).toBe("protected");
-    expect(generateMock).not.toHaveBeenCalled();
+    expect(generateMock).toHaveBeenCalledTimes(0);
   });
 
   it("la segunda red: la descomposición destapa la emergencia y el turno cae a la ruta protegida", async () => {
@@ -114,15 +114,15 @@ describe("R-07 composición — el turno con Investigar activo", () => {
     expect(r.route).toBe("protected");
     expect(r.intercepted).toBe(true);
     // Se descompuso (una llamada al motor) pero no se investigó nada.
-    expect(generateMock).toHaveBeenCalledTimes(1);
-    expect(retrieveMock).not.toHaveBeenCalled();
+    expect(generateMock.mock.calls).toHaveLength(1);
+    expect(retrieveMock).toHaveBeenCalledTimes(0);
   });
 
   it("una pregunta de investigación ordinaria sí investiga con el modo activo", async () => {
     scriptEngine("What are the benefits?\nWhat are the risks?");
     const r = await routeTurn("What are the trade-offs of rooftop solar panels?", true, "en");
     expect(r.route).toBe("deep");
-    expect(retrieveMock).toHaveBeenCalled();
+    expect(retrieveMock.mock.calls.length).toBeGreaterThan(0);
   });
 
   it("la historia no se desvía: 1918 se investiga, no cae a la puerta", async () => {
@@ -135,7 +135,7 @@ describe("R-07 composición — el turno con Investigar activo", () => {
     scriptEngine("¿Qué es un argumento?");
     const r = await routeTurn(ROUND_PHRASE, false, "es");
     expect(r.route).toBe("protected");
-    expect(generateMock).not.toHaveBeenCalled();
+    expect(generateMock).toHaveBeenCalledTimes(0);
   });
 });
 

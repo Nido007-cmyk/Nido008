@@ -251,7 +251,7 @@ export const MODEL_CATALOG: MobileCatalogEntry[] = [
     revision: "49c14831707011e64d70b2ebd8462ba08d608434",
     license: "LFM Open License v1.0",
     description:
-      "Mixture of experts: 8B total, ~1.5B active per token. Fastest in our benchmark (~15 tok/s) and the best reasoning, but it thinks before answering, so give it a bigger answer budget. ~5.2GB.",
+      "Mezcla de expertos (8B en total, ~1,5B activos por token): rápido y fuerte razonando, pero piensa antes de responder.",
     required: false,
     // RAM pre-flight profile (verified against LiquidAI/LFM2.5-8B-A1B):
     // 24 layers but only 6 are attention (GQA 8 KV heads, head dim

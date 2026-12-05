@@ -102,7 +102,7 @@ vi.mock("../models/manifest.js", async (importOriginal) => {
           "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/main/bge-small-en-v1.5-q8_0.gguf",
         revision: "d32f8c040ea3b516330eeb75b72bcc2d3a780ab7",
         license: "MIT",
-        description: "33M, sentence embeddings for the local vector index. Default.",
+        description: "Incrustador por defecto de la prueba (bge, 33M).",
         required: false,
       },
     ],
@@ -122,7 +122,7 @@ vi.mock("../models/packCatalog.js", async (importOriginal) => {
     id: "wiki-vital5",
     kind: "corpus",
     format: "sqlite-pack",
-    label: "Wikipedia Vital Articles (+50,000 articles)",
+    label: "Paquete de Wikipedia de la prueba",
     filename: "corpus/wiki-vital5.sqlite",
     sizeBytes: 163647488,
     sha256: "d3b87d562baba3489f6878bf99783f50d504db94c347029771e53f6d1aecc666",
@@ -130,7 +130,7 @@ vi.mock("../models/packCatalog.js", async (importOriginal) => {
       "https://github.com/Nido007-cmyk/Nido/releases/download/knowledge-packs-v1/wiki-vital5.sqlite",
     license: "CC BY-SA 4.0 (Wikipedia)",
     description:
-      "Introductions of Wikipedia's ~50,000 Vital Articles (level 5), searchable offline. ~164MB.",
+      "Paquete de prueba con introducciones de artículos, consultable sin conexión.",
     required: false,
   };
   // Composición idempotente (dirimen de la parada de la tanda Vital):

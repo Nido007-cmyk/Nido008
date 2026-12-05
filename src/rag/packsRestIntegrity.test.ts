@@ -94,7 +94,7 @@ vi.mock("../models/manifest.js", async (importOriginal) => {
           "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/main/bge-small-en-v1.5-q8_0.gguf",
         revision: "d32f8c040ea3b516330eeb75b72bcc2d3a780ab7",
         license: "MIT",
-        description: "33M, sentence embeddings for the local vector index. Default.",
+        description: "Incrustador por defecto de la prueba (bge, 33M).",
         required: false,
       },
     ],

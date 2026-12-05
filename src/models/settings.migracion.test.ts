@@ -38,7 +38,7 @@ import { readFileSync } from "node:fs";
 
 const fx = vi.hoisted(() => {
   const DOC = "file:///docs/";
-  const files = new Map<string, string>();
+  const files: Map<string, string> = new Map();
   // Perillas del movimiento (curas de la auditoría #117):
   // failNextMove hace lanzar al próximo moveAsync una vez
   // (la sonda D4 de G-2); holdMove lo retiene hasta que el
@@ -68,9 +68,9 @@ const fx = vi.hoisted(() => {
 vi.mock("../security/fileSystem.js", () => ({
   documentDirectory: fx.DOC,
   getInfoAsync: async (path: string) => ({ exists: fx.files.has(path) }),
-  readAsStringAsync: async (path: string) => {
-    const v = fx.files.get(path);
-    if (v === undefined) throw new Error(`no existe: ${path}`);
+  readAsStringAsync: async (ruta: string) => {
+    const v = fx.files.get(ruta);
+    if (v === undefined) throw new Error(`no existe: ${ruta}`);
     return v;
   },
   writeAsStringAsync: async (path: string, content: string) => {
@@ -84,7 +84,7 @@ vi.mock("../security/fileSystem.js", () => ({
   // contenido se captura al llamar: cada escritura mueve
   // SU temporal, y la carrera de G-3 se mide sobre el
   // estado final, como la sonda H1 de la auditoría.
-  moveAsync: async ({ from, to }: { from: string; to: string }) => {
+  moveAsync: async ({ from, to }: { from: string; to: string }): Promise<void> => {
     fx.knobs.moveCalls++;
     const content = fx.files.get(from) ?? "";
     fx.files.delete(from);
@@ -463,7 +463,7 @@ describe("#117 · curas de la auditoría profunda · G-3 la escritura de vuelta 
     // en su movimiento antes de lanzar la mutación: el
     // orden de la carrera no depende del azar.
     for (let i = 0; i < 1000 && fx.knobs.moveCalls < 1; i++) {
-      await new Promise((r) => setTimeout(r, 1));
+      await new Promise<void>((listo) => setTimeout(listo, 1));
     }
     expect(fx.knobs.moveCalls).toBeGreaterThanOrEqual(1);
     // La mutación del usuario corre mientras la escritura
@@ -477,7 +477,7 @@ describe("#117 · curas de la auditoría profunda · G-3 la escritura de vuelta 
       mutDone = true;
     });
     for (let i = 0; i < 300 && !mutDone; i++) {
-      await new Promise((r) => setTimeout(r, 1));
+      await new Promise<void>((listo) => setTimeout(listo, 1));
     }
     releaseMove();
     await mutating;

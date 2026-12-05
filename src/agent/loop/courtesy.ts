@@ -22,10 +22,11 @@
  * La cortesía va dirigida a NIDO, no es contenido. Reglas:
  *  - Alternancia SOLO de formas medidas (la batería de
  *    courtesy.test.ts las recorre en los tres idiomas): de petición
- *    «por favor», «porfa», «please», «pls», «se faz favor», «por
- *    gentileza», «pfv»; de agradecimiento «gracias», «muchas gracias»,
- *    «thanks», «thank you», «obrigado/obrigada»; y los emojis
- *    🙏 😊 🙂. Nada de «pf», «plz» ni otras formas sin medir.
+ *    «por favor», «porfavor», «porfa», «please», «pls», «plz», «se
+ *    faz favor», «faz favor», «por gentileza», «pfv»; de
+ *    agradecimiento «gracias», «muchas gracias», «thanks», «thank
+ *    you», «obrigado/obrigada»; y los emojis 🙏 😊 🙂. Nada de «pf»
+ *    ni otras formas sin medir.
  *  - Los agradecimientos a menudo SON el contenido: solo se pelan con
  *    coma delante y sin dos puntos antes. Tras «decir», «say»,
  *    «dizer», «es», «is», «for»… (lo dicho o lo nombrado) no se pela
@@ -48,8 +49,21 @@
  *    el pelado no clasifica, el resultado es el de siempre.
  */
 
-/** Marcas de PETICIÓN: van a NIDO aunque no lleven coma delante. */
-const REQUEST_FORMS = ["por favor", "por gentileza", "se faz favor", "please", "porfa", "pls", "pfv"];
+/** Marcas de PETICIÓN: van a NIDO aunque no lleven coma delante.
+ * Porte del lote de la casa del móvil (L-20/L-21; F-14 de la
+ * auditoría n.º 3 de Claude a PC): «porfavor» pegado, la forma que
+ * el dictado produce, y «faz favor» suelto (la batería solo traía
+ * «se faz favor») se miden como la misma clase y entran en la
+ * lista; sin medir sigue fuera «pf». «plz» entra solo en PC: la
+ * cabeza de toolRouter ya la pelaba desde #115 (medida allí), y al
+ * pasar esa cabeza a este módulo (F-14) se conserva para no perder
+ * «what time is it plz»; en el móvil sigue fuera.
+ * Porte de la 0.1.130 del móvil (H-3): la forma desnuda «faz favor»
+ * tiene una guarda de marco verbal (FAZ_FAVOR_VERB_HEADS): en
+ * portugués también es el verbo «fazer» con su complemento, y
+ * pelarlo corrompía la memoria («o João sempre me faz favor» se
+ * guardaba como «o João sempre me»). */
+const REQUEST_FORMS = ["por favor", "porfavor", "por gentileza", "se faz favor", "faz favor", "please", "porfa", "pls", "plz", "pfv"];
 /**
  * AGRADECIMIENTOS: a menudo SON el contenido («recuérdame decir gracias»,
  * «manda a Ana: gracias»). Solo se pelan con coma delante y sin dos puntos
@@ -86,6 +100,23 @@ const alt = (forms: string[]) =>
 const TRAILING_WORD_RE = new RegExp(`(^|[\\s,;]+)(${alt([...REQUEST_FORMS, ...THANKS_FORMS])})[\\s.!?,;]*$`, "iu");
 const THANKS_RE = new RegExp(`^(?:${alt(THANKS_FORMS)})$`, "iu");
 const TRAILING_EMOJI_RE = new RegExp(`\\s*(?:${EMOJI_FORMS.join("|")})(?:\\uFE0F)?[\\s.!?,;]*$`, "u");
+
+/**
+ * Porte de la 0.1.130 del móvil (H-3 de su auditoría sobre la 0.1.129): las palabras
+ * que, justo antes de «faz favor», lo leen como el verbo
+ * «fazer» con su complemento y no como la cortesía a NIDO: los
+ * clíticos del beneficiario («me faz favor» = me hace un
+ * favor), la negación y el hábito («não faz favor», «nunca faz
+ * favor», «sempre faz favor») y el sujeto («ele faz favor»).
+ * Tras una de ellas la forma desnuda no se pela; con coma
+ * delante («salva uma nota, faz favor», el caso de L-21) sigue
+ * siendo la cortesía, y «se faz favor» no pasa por esta guarda.
+ */
+const FAZ_FAVOR_VERB_HEADS = new Set([
+  "me", "te", "lhe", "nos", "vos", "lhes",
+  "não", "nao", "nunca", "jamais", "sempre",
+  "ele", "ela", "eles", "elas",
+]);
 
 /**
  * §B-396: la condición necesaria de la pela, cobrada antes de las
@@ -182,12 +213,25 @@ function peelOnce(text: string): string | null {
   const sentenceBreak = /[.!?]\s*$/.test(before);
   // Título: mayúscula inicial y sin coma delante → contenido.
   if (!withComma && !sentenceBreak && /^\p{Lu}/u.test(form)) return null;
-  // Repetida («please please»): contenido.
+  // Repetida a secas («please please»): contenido, un título.
+  // Porte del lote de la casa del móvil (L-22): la repetida CON
+  // COMA («…, por favor, por favor») no es un título: es cortesía
+  // encadenada, y se pela como las demás; la guarda solo frena la
+  // desnuda, donde la forma anterior va pegada con un espacio y
+  // nada más.
   const prevChunk = before.replace(/[\s,;.!?]+$/, "").toLowerCase();
-  if (prevChunk.endsWith(form.toLowerCase().replace(/\s+/g, " "))) return null;
+  const formNorm = form.toLowerCase().replace(/\s+/g, " ");
+  if (prevChunk.endsWith(formNorm)) {
+    const prevHead = prevChunk.slice(0, prevChunk.length - formNorm.length).trimEnd();
+    if (!prevHead.endsWith(",")) return null;
+  }
   // Lo dicho o lo nombrado: «decir gracias», «word is please».
   const prevWord = (prevChunk.match(/([\p{L}\p{N}]+)$/u)?.[1] ?? "").toLowerCase();
   if (!withComma && CONTENT_INTRODUCERS.has(prevWord)) return null;
+  // Porte de la 0.1.130 del móvil (H-3): «faz favor» como verbo
+  // no se pela (ver FAZ_FAVOR_VERB_HEADS): la frase es un hecho o
+  // una nota sobre lo que alguien hace, no un ruego a NIDO.
+  if (formNorm === "faz favor" && !withComma && FAZ_FAVOR_VERB_HEADS.has(prevWord)) return null;
   // Agradecimiento: solo con coma y sin dos puntos antes (en un cuerpo
   // dictado tras «:», el «gracias» es del cuerpo). Tras un punto que
   // cierra la frase, el agradecimiento que abre la siguiente se pela
@@ -214,6 +258,40 @@ export function peelTrailingCourtesy(text: string): string {
     out = next;
   }
   return out;
+}
+
+/** ¿Lleva el texto una cortesía final que se pelaría? */
+export function hasTrailingCourtesy(text: string): boolean {
+  return peelTrailingCourtesy(text) !== (text ?? "").trim();
+}
+
+const COURTESY_CHAIN_RE = new RegExp(
+  `^(?:${alt([...REQUEST_FORMS, ...THANKS_FORMS])}|${EMOJI_FORMS.join("|")})(?:\\s*(?:,|;)\\s*(?:${alt([...REQUEST_FORMS, ...THANKS_FORMS])}|${EMOJI_FORMS.join("|")})|\\s+(?:${alt([...REQUEST_FORMS, ...THANKS_FORMS])}|${EMOJI_FORMS.join("|")}))*\s*[.!?,;]*$`,
+  "iu",
+);
+
+/**
+ * ¿Es el texto SOLO cortesía (una forma, o una cadena: «por
+ * favor gracias», «gracias 🙏»)? Lote de la casa (L-19): la
+ * guarda de la captura de nota lo cobra (portado del móvil,
+ * F-14 de la auditoría n.º 3 de Claude a PC) — un «cuerpo» que es
+ * solo la cortesía no es contenido, aunque la pela se
+ * abstenga de tocarlo en su sitio (el agradecimiento sin
+ * coma a menudo ES el contenido de un cuerpo mayor: aquí el
+ * cuerpo entero es la forma, y no hay nada más que guardar).
+ */
+export function isPureCourtesy(text: string): boolean {
+  return COURTESY_CHAIN_RE.test((text ?? "").trim());
+}
+
+/**
+ * ¿Termina la cabeza en una palabra tras la que una cortesía
+ * es lo DICHO o lo NOMBRADO («save a note saying please»)?
+ * La misma lista que gobierna la abstención de la pela.
+ */
+export function isContentIntroducerTail(head: string): boolean {
+  const prevWord = (head.replace(/[\s,;.!?]+$/, "").match(/([\p{L}\p{N}]+)$/u)?.[1] ?? "").toLowerCase();
+  return CONTENT_INTRODUCERS.has(prevWord);
 }
 
 /**

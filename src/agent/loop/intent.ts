@@ -279,7 +279,7 @@ const REMEMBER_BEFORE_ACT_PATTERNS: RegExp[] = [
  * los de memoria genéricos ("recuerda que…"), resolviendo la ambigüedad
  * del español; pero "recuérdame que + cláusula" va primero (memoria).
  */
-export function classifyIntent(text: string, opts?: { peek?: boolean }): AgentIntent {
+export function classifyIntent(text: string, opts?: { peek?: boolean; fills?: boolean }): AgentIntent {
   // 0.1.37 (auditoría): una tira larga de «?!.» costaba tiempo cuadrático
   // en las limpiezas «[?!.]+$» de los routers; para clasificar bastan 3.
   // 0.1.42: mismo texto que lee el router (sin muletillas ni espacios de más).
@@ -296,7 +296,13 @@ export function classifyIntent(text: string, opts?: { peek?: boolean }): AgentIn
   // Curas de la auditoría de #116 (V-4): con peek, la sonda
   // ojea sin ejecutar (la pasada de plan): la anulación que
   // el texto traiga no se consume al clasificar.
-  if (extractToolAction(t, new Date(), { peek: opts?.peek === true })) return "actuar";
+  // Porte del lote 0.1.132 del móvil (auditoría n.º 2, C-1; F-14 de
+  // la auditoría n.º 3 de Claude a PC): opts.fills se pasa tal cual —
+  // clasificar no debe tener efectos laterales sobre lo pendiente del
+  // usuario. Con fills:false (un turno sin persona) los rellenos no se
+  // consultan, y una instrucción «cancela» de una tarea programada ya
+  // no mata en silencio la pregunta que el usuario dejó abierta.
+  if (extractToolAction(t, new Date(), { peek: opts?.peek === true, fills: opts?.fills })) return "actuar";
   // 0.1.22 (evidencia física Tab A9+, v0.1.21): la puerta solo consultaba
   // calculadora, contactos y herramientas. Los demás detectores del
   // pre-router del loop nunca se consultaban aquí, así que sus frases

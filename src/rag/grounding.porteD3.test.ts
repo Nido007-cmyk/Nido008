@@ -67,19 +67,20 @@ describe("porte D-3 · la condición caída no pasa (los casos del móvil)", () 
     expect(r.status).toBe("grounded");
     expect(r.text).toContain("only if there is a fever");
   });
-  it("RESIDUO FIXTURADO D-5 (no D-3): con su pregunta, PC retira la frase fiel que el móvil sostiene", () => {
-    // Medido al cobrar D-3 (sonda de PREP-COBRO-D3-F05): en el
-    // móvil este caso sale grounded con la pregunta «When
-    // should I give the fever medicine?»; en PC la misma
-    // llamada se abstiene, y sin pregunta sale grounded. Una
-    // pierna dependiente de la pregunta de PC retira una frase
-    // literal de la fuente; la pierna de D-3 no puede ser (la
-    // frase trae su marcador y la pierna ni la mira). Es la
-    // divergencia D-5, nombrada fuera del alcance de F-05 en
-    // la verificación: se fixtura su conducta de hoy para que
-    // su cura, cuando llegue, la desfije a la vista.
+  it("D-5 curado (antes residuo fixturado): con su pregunta, la frase fiel sale grounded como en el móvil", () => {
+    // Medido al cobrar D-3 (sonda de PREP-COBRO-D3-F05): en PC la
+    // llamada con la pregunta «When should I give the fever
+    // medicine?» se abstenía. La causa era la pierna de dato
+    // tipado: la pregunta pide la dosis, la frase nombra «dose» y
+    // trae los 38 °C (una temperatura), y como ninguna frase fuente
+    // porta una dosis numérica, la frase fiel caía entera. La cura
+    // es el porte de la guarda D-5 del móvil (auditoría n.º 3 de
+    // Claude a PC, F-14): sin portadoras del tipo y sin cifra unida
+    // a él, la frase no afirma ese dato. Aquí se desfija a la vista,
+    // como el fixture pedía.
     const r = J("Give the fever medicine only if there is a fever above 38 °C, and always follow the dose for the child's weight.", FEVER_EN, "en", "When should I give the fever medicine?");
-    expect(r.status).toBe("abstained");
+    expect(r.status).toBe("grounded");
+    expect(r.text).toContain("only if there is a fever");
   });
   it("control (C2 de la sonda): fuente incondicional con respuesta incondicional sigue grounded", () => {
     const src = [G("Hidratación en niños", "Dale agua al niño siempre que tenga sed, en sorbos pequeños y frecuentes durante todo el día. Si el niño vomita, espera unos minutos y vuelve a ofrecerle agua en cantidad pequeña. Vigila que orine con normalidad a lo largo del día.")];

@@ -139,6 +139,10 @@ const COLLISIONS = [
   "deu", "pin", "pede",
   "yes", "flor", "frio", "cento", "pedo", "rally",
   "pint", "cello", "miga", "selo", "hart", "pro",
+  // F-14 de la auditoría n.º 3 de Claude a PC (gemela de la L-29 del
+  // móvil): «toro» se reescribía «atoro» y «fundando» queda a salvo
+  // de la canónica «afundando» (15 → 17).
+  "toro", "fundando",
 ];
 // Sucesión (segunda auditoría de PC, porte H-6 del
 // móvil): «dele» y «dela» salen del censo de colisiones

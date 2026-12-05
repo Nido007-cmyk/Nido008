@@ -866,12 +866,19 @@ function extractImplicitFactCore(userText: string): RememberExtraction | null {
     return { content: t.charAt(0).toUpperCase() + t.slice(1), category: "preference" };
   }
   // "vivo en X" / "I live in X" / "moro em X" (1-4 palabras de lugar).
-  const home = /^(?:vivo en|i live in|moro em|eu moro em)\s+([\p{L}][\p{L}\s.'-]{1,40})$/iu.exec(t);
+  // Porte del lote 0.1.132 del móvil (A-2; F-13 de la auditoría
+  // n.º 3 de Claude a PC): las formas de mudanza, espejo del marco
+  // home de factAttribute, para que la mudanza también se capture
+  // sin gatillo.
+  const home = /^(?:vivo en|i live in|moro em|eu moro em|me mud[eé] a|me he mudado a|i moved to|i relocated to|mudei(?:-me)? para|eu mudei(?:-me)? para)\s+([\p{L}][\p{L}\s.'-]{1,40})$/iu.exec(t);
   if (home && home[1].trim().split(/\s+/).length <= 4) return done(t);
   // Favoritos: "mi X favorito/a es Y", "my favorite X is Y", PT.
   if (
     /^mi\s+.+\s+favorit[oa]\s+es\s+.+/i.test(t) ||
     /^my\s+favorite\s+.+\s+is\s+.+/i.test(t) ||
+    // Porte del lote 0.1.132 del móvil (A-9): la grafía
+    // británica, espejo de factAttribute.
+    /^my\s+favourite\s+.+\s+is\s+.+/i.test(t) ||
     /^meu\s+.+\s+favorito\s+(?:é|e)\s+.+/i.test(t) ||
     /^minha\s+.+\s+favorita\s+(?:é|e)\s+.+/i.test(t)
   ) {
@@ -885,8 +892,10 @@ function extractImplicitFactCore(userText: string): RememberExtraction | null {
   // no se guarda (precisión > cobertura en memoria automática).
   const noun =
     /^(mi)\s+(coche|carro|auto|teléfono|telefono|celular|banco|correo|dirección|direccion|equipo|perro|gato|mascota|ciudad|pueblo|trabajo)\s+(?:es|se llama)\s+(.+)$/i.exec(t) ||
-    /^(my)\s+(car|phone|bank|email|dog|cat|team|city|job)\s+is\s+(.+)$/i.exec(t) ||
-    /^(meu|minha)\s+(carro|telefone|celular|banco|correio|time|cachorro|gato|cidade|trabalho)\s+(?:é|e|se chama)\s+(.+)$/i.exec(t);
+    /^(my)\s+(car|phone|bank|email|address|dog|cat|team|city|job)\s+is\s+(.+)$/i.exec(t) ||
+    // Porte del lote 0.1.132 del móvil (A-6): «endereço» y el
+    // artículo opcional PT, espejo del marco noun de factAttribute.
+    /^(?:(?:o|a)\s+)?(meu|minha)\s+(carro|telefone|celular|banco|correio|endereço|endereco|time|cachorro|gato|cidade|trabalho)\s+(?:é|e|se chama)\s+(.+)$/i.exec(t);
   if (noun) {
     if (SENSITIVE_NOUN.test(noun[2])) return null;
     // El valor debe ser un dato (nombre/marca/lugar), no una descripción:

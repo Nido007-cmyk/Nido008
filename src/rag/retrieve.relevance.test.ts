@@ -4,348 +4,260 @@
  * See LICENSE file for details.
  */
 
-import { describe, it, expect } from "vitest";
+/**
+ * retrieve.relevance.test.ts — las puertas y la fusión de la
+ * recuperación (`pure.ts`).
+ *
+ * Escrita de cero en la auditoría n.º 3 de Claude a PC (F-01), desde
+ * la letra de `pure.ts`: el piso absoluto (filterByMinScore), la
+ * normalización por corpus (C-02), la fusión ponderada con su
+ * contrato de honestidad (rawScore), el cupo por documento (T-05), la
+ * reserva del corpus personal (R-03), la puerta absoluta post-fusión
+ * (H2 y CL-12), la poda por margen y la consulta contextualizada de
+ * R-03 contra una fixture de documento importado.
+ */
+import { describe, expect, it } from "vitest";
 import {
   buildLexicalQuery,
   contextualizeQuery,
   filterByMinScore,
   filterByTermCoverage,
   fuseRetrievalResults,
+  MAX_CHUNKS_PER_ARTICLE,
   MIN_SEMANTIC_SIMILARITY,
+  normalizeCorpusScores,
+  pruneByScoreMargin,
+  pruneSemanticByMargin,
 } from "./pure.js";
 import type { RetrievedChunk } from "./retrieve.types.js";
 
-/**
- * Relevance mechanics of retrieval, exercised end to end: the fusion
- * and threshold logic that lives in pure.ts (deterministic, free of
- * native modules) driven by synthetic scores. No real bge-small-en-v1.5
- * embeddings and no FTS5 bm25 output take part: this sandbox has no
- * on-device runtime, so the true score distribution of the corpus for
- * queries such as "what is a black hole?" or "asdfghjkl qwerty" cannot
- * be measured here. What this battery pins is that the code does what
- * its declared relevance policy says (raw-score floor applied before
- * normalization; empty input yields empty output; a single strong
- * source is not thrown away), not anything about real embeddings.
- * Running the named example queries against the real model and corpus
- * on a device stays a follow-up that this sandbox cannot perform.
- */
-
-function chunk(id: string, score: number, matchType: RetrievedChunk["matchType"] = "lexical"): RetrievedChunk {
-  return { chunkId: id, docId: id, title: `Doc ${id}`, body: `Body ${id}`, score, matchType };
+function c(chunkId: string, score: number, extra: Partial<RetrievedChunk> = {}): RetrievedChunk {
+  return { chunkId, docId: `doc-${chunkId}`, title: `Título ${chunkId}`, body: `Cuerpo ${chunkId}`, score, matchType: "lexical", ...extra } as RetrievedChunk;
 }
+const lex = (id: string, score: number, extra: Partial<RetrievedChunk> = {}) => c(id, score, { matchType: "lexical", ...extra });
+const sem = (id: string, score: number, extra: Partial<RetrievedChunk> = {}) => c(id, score, { matchType: "semantic", ...extra });
+const ids = (cs: RetrievedChunk[]) => cs.map((x) => x.chunkId);
 
-describe("filterByMinScore", () => {
-  it("drops scores under the floor and keeps those at or above it", () => {
-    const chunks = [chunk("a", 0.9), chunk("b", 0.59), chunk("c", 0.60), chunk("d", 0.1)];
-    const kept = filterByMinScore(chunks, MIN_SEMANTIC_SIMILARITY);
-    expect(kept.map((c) => c.chunkId)).toEqual(["a", "c"]);
+describe("filterByMinScore · el piso absoluto", () => {
+  it("quita lo que queda por debajo y conserva lo que llega justo al piso", () => {
+    expect(filterByMinScore([{ score: 0.59 }, { score: 0.6 }, { score: 0.8 }], 0.6)).toEqual([{ score: 0.6 }, { score: 0.8 }]);
   });
 
-  it("returns an empty list when all scores sit below the floor (the gibberish-query case)", () => {
-    // Stands in for "asdfghjkl qwerty": the real cosine scores that
-    // semanticSearch returns for genuine gibberish should all land well
-    // below 0.60 (an embedding with any meaning needs actual semantic
-    // content to match against). This case pins the floor mechanics
-    // themselves: they must yield zero results when the scoring says so,
-    // whatever the real numbers turn out to be on a device.
-    // BUG-2-2026-10-06: device evidence showed irrelevant content scoring
-    // 0.49-0.55, so the floor was raised from 0.45 to 0.60.
-    const chunks = [chunk("a", 0.2), chunk("b", 0.1), chunk("c", 0.05)];
-    expect(filterByMinScore(chunks, MIN_SEMANTIC_SIMILARITY)).toEqual([]);
+  it("si todo queda por debajo (el galimatías), la lista sale vacía", () => {
+    expect(filterByMinScore([{ score: 0.31 }, { score: 0.28 }], MIN_SEMANTIC_SIMILARITY)).toEqual([]);
   });
 
-  it("keeps a lone weak-but-real match that clears the floor", () => {
-    // The weak-wording case from the requirements: a chunk that barely
-    // clears the floor still counts as a match; it is not noise just
-    // because its score is not strong.
-    const chunks = [chunk("a", 0.61)];
-    expect(filterByMinScore(chunks, MIN_SEMANTIC_SIMILARITY)).toEqual([chunk("a", 0.61)]);
+  it("un único acierto flojo pero real que pasa el piso sobrevive", () => {
+    expect(filterByMinScore([{ score: 0.61 }], 0.6)).toHaveLength(1);
   });
 });
 
-describe("fuseRetrievalResults", () => {
-  it("returns empty when both sources have nothing, and never pads top-K with near-random matches", () => {
-    // Regression pinned to the no-arbitrary-corpus-padding requirement:
-    // when the exact-phrase gate of lexicalSearch and the
-    // MIN_SEMANTIC_SIMILARITY floor of semanticSearch both report
-    // nothing, fusion must not invent a result to fill topK.
-    expect(fuseRetrievalResults([], [], 6)).toEqual([]);
+describe("normalizeCorpusScores · la escala de cada corpus (C-02)", () => {
+  it("con tres o más candidatos con dispersión: z-score aplastado en (0,1), conservando el orden", () => {
+    const out = normalizeCorpusScores([{ score: 30 }, { score: 20 }, { score: 10 }]);
+    for (const o of out) {
+      expect(o.score).toBeGreaterThan(0);
+      expect(o.score).toBeLessThan(1);
+    }
+    expect(out[0].score).toBeGreaterThan(out[1].score);
+    expect(out[1].score).toBeCloseTo(0.5, 6);
   });
 
-  it("keeps a match that only one source found instead of dropping it for lacking corroboration", () => {
-    // The weak-wording case again, from the other side: an exact
-    // lexical phrase hit with no semantic corroboration (or the reverse)
-    // must survive even though only one source reported it.
-    const lexicalOnly = [chunk("a", 3.2, "lexical")];
-    const result = fuseRetrievalResults(lexicalOnly, [], 6);
-    expect(result).toHaveLength(1);
-    expect(result[0].chunkId).toBe("a");
-    expect(result[0].matchType).toBe("lexical");
+  it("con menos de tres, o sin dispersión, se escala a su máximo topado en el punto neutro 0,5", () => {
+    expect(normalizeCorpusScores([{ score: 8 }, { score: 4 }]).map((o) => o.score)).toEqual([0.5, 0.25]);
+    expect(normalizeCorpusScores([{ score: 3 }, { score: 3 }, { score: 3 }]).map((o) => o.score)).toEqual([0.5, 0.5, 0.5]);
   });
 
-  it("marks a chunk both sources found as hybrid and ranks it above single-source matches", () => {
-    const agreed = chunk("a", 3.0, "lexical");
-    const agreedSemantic = { ...chunk("a", 0.8, "semantic") };
-    const onlyLexical = chunk("b", 2.0, "lexical");
-    const result = fuseRetrievalResults([agreed, onlyLexical], [agreedSemantic], 6);
-    expect(result[0].chunkId).toBe("a");
-    expect(result[0].matchType).toBe("hybrid");
-    expect(result[0].score).toBeGreaterThan(result[1].score);
-  });
-
-  it("honors topK even when the two sources together offer more than topK", () => {
-    const lexical = Array.from({ length: 8 }, (_, i) => chunk(`l${i}`, 8 - i, "lexical"));
-    const semantic = Array.from({ length: 8 }, (_, i) => chunk(`s${i}`, 0.9 - i * 0.01, "semantic"));
-    expect(fuseRetrievalResults(lexical, semantic, 6)).toHaveLength(6);
-  });
-
-  it("applies the configured lexical and semantic weights instead of a fixed 50/50 split", () => {
-    const lexicalOnly = [chunk("a", 3.2, "lexical")];
-    const semanticOnly = [chunk("b", 0.9, "semantic")];
-    const semanticFavored = fuseRetrievalResults(lexicalOnly, semanticOnly, 6, { lexical: 0.2, semantic: 0.8 });
-    expect(semanticFavored.find((c) => c.chunkId === "b")!.score).toBeGreaterThan(
-      semanticFavored.find((c) => c.chunkId === "a")!.score
-    );
-  });
-
-  it("ranks deterministically: the same inputs always yield the same order", () => {
-    const lexical = [chunk("a", 2.5, "lexical"), chunk("b", 1.1, "lexical")];
-    const semantic = [chunk("b", 0.7, "semantic"), chunk("c", 0.5, "semantic")];
-    expect(fuseRetrievalResults(lexical, semantic, 6)).toEqual(fuseRetrievalResults(lexical, semantic, 6));
-  });
-
-  it("caps the take at two chunks per article so a second topic keeps its room", () => {
-    // T-05 (P-07): el cupo se indexa por docId (el documento), no
-    // por título; el fixture modela la producción, donde los trozos
-    // de un artículo comparten docId (seedCorpus: doc.id; packs:
-    // `pack:<id>:<título>`). Antes el docId era el id del trozo y
-    // el cupo solo agrupaba por la homonimia del título.
-    const c = (id: string, docId: string, title: string, score: number) => ({ chunkId: id, docId, title, body: "", score, matchType: "lexical" as const });
-    const lexical = [c("n1", "napoleon", "Napoleon", 9), c("n2", "napoleon", "Napoleon", 8), c("n3", "napoleon", "Napoleon", 7), c("f1", "french-revolution", "French Revolution", 3)];
-    expect(fuseRetrievalResults(lexical, [], 4).map((r) => r.chunkId)).toEqual(["n1", "n2", "f1"]);
+  it("una lista vacía sigue vacía", () => {
+    expect(normalizeCorpusScores([])).toEqual([]);
   });
 });
 
-describe("fuseRetrievalResults rawScore honesty (2026-09-28)", () => {
-  // Live-evidence regression: a lone semantic-only chunk used to display a
-  // weight-scheme-constant "50%" because the UI rendered the fused relative
-  // score. The UI now renders rawScore (the pre-fusion cosine), so a weak
-  // match displays its weak absolute strength, never the constant.
-  it("carries the raw cosine for a semantic-only chunk — not the fused 0.5", () => {
-    const semanticOnly = [chunk("a", 0.66, "semantic")];
-    const [result] = fuseRetrievalResults([], semanticOnly, 6);
-    expect(result.rawScore).toBe(0.66);
-    // The fused relative score (sorting only) still normalizes to the
-    // weight constant — the contract is that the UI never renders it.
-    expect(result.score).toBe(0.5);
+describe("fuseRetrievalResults · la fusión", () => {
+  it("sin nada en ninguna fuente devuelve vacío: nunca rellena el top-K", () => {
+    expect(fuseRetrievalResults([], [], 6)).toHaveLength(0);
   });
 
-  it("hybrid chunks carry the absolute semantic cosine, not the fused rank", () => {
-    const agreed = chunk("a", 3.0, "lexical");
-    const agreedSemantic = { ...chunk("a", 0.8, "semantic") };
-    const [result] = fuseRetrievalResults([agreed], [agreedSemantic], 6);
-    expect(result.matchType).toBe("hybrid");
-    expect(result.rawScore).toBe(0.8);
+  it("lo que encontró una sola fuente se queda, no se descarta por falta de corroboración", () => {
+    expect(ids(fuseRetrievalResults([lex("a", 5)], [], 6))).toEqual(["a"]);
+    expect(ids(fuseRetrievalResults([], [sem("b", 0.8)], 6))).toEqual(["b"]);
   });
 
-  it("lexical-only chunks carry no percentage — BM25 has no honest scale", () => {
-    const [result] = fuseRetrievalResults([chunk("a", 9.7, "lexical")], [], 6);
-    expect(result.rawScore).toBeUndefined();
+  it("lo que encontraron las dos es híbrido y sube por encima de lo de una sola", () => {
+    const out = fuseRetrievalResults([lex("solo-l", 10), lex("ambos", 9)], [sem("ambos", 0.8), sem("solo-s", 0.82)], 6);
+    expect(out[0]).toMatchObject({ chunkId: "ambos", matchType: "hybrid" });
   });
 
-  it("rawScore is monotonic with real match strength across a set", () => {
-    const semantic = [chunk("a", 0.92, "semantic"), chunk("b", 0.65, "semantic")];
-    const results = fuseRetrievalResults([], semantic, 6);
-    const byId = new Map(results.map((r) => [r.chunkId, r]));
-    expect(byId.get("a")!.rawScore).toBeGreaterThan(byId.get("b")!.rawScore!);
-    // The displayed values are absolute, not re-normalized to the top of the set.
-    expect(byId.get("a")!.rawScore).toBe(0.92);
-    expect(byId.get("b")!.rawScore).toBe(0.65);
-  });
-});
-
-describe("pruneByScoreMargin", () => {
-  it("descarta candidatos muy por debajo del top", async () => {
-    const { pruneByScoreMargin } = await import("./pure.js");
-    const chunks = [chunk("a", 0.85), chunk("b", 0.82), chunk("c", 0.55), chunk("d", 0.52)];
-    const kept = pruneByScoreMargin(chunks, 0.4, 1);
-    expect(kept.map((c) => c.chunkId)).toEqual(["a", "b"]);
+  it("respeta el topK aunque entre las dos fuentes haya más", () => {
+    const l = [1, 2, 3, 4, 5].map((n) => lex(`l${n}`, 10 - n));
+    const s = [1, 2, 3, 4, 5].map((n) => sem(`s${n}`, 0.9 - n / 100));
+    expect(fuseRetrievalResults(l, s, 3)).toHaveLength(3);
   });
 
-  it("conserva el cluster cuando todo está cerca", async () => {
-    const { pruneByScoreMargin } = await import("./pure.js");
-    const chunks = [chunk("a", 0.68), chunk("b", 0.66), chunk("c", 0.64), chunk("d", 0.62)];
-    const kept = pruneByScoreMargin(chunks, 0.4, 1);
-    // Rango = 0.06, cutoff = 0.68 - 0.4*0.06 = 0.656 → a, b sobreviven.
-    // c (0.64) y d (0.62) caen fuera: el gap es real aunque los valores
-    // absolutos estén todos sobre el piso.
-    expect(kept.map((c) => c.chunkId)).toEqual(["a", "b"]);
+  it("los pesos mandan: con todo el peso semántico, el semántico va primero", () => {
+    const out = fuseRetrievalResults([lex("l", 10)], [sem("s", 0.7)], 2, { lexical: 0.1, semantic: 0.9 });
+    expect(ids(out)).toEqual(["s", "l"]);
+    const al_reves = fuseRetrievalResults([lex("l", 10)], [sem("s", 0.7)], 2, { lexical: 0.9, semantic: 0.1 });
+    expect(ids(al_reves)).toEqual(["l", "s"]);
   });
 
-  it("respeta minKeep aunque todo caiga fuera del margen", async () => {
-    const { pruneByScoreMargin } = await import("./pure.js");
-    const chunks = [chunk("a", 0.9), chunk("b", 0.1)];
-    const kept = pruneByScoreMargin(chunks, 0.4, 1);
-    expect(kept.map((c) => c.chunkId)).toEqual(["a"]);
+  it("es determinista", () => {
+    const l = [lex("a", 3), lex("b", 2), lex("c", 1)];
+    const s = [sem("b", 0.8), sem("d", 0.75)];
+    expect(ids(fuseRetrievalResults(l, s, 6))).toEqual(ids(fuseRetrievalResults(l, s, 6)));
   });
 
-  it("no toca listas pequeñas o uniformes", async () => {
-    const { pruneByScoreMargin } = await import("./pure.js");
-    expect(pruneByScoreMargin([], 0.4, 1)).toEqual([]);
-    expect(pruneByScoreMargin([chunk("a", 0.7)], 0.4, 1)).toEqual([chunk("a", 0.7)]);
-    // Todos iguales: sin señal de gap, conservar todo.
-    const uniform = [chunk("a", 0.7), chunk("b", 0.7), chunk("c", 0.7)];
-    expect(pruneByScoreMargin(uniform, 0.4, 1)).toHaveLength(3);
+  it(`como mucho ${MAX_CHUNKS_PER_ARTICLE} trozos por documento, para que un segundo tema tenga sitio`, () => {
+    const mismoDoc = [1, 2, 3, 4].map((n) => lex(`v${n}`, 10 - n, { docId: "volcan" }));
+    const out = fuseRetrievalResults([...mismoDoc, lex("t1", 2, { docId: "terremoto" })], [], 4);
+    expect(out.filter((x) => x.docId === "volcan")).toHaveLength(2);
+    expect(ids(out)).toContain("t1");
+  });
+
+  it("el cupo es por documento y no por título: dos homónimos no comparten cupo (T-05)", () => {
+    const a = [1, 2].map((n) => lex(`a${n}`, 10 - n, { docId: "uno", title: "Mercurio" }));
+    const b = [1, 2].map((n) => lex(`b${n}`, 5 - n, { docId: "otro", title: "Mercurio" }));
+    expect(fuseRetrievalResults([...a, ...b], [], 6)).toHaveLength(4);
   });
 });
 
-describe("fuseRetrievalResults: reserva del corpus personal (R-03)", () => {
-  const k = (
-    id: string,
-    score: number,
-    sourceKind: RetrievedChunk["sourceKind"],
-    matchType: RetrievedChunk["matchType"] = "lexical"
-  ): RetrievedChunk => ({ chunkId: id, docId: id, title: `Doc ${id}`, body: `Body ${id}`, score, matchType, sourceKind });
-
-  it("el mejor chunk del usuario desplaza al no-usuario más débil dentro del factor ×1,25", () => {
-    // Puntuaciones BM25 sintéticas; tras normalizar: p1 .5, p2 .475,
-    // p3 .45, u1 .4. Sin reserva, u1 (0,8× el mejor) queda fuera del top 3.
-    const lexical = [k("p1", 10, "pack"), k("p2", 9.5, "pack"), k("p3", 9, "pack"), k("u1", 8, "user")];
-    const result = fuseRetrievalResults(lexical, [], 3);
-    expect(result.map((c) => c.chunkId)).toEqual(["p1", "p2", "u1"]);
-    expect(result[2].sourceKind).toBe("user");
+describe("fuseRetrievalResults · el contrato de honestidad del rawScore", () => {
+  it("el solo semántico lleva su coseno, no el rango fusionado", () => {
+    const [x] = fuseRetrievalResults([], [sem("s", 0.83)], 6);
+    expect(x.rawScore).toBe(0.83);
+    expect(x.score).toBe(0.5);
   });
 
-  it("no empuja un chunk del usuario muy por debajo del que desplazaría", () => {
-    // u1 normaliza a .15; el último del top 3 (.45) supera .15 × 1,25.
-    const lexical = [k("p1", 10, "pack"), k("p2", 9.5, "pack"), k("p3", 9, "pack"), k("u1", 3, "user")];
-    expect(fuseRetrievalResults(lexical, [], 3).map((c) => c.chunkId)).toEqual(["p1", "p2", "p3"]);
+  it("el híbrido lleva el coseno absoluto de su parte semántica", () => {
+    const [x] = fuseRetrievalResults([lex("h", 12)], [sem("h", 0.77)], 6);
+    expect(x.matchType).toBe("hybrid");
+    expect(x.rawScore).toBe(0.77);
   });
 
-  it("si un chunk del usuario ya está en el topK, no desplaza a nadie", () => {
-    const lexical = [k("u1", 10, "user"), k("p1", 9, "pack"), k("p2", 8, "pack")];
-    const result = fuseRetrievalResults(lexical, [], 2);
-    expect(result.map((c) => c.chunkId)).toEqual(["u1", "p1"]);
-    expect(result[0].sourceKind).toBe("user");
+  it("el solo léxico no lleva porcentaje: BM25 no tiene escala honesta", () => {
+    expect(fuseRetrievalResults([lex("l", 9)], [], 6)[0].rawScore).toBeUndefined();
   });
 
-  it("rellena un hueco libre cuando el tope por artículo dejó la lista corta", () => {
-    const same = (id: string, score: number): RetrievedChunk => ({
-      chunkId: id, docId: "pack:guia-repetida", title: "Guía repetida", body: `Body ${id}`, score, matchType: "lexical", sourceKind: "pack",
-    });
-    // Tres trozos del mismo artículo de pack: el tope de 2 por
-    // artículo (T-05/P-07: por docId, compartido por los tres como
-    // en producción) deja la lista en 2 de 4 huecos; la reserva
-    // mete el del usuario.
-    const lexical = [same("t1", 10), same("t2", 9.5), same("t3", 9), k("u1", 5, "user")];
-    expect(fuseRetrievalResults(lexical, [], 4).map((c) => c.chunkId)).toEqual(["t1", "t2", "u1"]);
-  });
-
-  it("la reserva no resucita un chunk que la puerta absoluta de rawScore rechaza", () => {
-    // El chunk del usuario entra por la reserva (su .39 fusionado está
-    // dentro del ×1,25 del .45 que desplaza), pero su coseno crudo
-    // (0,55) está bajo el piso absoluto (0,60): la puerta post-fusión
-    // manda y el chunk no se sirve. «Pasó sus puertas» incluye esta.
-    const lexical = [k("p1", 10, "pack"), k("p2", 9, "pack")];
-    const semantic = [k("s1", 0.7, "pack", "semantic"), k("u1", 0.55, "user", "semantic")];
-    const result = fuseRetrievalResults(lexical, semantic, 3);
-    expect(result.map((c) => c.chunkId)).toEqual(["p1", "s1"]);
-    expect(result.some((c) => c.chunkId === "u1")).toBe(false);
+  it("el rawScore sigue el orden de la fuerza real del acierto", () => {
+    const out = fuseRetrievalResults([], [sem("x", 0.9), sem("y", 0.8), sem("z", 0.7)], 6);
+    expect(out.map((o) => o.rawScore)).toEqual([0.9, 0.8, 0.7]);
   });
 });
 
-describe("la ronda R-03: «¿En qué sala?» contra la fixture del documento importado", () => {
-  // La mecánica real de retrieve() sin base de datos: puerta de
-  // cobertura (filterByTermCoverage) sobre candidatos BM25 sintéticos y
-  // fusión. Las puntuaciones imitan lo que vio la tablet: los artículos
-  // «de sala» puntúan más alto que el papel del usuario en BM25 crudo.
-  interface Row {
-    chunkId: string;
-    title: string;
-    body: string;
-    bm25: number;
-    sourceKind: RetrievedChunk["sourceKind"];
-  }
-  const ROWS: Row[] = [
-    {
-      chunkId: "doc-cita",
-      title: "documento-prueba-ocr",
-      body: "CLINICA SAN RAFAEL. Recordatorio de cita. Su cita es el martes 10 de noviembre de 2026 a las 9:30 de la mañana, en la sala 214, segundo piso. Traiga su tarjeta y la lista de medicamentos.",
-      bm25: 5,
-      sourceKind: "user",
-    },
-    {
-      chunkId: "wiki-bosworth",
-      title: "Sala Bosworth",
-      body: "La Sala Bosworth es una sala de exposiciones dedicada a Bosworth, pintor de Ohio. La sala alberga su obra y la sala abre a diario.",
-      bm25: 10,
-      sourceKind: "pack",
-    },
-    {
-      chunkId: "wiki-scala",
-      title: "La Scala",
-      body: "La Scala es un teatro de ópera de Milán, la sala más famosa del mundo; su sala principal acoge dos mil espectadores.",
-      bm25: 9,
-      sourceKind: "pack",
-    },
-    {
-      chunkId: "doc-receta",
-      title: "Mi receta de pan",
-      body: "Harina, agua, sal y levadura. Amasar bien y hornear cuarenta minutos.",
-      bm25: 7,
-      sourceKind: "user",
-    },
+describe("fuseRetrievalResults · la puerta absoluta tras la fusión", () => {
+  it("un semántico bajo el piso no llega aunque fuera «el mejor de un mal lote» (H2)", () => {
+    expect(fuseRetrievalResults([], [sem("flojo", 0.41)], 6)).toEqual([]);
+    expect(fuseRetrievalResults([], [sem("flojo", 0.41)], 6, undefined, 0.4)).toHaveLength(1);
+  });
+
+  it("un solo léxico de la casa necesita más de la mitad de los términos (CL-12)", () => {
+    expect(fuseRetrievalResults([lex("media", 5, { termCoverage: 0.5 })], [], 6)).toEqual([]);
+    expect(fuseRetrievalResults([lex("buena", 5, { termCoverage: 0.75 })], [], 6)).toHaveLength(1);
+  });
+
+  it("el documento propio queda fuera de esa vara: ya pasó su puerta de entrada", () => {
+    expect(fuseRetrievalResults([lex("poliza", 5, { termCoverage: 0.5, sourceKind: "user" })], [], 6)).toHaveLength(1);
+  });
+
+  it("sin cobertura estampada, el léxico pasa como siempre", () => {
+    expect(fuseRetrievalResults([lex("sin-cobertura", 5)], [], 6)).toHaveLength(1);
+  });
+});
+
+describe("fuseRetrievalResults · la reserva del corpus personal (R-03)", () => {
+  const casa = (n: number, score: number) => lex(`casa${n}`, score, { docId: `casa-${n}`, sourceKind: "builtin" });
+
+  it("el mejor trozo propio desplaza al más débil de la casa dentro del factor ×1,25", () => {
+    const l = [casa(1, 10), casa(2, 9), casa(3, 8.2)];
+    const propio = lex("propio", 7, { docId: "mi-nota", sourceKind: "user" });
+    const out = fuseRetrievalResults([...l, propio], [], 3);
+    expect(ids(out)).toContain("propio");
+    expect(ids(out)).not.toContain("casa3");
+  });
+
+  it("no empuja un trozo propio muy por debajo del que desplazaría", () => {
+    const l = [casa(1, 10), casa(2, 9.5), casa(3, 9)];
+    const propio = lex("propio", 2, { docId: "mi-nota", sourceKind: "user" });
+    expect(ids(fuseRetrievalResults([...l, propio], [], 3))).not.toContain("propio");
+  });
+
+  it("si un trozo propio ya está dentro, no desplaza a nadie", () => {
+    const l = [casa(1, 10), lex("propio", 9, { docId: "mi-nota", sourceKind: "user" }), casa(2, 8)];
+    expect(ids(fuseRetrievalResults(l, [], 3))).toEqual(["casa1", "propio", "casa2"]);
+  });
+
+  it("si el cupo por documento dejó hueco, el propio lo llena sin desplazar", () => {
+    const mismo = [1, 2, 3].map((n) => lex(`v${n}`, 10 - n, { docId: "volcan", sourceKind: "builtin" }));
+    const propio = lex("propio", 1, { docId: "mi-nota", sourceKind: "user" });
+    const out = fuseRetrievalResults([...mismo, propio], [], 3);
+    expect(ids(out)).toEqual(["v1", "v2", "propio"]);
+  });
+
+  it("la reserva no resucita lo que la puerta absoluta del rawScore rechaza", () => {
+    const s = [sem("casa-s1", 0.9, { sourceKind: "builtin" }), sem("propio-s", 0.3, { docId: "mi-nota", sourceKind: "user" })];
+    expect(ids(fuseRetrievalResults([], s, 1))).toEqual(["casa-s1"]);
+  });
+});
+
+describe("pruneByScoreMargin · la poda por margen", () => {
+  it("descarta lo que cae muy por debajo del mejor", () => {
+    const out = pruneByScoreMargin([{ score: 0.85 }, { score: 0.82 }, { score: 0.55 }, { score: 0.52 }], 0.4);
+    expect(out.map((o) => o.score)).toEqual([0.85, 0.82]);
+  });
+
+  it("conserva entero el racimo de arriba cuando sus miembros están cerca del mejor", () => {
+    const xs = [{ score: 0.8 }, { score: 0.79 }, { score: 0.78 }, { score: 0.4 }];
+    expect(pruneByScoreMargin(xs, 0.4).map((o) => o.score)).toEqual([0.8, 0.79, 0.78]);
+  });
+
+  it("respeta minKeep aunque todo caiga fuera del margen", () => {
+    const out = pruneByScoreMargin([{ score: 0.9 }, { score: 0.2 }, { score: 0.1 }], 0.01, 2);
+    expect(out.map((o) => o.score)).toEqual([0.9, 0.2]);
+  });
+
+  it("no toca listas pequeñas ni listas planas", () => {
+    expect(pruneByScoreMargin([{ score: 0.9 }])).toEqual([{ score: 0.9 }]);
+    expect(pruneByScoreMargin([{ score: 0.7 }, { score: 0.7 }, { score: 0.7 }])).toHaveLength(3);
+  });
+
+  it("pruneSemanticByMargin es la misma poda con el margen semántico por defecto", () => {
+    const xs = [{ score: 0.85 }, { score: 0.82 }, { score: 0.55 }];
+    expect(pruneSemanticByMargin(xs)).toEqual(pruneByScoreMargin(xs, 0.4, 1));
+  });
+});
+
+describe("R-03 · «¿En qué sala?» contra un documento importado", () => {
+  // Una fixture mínima de lo que la ronda física vio: el documento del
+  // usuario con su sala y dos señuelos de enciclopedia que comparten
+  // la palabra «sala».
+  const filas = [
+    { title: "Sala Bosworth", body: "La Sala Bosworth es una sala de conciertos histórica con una sala principal y otra sala menor." },
+    { title: "Sala de espera", body: "Una sala de espera es la sala donde se aguarda turno." },
+    { title: "Cita de la reunión de vecinos", body: "La reunión de vecinos es el jueves a las siete en la sala 214 del centro cívico." },
   ];
+  const historia = {
+    turns: [
+      { role: "user" as const, text: "¿Cuándo es la reunión de vecinos?" },
+      { role: "assistant" as const, text: "El jueves a las siete." },
+    ],
+  };
+  const cubre = (q: string) => {
+    const lq = buildLexicalQuery(q)!;
+    return filterByTermCoverage(filas, lq.terms, lq.lang).map((f) => f.title);
+  };
 
-  function searchLexically(query: string): RetrievedChunk[] {
-    const lq = buildLexicalQuery(query)!;
-    const gated = filterByTermCoverage(ROWS, lq.terms)
-      .map((r) => ({
-        chunkId: r.chunkId,
-        docId: r.chunkId,
-        title: r.title,
-        body: r.body,
-        score: r.bm25,
-        matchType: "lexical" as const,
-        sourceKind: r.sourceKind,
-      }))
-      .sort((a, b) => b.score - a.score);
-    return fuseRetrievalResults(gated, [], 4);
-  }
-
-  it("ANTES: la pregunta cruda corona a «Sala Bosworth» y el documento queda último", () => {
-    const result = searchLexically("¿En qué sala?");
-    expect(result[0].title).toBe("Sala Bosworth");
-    expect(result[result.length - 1].chunkId).toBe("doc-cita");
+  it("la pregunta sola deja pasar a los señuelos que solo comparten «sala»", () => {
+    expect(cubre("¿En qué sala?")).toEqual(expect.arrayContaining(["Sala Bosworth", "Sala de espera"]));
   });
 
-  it("DESPUÉS: la consulta contextualizada trae el documento, primero y sin los señuelos", () => {
-    const history = {
-      turns: [
-        { role: "user" as const, text: "¿Qué día y a qué horas es la cita?" },
-        { role: "assistant" as const, text: "Su cita es el martes 10 de noviembre de 2026 a las 9:30 de la mañana." },
-      ],
-    };
-    const result = searchLexically(contextualizeQuery("¿En qué sala?", history));
-    expect(result.map((c) => c.chunkId)).toEqual(["doc-cita"]);
-    expect(result[0].body).toContain("sala 214");
-    // La reserva no empuja documentos del usuario que no casan con la
-    // pregunta: la receta ni siquiera supera la puerta de cobertura.
-    expect(result.some((c) => c.chunkId === "doc-receta")).toBe(false);
+  it("contextualizada con la pregunta anterior, la consulta va primero y la cobertura deja solo el documento", () => {
+    const q = contextualizeQuery("¿En qué sala?", historia);
+    expect(q.startsWith("¿En qué sala?")).toBe(true);
+    expect(cubre(q)).toEqual(["Cita de la reunión de vecinos"]);
   });
 
-  it("el seguimiento con contexto explícito no cambia: ya era autosuficiente", () => {
-    const history = {
-      turns: [
-        { role: "user" as const, text: "¿Qué día y a qué horas es la cita?" },
-        { role: "assistant" as const, text: "Su cita es el martes 10 de noviembre de 2026 a las 9:30 de la mañana." },
-      ],
-    };
-    // La pregunta de la ronda que sí acertó en la tablet: trae sus
-    // propios términos (sala, cita, documento) y recupera igual con o
-    // sin contextualizar.
-    const q = "¿En qué sala es la cita del documento?";
-    expect(contextualizeQuery(q, history)).toBe(q);
-    expect(searchLexically(q).map((c) => c.chunkId)).toEqual(["doc-cita"]);
+  it("un seguimiento que ya se basta solo no se toca", () => {
+    const q = "¿En qué sala es la reunión de vecinos del jueves?";
+    expect(contextualizeQuery(q, historia)).toBe(q);
   });
 });

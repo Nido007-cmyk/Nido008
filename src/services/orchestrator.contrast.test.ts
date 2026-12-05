@@ -48,6 +48,16 @@ const script = vi.hoisted(() => ({
   allowDecompose: false,
 }));
 
+// F-04 de la auditoría n.º 3 de Claude a PC: la clase de investigación
+// se lee de la RAM de la máquina, y la CI pública (16 GB) caía en otra
+// clase que este aparato de prueba (8 GB), con ronda de huecos: tres
+// casos salían en rojo allí y en verde aquí. La batería fija la clase
+// en la de 8 GB, que es la que sus aserciones describen.
+vi.mock("../core/ram.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../core/ram.js")>()),
+  getDeviceTotalRamBytes: () => 8 * 1024 ** 3,
+}));
+
 vi.mock("../inference/LlamaEngine.js", () => ({
   llamaEngine: {
     hasEmbeddedChatTemplate: () => true,
