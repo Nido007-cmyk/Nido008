@@ -22,7 +22,7 @@
  */
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -372,7 +372,7 @@ describe("el texto heredado no vuelve (F-01)", () => {
   it("ninguna línea reescrita en el barrido vuelve a ningún test", () => {
     const hits: string[] = [];
     for (const file of files) {
-      const rel = relative(ROOT, file);
+      const rel = relative(ROOT, file).split(sep).join("/");
       readFileSync(file, "utf8").split("\n").forEach((raw, i) => {
         const t = raw.trim();
         if (t.length < 30) return;
@@ -386,7 +386,7 @@ describe("el texto heredado no vuelve (F-01)", () => {
   it("las líneas nombradas solo aparecen en sus hogares medidos", () => {
     const hits: string[] = [];
     for (const file of files) {
-      const rel = relative(ROOT, file);
+      const rel = relative(ROOT, file).split(sep).join("/");
       readFileSync(file, "utf8").split("\n").forEach((raw, i) => {
         const t = raw.trim();
         if (t.length < 30) return;

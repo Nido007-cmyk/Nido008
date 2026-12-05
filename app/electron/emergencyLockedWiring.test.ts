@@ -267,9 +267,11 @@ function seedPack() {
 }
 
 async function unseedPack() {
+  // Cerrar ANTES de reconstruir el fichero del pack: en Windows no se
+  // borra un fichero abierto (auditoría n.º 3 de Claude a PC).
+  await closeAllPacks();
   rmSync(path.join(corpusDir(), "nido-local.sqlite"), { force: true });
   rmSync(path.join(corpusDir(), "pack-install-records.json"), { force: true });
-  await closeAllPacks();
 }
 
 beforeAll(async () => {

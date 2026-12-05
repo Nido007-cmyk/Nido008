@@ -224,6 +224,9 @@ const GUIDE_2: GuideRow = {
 };
 
 beforeEach(async () => {
+  // Cerrar ANTES de reconstruir el fichero del pack: en Windows no se
+  // borra un fichero abierto (auditoría n.º 3 de Claude a PC).
+  await packs.closeAllPacks();
   const vital = catalog.CORPUS_CATALOG.find((c) => c.id === "wiki-vital5")!;
   vitalEntry = vital;
   Object.assign(W(), {
@@ -385,6 +388,8 @@ const catalogEntry = (id: string): PackCatalogEntry => catalog.CORPUS_CATALOG.fi
 
 describe("ronda 14 · H-3 · el resolvedor por clave y el conjunto literal", () => {
   beforeEach(async () => {
+    // En Windows no se borra un fichero abierto: se cierra antes.
+    await packs.closeAllPacks();
     // El mundo del Vital queda desmaterializado y la carpeta
     // de paquetes parte limpia: ni diario ni registro.
     W().installed = { filename: "corpus/none.sqlite", size: 0 };

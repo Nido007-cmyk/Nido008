@@ -18,10 +18,19 @@ import { censusAssets, censusModels, type LibraryFs } from "./library.js";
 
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
+/**
+ * El FS fingido guarda sus rutas con «/»; el censo las compone con
+ * path.join, que en Windows escribe «\\». Cada ruta que entra se
+ * normaliza a «/» antes de mirarla (auditoría n.º 3 de Claude a PC:
+ * en la máquina Windows de la CI el censo leía 0 bytes del parcial).
+ */
+const posix = (p: string) => p.split("\\").join("/");
+
 class FakeFs implements LibraryFs {
   files = new Map<string, Buffer>();
   dirs = new Set<string>();
-  async list(dir: string): Promise<string[]> {
+  async list(rawDir: string): Promise<string[]> {
+    const dir = posix(rawDir);
     const prefix = dir.endsWith("/") ? dir : `${dir}/`;
     const out = new Set<string>();
     for (const p of [...this.files.keys(), ...this.dirs]) {
@@ -33,13 +42,13 @@ class FakeFs implements LibraryFs {
     return [...out];
   }
   async size(path: string): Promise<number | null> {
-    return this.files.get(path)?.length ?? null;
+    return this.files.get(posix(path))?.length ?? null;
   }
   async isDirectory(path: string): Promise<boolean> {
-    return this.dirs.has(path);
+    return this.dirs.has(posix(path));
   }
   async hash(path: string): Promise<string> {
-    const b = this.files.get(path);
+    const b = this.files.get(posix(path));
     if (!b) throw new Error(`missing ${path}`);
     return sha(b);
   }

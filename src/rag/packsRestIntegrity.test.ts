@@ -235,8 +235,10 @@ function seedWorld() {
 }
 
 beforeEach(async () => {
-  seedWorld();
+  // Cerrar ANTES de reconstruir el fichero del pack: en Windows no se
+  // borra un fichero abierto (auditoría n.º 3 de Claude a PC).
   await packs.closeAllPacks();
+  seedWorld();
 });
 
 const CL_QUESTION = "¿a qué número llamo para una ambulancia en Chile?";

@@ -30,6 +30,7 @@ import { describe, it, expect, vi, afterAll, beforeAll, beforeEach } from "vites
 import { DatabaseSync } from "node:sqlite";
 import { linkSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const facade = vi.hoisted(() => ({
   answer: "La capital de Francia es París.",
@@ -125,7 +126,7 @@ let packsFixtureDir = "";
 
 beforeAll(() => {
   const url = new URL("../../assets/bundled-packs/nido-esencial.sqlite", import.meta.url);
-  const db = new DatabaseSync(decodeURIComponent(url.pathname), { readOnly: true });
+  const db = new DatabaseSync(fileURLToPath(url), { readOnly: true });
   try {
     rows = new Map(
       (db.prepare("SELECT id, title, body, keys FROM chunks WHERE guide IN (60, 64, 72, 81)").all() as Array<{
@@ -146,7 +147,7 @@ beforeAll(() => {
   // cuenta como caso: el Δ sigue siendo +3 exacto.
   packsFixtureDir = mkdtempSync(path.join(process.cwd(), ".guide-coherence-fixture-"));
   mkdirSync(path.join(packsFixtureDir, "corpus"), { recursive: true });
-  linkSync(decodeURIComponent(url.pathname), path.join(packsFixtureDir, "corpus", "nido-esencial.sqlite"));
+  linkSync(fileURLToPath(url), path.join(packsFixtureDir, "corpus", "nido-esencial.sqlite"));
   setPacksDataDir(packsFixtureDir);
 });
 
