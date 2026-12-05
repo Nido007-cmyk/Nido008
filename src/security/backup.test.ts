@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  canonicalEntryPath,
   BackupError,
   BackupTooNewError,
   backupCreationNoticeText,
@@ -908,6 +909,15 @@ describe("Forma A · núcleo del respaldo: la pareja sobre la base (userData)", 
     expect(rowsOfCasa(destino.base, dek, MEM)).toEqual([CAN_MEM]);
     expect(rowsOfCasa(destino.base, dek, SEA)).toEqual([CAN_SEA]);
     expect(rowsOfCasa(destino.base, dek, KNO)).toEqual([CAN_KNO]);
+  });
+
+  it("auditoría n.º 3 de Claude a PC: el nombre de entrada se escribe con «/» aunque la plataforma escriba «\\»", () => {
+    // En Windows, path.relative da «store\\nido_memory.db»; medido en la
+    // máquina Windows de la CI, el manifiesto salía con esa grafía.
+    expect(canonicalEntryPath("store\\nido_memory.db")).toBe(MEM);
+    expect(canonicalEntryPath("..\\store\\nido_memory.db")).toBe("../store/nido_memory.db");
+    expect(canonicalEntryPath(MEM)).toBe(MEM);
+    expect(canonicalEntryPath("nido.db")).toBe("nido.db");
   });
 
   it("el respaldo histórico (dir = la bóveda, nombres ../…) restaura sobre la base: la propiedad del dirimen", HEAVY, async () => {

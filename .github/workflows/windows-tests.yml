@@ -23,11 +23,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm ci --prefix app
-      - name: Diagnose
-        shell: bash
-        env:
-          NIDO_TEST_ALLOW_MISSING_RESOURCES: "1"
-        run: npx vitest run app/electron/zzDiagWindows.test.ts 2>&1 | grep -E "DIAG|Error|error" | head -80 || true
       - name: Test (JSON report)
         shell: bash
         env:
@@ -43,5 +38,5 @@ jobs:
             const fl=f.assertionResults.filter(a=>a.status==="failed");
             if (f.status!=="failed") continue;
             console.log("FILE", f.name.replace(/.*nido008[\\/]/,""), fl.length, (f.message||"").slice(0,300).replace(/\s+/g," "));
-            for (const a of fl.slice(0,3)) console.log("  CASE", a.fullName.slice(0,140), "::", (a.failureMessages[0]||"").split("\n").slice(0,6).join(" | ").slice(0,600));
+            for (const a of fl.slice(0,4)) console.log("  CASE", a.fullName.slice(0,140), "::", (a.failureMessages[0]||"").split("\n").slice(0,6).join(" | ").slice(0,600));
           }'

@@ -382,6 +382,15 @@ export function readBackupContainer(srcPath: string): ReadContainer {
  * Antes de leer los bytes, cada base se consolida (checkpoint) para
  * que el respaldo no dependa de un -wal suelto.
  */
+/**
+ * La forma canónica de un nombre de entrada: los segmentos unidos con
+ * «/», sea cual sea la grafía de la plataforma que lo escribió
+ * (path.relative en Windows escribe «\\»).
+ */
+export function canonicalEntryPath(raw: string): string {
+  return raw.split(/[\\/]/).join("/");
+}
+
 export async function createBackup(opts: {
   dir: string;
   dbNames: string[];
@@ -409,7 +418,11 @@ export async function createBackup(opts: {
     // con la grafía de la plataforma. La lectura ya admitía las dos
     // (entryPathSegments), pero la vista previa y el censo de
     // entradas comparan por el nombre canónico.
+<<<<<<< HEAD
     const entryPath = rawEntryPath.split(/[\\/]/).join("/");
+=======
+    const entryPath = canonicalEntryPath(rawEntryPath);
+>>>>>>> main
     const bytes = readFileSync(absPath);
     entries.push({ path: entryPath, bytes: bytes.length, sha256: sha256Hex(bytes), sha256Kind: "bytes" });
     payloads.push(bytes);
