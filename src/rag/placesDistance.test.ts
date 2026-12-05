@@ -48,7 +48,10 @@ beforeEach(() => {
     summary: summarizePlacesPackFile(path)!,
     db: new DatabaseSync(path, { readOnly: true }),
   };
-});
+  // Construir el fixture de lugares tarda más en la máquina Windows
+  // de la CI que el plazo por defecto de un gancho (auditoría n.º 3 de
+  // Claude a PC); los casos de placesPack.test.ts ya llevaban 60 s.
+}, 60_000);
 
 afterEach(() => {
   handle.db.close();

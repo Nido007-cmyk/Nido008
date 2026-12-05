@@ -38,3 +38,26 @@ jobs:
       - run: npm test
         env:
           NIDO_TEST_ALLOW_MISSING_RESOURCES: "1"
+
+  typecheck-and-test-windows:
+    # La misma batería en Windows, la plataforma de la app: la de
+    # Linux no puede ver los defectos propios de Windows (un fsync
+    # sobre un descriptor de solo lectura, un fichero abierto que no
+    # se puede mover).
+    runs-on: windows-latest
+    steps:
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix app
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - run: npm run typecheck
+      - run: npm test
+        env:
+          NIDO_TEST_ALLOW_MISSING_RESOURCES: "1"

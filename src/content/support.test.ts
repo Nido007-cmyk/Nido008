@@ -7,7 +7,7 @@
  * aparezca una sola vez en el código fuera de las baterías.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DESKTOP_CATALOG } from "../core/catalog.js";
@@ -86,7 +86,7 @@ describe("fuente única de apoyo", () => {
     walk(root);
     for (const addr of Object.keys(hits)) {
       expect(hits[addr]).toHaveLength(1);
-      expect(hits[addr][0].endsWith("content/support.ts")).toBe(true);
+      expect(hits[addr][0].split(sep).join("/").endsWith("content/support.ts")).toBe(true);
     }
   });
 
@@ -127,7 +127,7 @@ describe("fuente única de apoyo", () => {
     for (const root of roots) walk(root);
     expect(hits.length).toBeLessThanOrEqual(1);
     for (const hit of hits) {
-      expect(hit.endsWith("content/support.ts")).toBe(true);
+      expect(hit.split(sep).join("/").endsWith("content/support.ts")).toBe(true);
     }
   });
 });

@@ -213,7 +213,11 @@ describe("downloadAsset y verifiedAssetDir: la puerta de activos de E9", () => {
     stubFetch(serveBytes(fxBytes("modes")));
     const result = await downloadAsset(entry, assetsDir);
     const landed = await stat(path.join(result.dir, "setuid.bin"));
-    expect(landed.mode & 0o7777).toBe(0o644);
+    // Windows no tiene modos POSIX: stat da 0o666 a todo fichero
+    // escribible. Allí se cobra lo que existe: sin bits especiales y
+    // escribible por su dueño.
+    if (process.platform === "win32") expect(landed.mode & 0o7200).toBe(0o200);
+    else expect(landed.mode & 0o7777).toBe(0o644);
     const onDisk = await readFile(path.join(result.dir, "setuid.bin"));
     expect(sha256Hex(onDisk)).toBe(MODES_FILES[0].sha256);
   });
@@ -223,7 +227,8 @@ describe("downloadAsset y verifiedAssetDir: la puerta de activos de E9", () => {
     stubFetch(serveBytes(fxBytes("modes")));
     const result = await downloadAsset(entry, assetsDir);
     const landed = await stat(path.join(result.dir, "solo-lectura.txt"));
-    expect(landed.mode & 0o777).toBe(0o644);
+    if (process.platform === "win32") expect(landed.mode & 0o200).toBe(0o200);
+    else expect(landed.mode & 0o777).toBe(0o644);
     const onDisk = await readFile(path.join(result.dir, "solo-lectura.txt"));
     expect(sha256Hex(onDisk)).toBe(MODES_FILES[1].sha256);
   });

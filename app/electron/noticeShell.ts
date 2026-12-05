@@ -210,13 +210,17 @@ export function applyAutostart(on: boolean): void {
     }
     return;
   }
-  app.setLoginItemSettings({ openAtLogin: on });
+  // Llamada opcional: la API existe siempre en el Electron real de
+  // Windows y macOS; los dobles de electron de la batería no la traen,
+  // y en la máquina Windows de la CI el arranque entero caía por ella
+  // (auditoría n.º 3 de Claude a PC).
+  app.setLoginItemSettings?.({ openAtLogin: on });
 }
 
 /** El estado real del arranque, leído de su fuente (T-18). */
 export function autostartEnabledNow(): boolean {
   if (process.platform === "linux") return existsSync(autostartFilePath());
-  return app.getLoginItemSettings().openAtLogin;
+  return app.getLoginItemSettings?.().openAtLogin ?? false;
 }
 
 // ---------------------------------------------------------------------

@@ -251,6 +251,9 @@ afterAll(() => {
 const v = (...xs: number[]) => new Uint8Array(new Int8Array(xs).buffer);
 
 beforeEach(async () => {
+  // Cerrar ANTES de reconstruir el fichero del pack: en Windows no se
+  // borra un fichero abierto (auditoría n.º 3 de Claude a PC).
+  await packs.closeAllPacks();
   const vital = catalog.CORPUS_CATALOG.find((c) => c.id === "wiki-vital5")!;
   vitalEntry = vital;
   Object.assign(W(), {

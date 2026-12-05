@@ -19,7 +19,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 vi.hoisted(() => {
   (globalThis as unknown as { __DEV__: boolean }).__DEV__ = false;
@@ -86,7 +86,7 @@ describe("P-09: handlers y manifiesto dicen la misma verdad", () => {
           walk(full);
         } else if (/\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry)) {
           const text = readFileSync(full, "utf8");
-          if (full.endsWith("skills/learnedSkillStore.ts")) continue;
+          if (full.split(sep).join("/").endsWith("skills/learnedSkillStore.ts")) continue;
           if (/saveLearnedSkill\s*\(/.test(text)) callers.push(full);
         }
       }
