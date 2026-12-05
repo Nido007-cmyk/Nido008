@@ -12,7 +12,7 @@ hace con lo que ya tienes funciona 100 % sin conexión.</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="Licencia: MIT" src="https://img.shields.io/badge/licencia-MIT-green"></a>
-  <a href="https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.0-alpha"><img alt="Versión: v0.1.0-alpha" src="https://img.shields.io/badge/versión-v0.1.0--alpha-blue"></a>
+  <a href="https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.1-alpha"><img alt="Versión: v0.1.1-alpha" src="https://img.shields.io/badge/versión-v0.1.1--alpha-blue"></a>
   <a href="https://github.com/Nido007-cmyk/Nido008/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Nido007-cmyk/Nido008/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Plataforma: Windows" src="https://img.shields.io/badge/plataforma-Windows-3A563F">
 </p>
@@ -35,8 +35,8 @@ siempre presente.
 
 **El modelo es para conversar. La ayuda no.**
 
-> **Primera alfa.** La primera alfa pública de NIDO PC,
-> [v0.1.0-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.0-alpha),
+> **Segunda alfa.** La última alfa pública de NIDO PC,
+> [v0.1.1-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.1-alpha),
 > está publicada en Releases con su instalador de Windows y su
 > huella de verificación. Es software en alfa temprana: puede
 > fallar, y va a cambiar. Si algo se rompe, repórtalo, por
@@ -104,20 +104,20 @@ en el primer issue de este repo.
 
 ## Instalación
 
-1. Descarga el instalador de Windows, `nido-pc.Windows.0.1.0.x64.exe`,
+1. Descarga el instalador de Windows, `nido-pc.Windows.0.1.1.x64.exe`,
    desde la [release
-   v0.1.0-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.0-alpha),
+   v0.1.1-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.1-alpha),
    junto con su fichero `.sha256`.
 2. Comprueba la descarga antes de abrirla. En una ventana de
    Símbolo del sistema, en la carpeta donde la guardaste:
 
    ```bat
-   certutil -hashfile nido-pc.Windows.0.1.0.x64.exe SHA256
+   certutil -hashfile nido-pc.Windows.0.1.1.x64.exe SHA256
    ```
 
    El valor tiene que coincidir exactamente con el fichero
    `.sha256`. La huella SHA-256 del instalador es
-   `867b5fc52936d36d8b7699e380eeb22250fb504069e7d0186406cf73a17e9745`. Si el valor no coincide, borra la
+   `4dc07d7e2a9d496183318feaeff8f4886ce891eac564af12e0dc3271bcd824d4`. Si el valor no coincide, borra la
    descarga y bájala otra vez desde la página de la release.
 3. Abre el instalador. Windows enseñará un aviso de
    SmartScreen porque el instalador no lleva certificado
@@ -154,10 +154,10 @@ abajo.
 
 ## Estado
 
-NIDO PC está en desarrollo activo, versión 0.1.0. La primera
-alfa pública, v0.1.0-alpha, está publicada en Releases con su
-instalador de Windows. El código de este repositorio es una
-foto de la rama de desarrollo tomada el 2026-12-04. Hoy
+NIDO PC está en desarrollo activo, versión 0.1.1. La última
+alfa pública, v0.1.1-alpha, está publicada en Releases con su
+instalador de Windows; sigue a la primera alfa, v0.1.0-alpha. El código de este repositorio es una
+foto de la rama de desarrollo tomada el 2026-12-05. Hoy
 funciona: el chat, el catálogo de modelos con sus descargas
 verificadas, la memoria cifrada, el calendario, los
 contactos y los recordatorios, la importación y exportación
@@ -166,10 +166,10 @@ programadas, la biblioteca de documentos, la voz en el
 dispositivo (dictado y lectura en voz alta), la investigación
 profunda con sus informes guardados y la guía integrada.
 
-En el último hito verificado, la batería de pruebas corrió 10.449 pruebas: 10.438 en verde, 8 fallos esperados, 1 saltada, un fallo conocido (una comprobación de nombres de accesibilidad, ya en la lista para arreglar después de esta alfa) y un caso que necesita una máquina más rápida que la de pruebas y se verifica por medición.
+En el último hito verificado (el commit del que se construyó esta alfa), la batería de pruebas pasó sin ningún fallo, con las mismas cifras en Windows y en Linux: 544 ficheros en verde y 19 saltados; 10889 pruebas en verde, 8 fallos esperados y 155 saltadas (las suites que necesitan los archivos de modelos de la casa declaran su salto por su nombre).
 
-La CI pública corre la batería entera sobre lo que este
-repositorio publica: las suites que necesitan los archivos
+La CI pública corre la batería entera, en Windows y en Linux,
+sobre lo que este repositorio publica: las suites que necesitan los archivos
 de modelos de la casa declaran su salto por su nombre, y
 todo lo demás corre.
 
@@ -223,8 +223,9 @@ reglas para contribuir están en
   la biblioteca de paquetes que usan las pruebas).
 - `knowledge-packs/`: los paquetes oficiales que esta app
   acepta.
-- `assets/`: los paquetes incluidos y el corpus de
-  recuperación con el que sale la app.
+- `assets/`: el corpus de recuperación y los ficheros de
+  paquetes que lee la batería de pruebas. El instalador no los
+  lleva.
 - `docs/`: la constitución y los principios del proyecto, y
   la arquitectura.
 

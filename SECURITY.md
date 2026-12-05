@@ -24,7 +24,7 @@ In scope, because they protect the data on your machine:
 
 - The encryption of the local database and the password lock.
 - The verification of model and knowledge pack downloads (hashes,
-  the pack manifest signature, and the single load path that checks
+  the Ed25519 signature of SALVORA packs, and the single load path that checks
   them before anything runs).
 - The app opening a listening port or making network connections
   outside the downloads you start.
@@ -44,7 +44,7 @@ Out of scope:
 ## Supported versions
 
 The supported version is the latest published release: today
-that is the first alpha, v0.1.0-alpha. Security fixes land in
+that is the second alpha, v0.1.1-alpha. Security fixes land in
 the latest release. On an old version, the fix is to update.
 
 ## What to include in a report
@@ -83,8 +83,9 @@ will not pursue legal action over the research itself.
   calendar, contacts and documents live in an encrypted local
   database. The key comes from your password and never leaves your
   machine.
-- **Signed packs.** The pack door accepts only official NIDO and
-  SALVORA packs, verified by hash and by the manifest signature.
+- **Only official packs.** The pack door accepts only official NIDO
+  and SALVORA packs. Every pack is verified by its SHA-256 against
+  the catalog pin; SALVORA packs also by their Ed25519 signature.
 - **The agent asks first.** Anything that changes something on
   your machine goes through an explicit confirmation, and every
   tool has its own switch in Settings.

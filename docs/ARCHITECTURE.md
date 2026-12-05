@@ -70,8 +70,9 @@ and `src/inference/ramBudget.ts`.
   user's password and never leaves the machine; there is no
   recovery, by design.
 - **Only official packs.** The pack door accepts only the official
-  NIDO and SALVORA knowledge packs, each verified by its hash and
-  its manifest signature.
+  NIDO and SALVORA knowledge packs. Every pack is verified by its
+  SHA-256 against the catalog pin; SALVORA packs are also verified
+  by their Ed25519 signature.
 - **The agent asks first.** Actions that change anything go
   through an explicit confirmation, and every tool the agent can
   use has its own switch in Settings.

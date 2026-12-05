@@ -25,8 +25,8 @@ Dentro del ámbito, porque protegen los datos de tu máquina:
 
 - El cifrado de la base local y el bloqueo por contraseña.
 - La verificación de las descargas de modelos y paquetes de
-  conocimiento (las huellas, la firma del manifiesto de los
-  paquetes y la única vía de carga que los comprueba antes de que
+  conocimiento (las huellas, la firma Ed25519 de los paquetes de
+  SALVORA y la única vía de carga que los comprueba antes de que
   nada corra).
 - Que la app abra un puerto a la escucha o haga conexiones de red
   fuera de las descargas que tú inicias.
@@ -49,7 +49,7 @@ Fuera del ámbito:
 ## Versiones con soporte
 
 La versión con soporte es la última release publicada: hoy es
-la primera alfa, v0.1.0-alpha. Los arreglos de seguridad llegan
+la segunda alfa, v0.1.1-alpha. Los arreglos de seguridad llegan
 a la última release. En una versión vieja, el arreglo es
 actualizar.
 
@@ -90,9 +90,10 @@ en sí.
   recordatorios, calendario, contactos y documentos viven en una
   base local cifrada. La clave sale de tu contraseña y no sale
   nunca de tu máquina.
-- **Paquetes firmados.** La puerta de paquetes acepta solo los
-  paquetes oficiales de NIDO y de SALVORA, verificados por huella
-  y por la firma del manifiesto.
+- **Solo paquetes oficiales.** La puerta de paquetes acepta solo
+  los paquetes oficiales de NIDO y de SALVORA. Cada paquete se
+  verifica por su SHA-256 contra la huella fijada en el catálogo;
+  los de SALVORA, además, por su firma Ed25519.
 - **El agente pregunta primero.** Todo lo que cambia algo en tu
   máquina pasa por una confirmación explícita, y cada herramienta
   tiene su propio interruptor en Ajustes.

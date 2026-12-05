@@ -76,8 +76,9 @@ implementación vive en `src/core/ram.ts` y en
   hay recuperación, por diseño.
 - **Solo paquetes oficiales.** La puerta de paquetes acepta
   únicamente los paquetes oficiales de conocimiento de NIDO y de
-  SALVORA, cada uno verificado por su huella y por la firma de su
-  manifiesto.
+  SALVORA. Cada paquete se verifica por su SHA-256 contra la huella
+  fijada en el catálogo; los de SALVORA, además, por su firma
+  Ed25519.
 - **El agente pregunta primero.** Las acciones que cambian algo
   pasan por una confirmación explícita, y cada herramienta que el
   agente puede usar tiene su propio interruptor en Ajustes.
