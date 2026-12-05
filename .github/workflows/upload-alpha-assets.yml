@@ -1,0 +1,52 @@
+name: Upload alpha assets
+
+# Manual, one-shot: download the v0.1.0-alpha Windows installer and
+# its .sha256 from their Drive staging copies, verify size and
+# sha256 against the pins of the sealed candidate, and attach both
+# to the release v0.1.0-alpha. The release is already published by
+# the house; this flow only attaches and lists what landed.
+# Publishing is not a step here. This workflow removes itself in
+# the follow-up commit once the assets are verified.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  upload-alpha:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the installer and its hash from Drive and verify them
+        env:
+          EXE_ID: 1mAogDHEtL2TA1OGNK5uvHtGCo0N3sGu4
+          SHA_ID: 1PDA-ohNZALo5m3xrH0WYk3gzolGU2J1F
+          EXE_SHA: 867b5fc52936d36d8b7699e380eeb22250fb504069e7d0186406cf73a17e9745
+        run: |
+          set -euo pipefail
+          pip install gdown
+          gdown "https://drive.google.com/uc?id=${EXE_ID}" -O nido-pc.Windows.0.1.0.x64.exe
+          gdown "https://drive.google.com/uc?id=${SHA_ID}" -O nido-pc.Windows.0.1.0.x64.exe.sha256
+          test "$(stat -c%s nido-pc.Windows.0.1.0.x64.exe)" = "259148241"
+          echo "${EXE_SHA}  nido-pc.Windows.0.1.0.x64.exe" | sha256sum -c -
+          grep -q "${EXE_SHA}" nido-pc.Windows.0.1.0.x64.exe.sha256
+
+      - name: Upload to the release and list what landed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: "469919173"
+        run: |
+          set -euo pipefail
+          for f in nido-pc.Windows.0.1.0.x64.exe nido-pc.Windows.0.1.0.x64.exe.sha256; do
+            curl -sf -X POST \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@${f}" \
+              "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${f}" \
+              | python3 -c "import json,sys; a=json.load(sys.stdin); print(a['name'], a['size'], a['state'])"
+          done
+          curl -sf \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
+            | python3 -c "import json,sys; [print(a['name'], a['size']) for a in json.load(sys.stdin)]"
