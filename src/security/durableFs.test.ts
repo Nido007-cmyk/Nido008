@@ -129,3 +129,51 @@ describe("A-4 · escritura durable (durableFs)", () => {
     }
   });
 });
+
+describe("auditoría n.º 3 de Claude a PC · el fichero se sincroniza con un descriptor de escritura", () => {
+  // En Windows, fsync es FlushFileBuffers y exige permiso de escritura
+  // en el descriptor: con «r» toda escritura durable fallaba con EPERM
+  // (medido en la máquina Windows de la CI, al crear la bóveda).
+  it("el fichero se abre con «r+» y el directorio con «r»", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "nido-durable-flags-"));
+    const dest = path.join(dir, "blob.bin");
+    const opened: Array<{ path: string; flags: unknown }> = [];
+    const deps: DurableFsDeps = {
+      writeFileSync,
+      openSync: ((p: unknown, flags: unknown) => {
+        opened.push({ path: String(p), flags });
+        return (openSync as (...a: unknown[]) => number)(p, flags);
+      }) as typeof openSync,
+      fsyncSync,
+      closeSync,
+      renameSync,
+    };
+    writeFileDurable(dest, "contenido", { deps });
+    expect(opened).toEqual([
+      { path: `${dest}.tmp-${process.pid}`, flags: "r+" },
+      { path: dir, flags: "r" },
+    ]);
+    expect(readFileSync(dest, "utf8")).toBe("contenido");
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("renameDurable también sincroniza el origen con «r+»", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "nido-durable-flags-"));
+    const from = path.join(dir, "base.db.tmp");
+    writeFileSync(from, "sqlite");
+    const flags: unknown[] = [];
+    const deps: DurableFsDeps = {
+      writeFileSync,
+      openSync: ((p: unknown, f: unknown) => {
+        flags.push(f);
+        return (openSync as (...a: unknown[]) => number)(p, f);
+      }) as typeof openSync,
+      fsyncSync,
+      closeSync,
+      renameSync,
+    };
+    renameDurable(from, path.join(dir, "base.db"), deps);
+    expect(flags).toEqual(["r+", "r"]);
+    await rm(dir, { recursive: true, force: true });
+  });
+});
