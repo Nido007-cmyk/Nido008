@@ -17,6 +17,7 @@
 
 import { nextOccurrence, type ReminderRepeat } from "../memory/reminderRepeat.js";
 import { evaluateExpression } from "../tools/calc.js";
+import { classifyPeelingCourtesy } from "./courtesy.js";
 
 /** Resultado de una acción de calculadora. */
 export interface CalcAction {
@@ -698,6 +699,16 @@ export function detectReminderRepeat(text: string): RepeatSpec | null {
 }
 
 export function extractReminderAction(userText: string, now: Date = new Date()): ReminderAction | null {
+  // Curas cruzadas (§B-162, D10): la cortesía final no entra en el
+  // texto del recordatorio. La envoltura es la del móvil publicado,
+  // con su forma de llamada para esta superficie (sin sameCapture: el
+  // recordatorio compone fecha y repetición sobre el texto) y queda
+  // FUERA de la capa de repetición: la cortesía se pela antes de
+  // detectar el ritmo.
+  return classifyPeelingCourtesy(userText, (t) => extractReminderActionCore(t, now));
+}
+
+function extractReminderActionCore(userText: string, now: Date): ReminderAction | null {
   lastMissingText = null;
   lastInvalidWhen = false;
   // 0.1.37: un intervalo no soportado manda: una sola vez y aviso honesto,
@@ -817,7 +828,14 @@ function extractReminderCore(userText: string, now: Date = new Date()): Reminder
   lastMissingText = null;
   // 0.1.41: la forma de pregunta llega entre signos («¿me recuerdas mañana
   // comprar pan?»): los signos que la envuelven no son parte de la orden.
-  const trimmed = userText.trim().replace(/^¿\s*/, "").replace(/\s*\?+$/, "").trim();
+  // §B-396: el replace de la cola solo corre si el texto ya recortado
+  // termina en «?»: sin esa guarda, /\s*\?+$/ sobre un texto que no
+  // termina en «?» retrocede posición a posición sobre cualquier
+  // corrida larga de espacios (coste cuadrático, el segundo término
+  // del «espacios» de la puerta de coste); sin «?» final la expresión
+  // no puede casar y el replace es la identidad.
+  const trimmedHead = userText.trim().replace(/^¿\s*/, "");
+  const trimmed = (trimmedHead.endsWith("?") ? trimmedHead.replace(/\s*\?+$/, "") : trimmedHead).trim();
   if (!trimmed) return null;
   const recurrenceRequested = RECURRENCE_RE.test(trimmed) || UNSUPPORTED_INTERVAL_RE.test(trimmed);
 
@@ -1365,18 +1383,51 @@ function parseTimerDuration(raw: string): number | null {
 
 const TIMER_FORMS: Array<{ re: RegExp }> = [
   // ES: «pon un temporizador de 10 minutos (para la pasta)»
-  { re: /^(?:pon(?:me)?|inicia|empieza|activa|crea)\s+(?:un\s+)?(?:temporizador|timer)\s+(?:de\s+)?(.+?)(?:\s+(?:para|de)\s+(.+))?$/i },
-  { re: /^(?:temporizador|timer)\s+(?:de\s+)?(.+?)(?:\s+(?:para|de)\s+(.+))?$/i },
+  // Porte de los lotes 0.1.132 (auditoría n.º 2, E-3) y
+  // 0.1.133 (auditoría de Claude, hallazgo 7) del móvil;
+  // en PC, la cola de temporizadores de la auditoría de
+  // Claude a PC: «cronómetro» entra en las formas es, como
+  // «cronômetro» ya estaba en las pt: «pon un cronómetro
+  // de 5 minutos» daba null y caía a rutas genéricas en
+  // vez de al temporizador determinista.
+  // Barrido 0.1.132: el artículo definido y la preposición
+  // de destino entran en las tres lenguas a la vez («pon
+  // el temporizador a 3 minutos», «put the timer on for 3
+  // minutes», «põe o temporizador para 3 minutos» daban
+  // null: solo casaban «un/a/um» + «de/for»). Sin duración
+  // válida sigue sin haber temporizador: la forma sola no
+  // basta.
+  // Lote 0.1.133 (hallazgo 7): la preposición vecina de
+  // cada lengua quedaba fuera y la orden caía a la charla:
+  // «pon el temporizador en 3 minutos» (en), «set the
+  // timer to 3 minutes» (to), «coloca o temporizador em 3
+  // minutos» (em). Entran las tres, y «coloca» como verbo
+  // es, que la forma pt ya traía y la es no.
+  // Segunda auditoría de Claude a PC (F-12): dos verbos
+  // naturales y la preposición «por» quedaban fuera en las
+  // dos lenguas («programa un temporizador de 2 minutos»,
+  // «liga o temporizador de 3 minutos», «pon un
+  // temporizador por 2 minutos» daban null). Entran
+  // aditivos al final de cada alternancia, sin robo: el
+  // verbo exige el nombre detrás («programa una
+  // grabación» no casa) y «por» solo abre ante una
+  // duración que el parser valida. La etiqueta con «por»
+  // («…por la pasta») no entra: la forma natural es
+  // «para», que ya casa; queda como residuo nombrado.
+  { re: /^(?:pon(?:me)?|inicia|empieza|activa|crea|coloca|programa(?:me)?)\s+(?:(?:un|el)\s+)?(?:temporizador|cron[oó]metro|timer)\s+(?:(?:de|a|para|en|por)\s+)?(.+?)(?:\s+(?:para|de)\s+(.+))?$/i },
+  { re: /^(?:temporizador|cron[oó]metro|timer)\s+(?:(?:de|a|en|em|para|por)\s+)?(.+?)(?:\s+(?:para|de)\s+(.+))?$/i },
   // EN: «set a timer for 10 minutes (for the pasta)»
-  { re: /^(?:set|start)\s+(?:a\s+)?timer\s+(?:for\s+)?(.+?)(?:\s+(?:for|to)\s+(.+))?$/i },
-  { re: /^timer\s+(?:for\s+)?(.+?)(?:\s+(?:for|to)\s+(.+))?$/i },
+  { re: /^(?:set|start|put)\s+(?:(?:a|the)\s+)?timer\s+(?:on\s+)?(?:(?:for|to)\s+)?(.+?)(?:\s+(?:for|to)\s+(.+))?$/i },
+  { re: /^timer\s+(?:(?:for|to)\s+)?(.+?)(?:\s+(?:for|to)\s+(.+))?$/i },
   // 0.1.35: «10 minute timer» (la duración delante).
   { re: /^(?:(?:set|start)\s+)?(?:a\s+)?(\d+\s*(?:-\s*)?(?:second|sec|minute|min|hour)s?)\s+timer(?:\s+(?:for|to)\s+(.+))?$/i },
   // PT: «coloca um temporizador de 10 minutos (para a massa)»
-  { re: /^(?:coloca|inicia|come[çc]a|ativa|p[õo]e|ponha)\s+(?:um\s+)?(?:temporizador|cron[ôo]metro|timer)\s+(?:de\s+)?(.+?)(?:\s+(?:para|de)\s+(.+))?$/i },
+  // 0.1.133 (hallazgo 7): «em» entra junto a «de» y «para»
+  // («coloca o temporizador em 3 minutos» daba null).
+  { re: /^(?:coloca|inicia|come[çc]a|ativa|p[õo]e|ponha|liga)\s+(?:(?:um|o)\s+)?(?:temporizador|cron[ôo]metro|timer)\s+(?:(?:de|para|em|por)\s+)?(.+?)(?:\s+(?:para|de)\s+(.+))?$/i },
   // 0.1.42 (barrido): «cuenta 3 minutos», «cronometra 5 minutos».
   { re: /^(?:cuenta|cronometra|count|conta)\s+(\d+\s*(?:segundos?|seconds?|minutos?|minutes?|min|horas?|hours?))(?:\s+(?:para|de|for)\s+(.+))?$/i },
-  { re: /^(?:temporizador|cron[ôo]metro)\s+(?:de\s+)?(.+?)(?:\s+(?:para|de)\s+(.+))?$/i },
+  { re: /^(?:temporizador|cron[ôo]metro)\s+(?:(?:de|por)\s+)?(.+?)(?:\s+(?:para|de)\s+(.+))?$/i },
 ];
 
 /**
@@ -1408,6 +1459,13 @@ export function timerOutOfRange(userText: string): "zero" | "tooLong" | null {
 }
 
 export function extractTimerAction(userText: string): TimerAction | null {
+  // Curas cruzadas (§B-162, D10): «pon un temporizador de 5 minutos,
+  // por favor» daba null y caía a otra ruta; la envoltura del móvil
+  // publicado pela la cortesía antes de clasificar.
+  return classifyPeelingCourtesy(userText, extractTimerActionCore);
+}
+
+function extractTimerActionCore(userText: string): TimerAction | null {
   const trimmed = userText.trim().replace(/[.!]+$/, "");
   if (!trimmed || trimmed.length > 120) return null;
   if (INTERROGATIVE_START_RE.test(trimmed)) return null;

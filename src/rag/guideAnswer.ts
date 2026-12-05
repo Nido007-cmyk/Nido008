@@ -51,6 +51,19 @@ function basePackId(packId: string): string {
   return packId.replace(/-e5$/, "");
 }
 
+/**
+ * Ronda 14 (H-3): el predicado por pack del conjunto
+ * literal, el porte del que el móvil exporta en su
+ * guideAnswer (la fuente lo aplica en el llamante de su
+ * resolvedor por clave): un pack es del conjunto si su
+ * id, despojado de la variante -e5, está en la tabla.
+ * Aquí lo consume el bucle de resolvePackGuideByKey en
+ * rag/packs.ts, que es donde la caza midió el hueco.
+ */
+export function isLiteralGuidePack(packId: string | undefined): boolean {
+  return !!packId && !!LITERAL_GUIDE_PACKS[basePackId(packId)];
+}
+
 export function isEssentialsChunk(chunkId: string | undefined): boolean {
   const ref = parsePackChunkId(chunkId);
   return !!ref && !!LITERAL_GUIDE_PACKS[basePackId(ref.packId)];

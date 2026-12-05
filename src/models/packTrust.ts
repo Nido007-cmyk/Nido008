@@ -37,7 +37,7 @@
  * src/core/loadPath.ts y no se duplica.
  */
 import { createHash } from "node:crypto";
-import { createReadStream, readFileSync, statSync } from "node:fs";
+import { createReadStream, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getPacksDataDir, packsDataPath } from "./dataDir.js";
 import type { CatalogModel } from "./manifest.js";
@@ -73,6 +73,41 @@ function sameSha(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
 }
 
+/**
+ * Ronda 14 (H-7): el asiento de la mtime acreditada. Cuando
+ * el re-hash prueba los bytes, la mtime leída del fichero
+ * se asienta en su asiento del diario — solo ese campo; el
+ * resto del asiento se conserva tal cual — para que la
+ * siguiente derivación tome la vía rápida de la igualdad
+ * de mtime en vez de pagar el hash entero otra vez (el
+ * patrón de adopción tras la prueba que la fuente trae en
+ * su puerta «current» y que esta rama no tenía). Todo el
+ * ayudante va en un try/catch vacío a propósito: un fallo
+ * del asiento no cambia el veredicto — los bytes ya
+ * quedaron probados por el hash —; lo único que se pierde
+ * es la adopción, y la siguiente derivación pagará el
+ * hash otra vez, que es el comportamiento anterior. La
+ * dirección del fallo es la segura en los dos sentidos:
+ * el asiento va tras el hash bueno, jamás antes ni en la
+ * rama de fallo, y nunca des-acredita por no poder
+ * escribir. Dos derivaciones concurrentes del mismo pack
+ * escriben el mismo valor (la mtime del mismo fichero
+ * probado contra la misma prueba): la escritura es
+ * idempotente y no necesita la guarda de vuelo de H-2.
+ */
+function seatProvenMtime(id: string, mtimeMs: number): void {
+  try {
+    const path = join(getPacksDataDir(), "corpus", INSTALL_RECORDS_NAME);
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as Record<string, PackInstallProof>;
+    const rec = parsed?.[id];
+    if (!rec) return;
+    rec.mtimeMs = mtimeMs;
+    writeFileSync(path, JSON.stringify(parsed, null, 2));
+  } catch {
+    // Sin asiento: la adopción se pierde, el veredicto no.
+  }
+}
+
 async function sha256OfFile(path: string): Promise<string> {
   const hash = createHash("sha256");
   await new Promise<void>((resolve, reject) => {
@@ -100,11 +135,17 @@ async function isProvenOutdatedPack(
     if (proof.mtimeMs === mtime) return true;
   }
   // Rewritten since (or no mtime to compare): only a re-hash can prove it.
+  let provenByHash = false;
   try {
-    return sameSha(await sha256OfFile(path), proof.sha256);
+    provenByHash = sameSha(await sha256OfFile(path), proof.sha256);
   } catch {
     return false;
   }
+  // Ronda 14 (H-7): probados los bytes, la mtime leída se
+  // adopta en el diario; sin mtime no hay nada que adoptar
+  // y la siguiente derivación volverá al re-hash, como hoy.
+  if (provenByHash && mtime != null) seatProvenMtime(asset.id, mtime);
+  return provenByHash;
 }
 
 export type PackFileState = "current" | "outdated" | "unusable";

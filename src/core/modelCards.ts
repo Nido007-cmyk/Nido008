@@ -42,12 +42,11 @@ import {
   type CatalogEntry,
 } from "./catalog.js";
 import {
-  KV_Q8_BYTES,
-  MIN_CONTEXT,
-  kvCacheBytes,
   planDesktopContext,
+  redSourceForPlan,
   type ContextPlan,
   type MachineSnapshot,
+  type RedSource,
 } from "./ram.js";
 import type { DiskState } from "./library.js";
 
@@ -88,6 +87,10 @@ export interface ModelCard {
   entry: CatalogEntry;
   /** El plan sobre la foto dada; null sin lectura de RAM. */
   plan: ContextPlan | null;
+  /** La fuente del rojo del plan (ram.ts):
+   * "device" | "moment" cuando el plan es rojo;
+   * null en otro caso. */
+  redSource: RedSource | null;
   recommended: boolean;
   disk: DiskState;
   resident: boolean;
@@ -135,15 +138,11 @@ function actionFor(state: CardState): CardAction {
   }
 }
 
-function degradationFor(
-  entry: CatalogEntry,
-  plan: ContextPlan | null,
-): CardDegradation {
+function degradationFor(plan: ContextPlan | null): CardDegradation {
   if (!plan || plan.fit !== "yellow") return "none";
-  const q8KvAtFloor = kvCacheBytes(entry.arch, MIN_CONTEXT, KV_Q8_BYTES);
-  return plan.contextSize === MIN_CONTEXT && plan.workingSet.kvBytes === q8KvAtFloor
-    ? "floor-q8"
-    : "step-down";
+  // VEL-3B: el tipo lo declara el plan (una sola fuente de
+  // verdad); la degradación de suelo es el plan que nace q8.
+  return plan.kvCacheType === "Q8_0" ? "floor-q8" : "step-down";
 }
 
 export function deriveCards(args: {
@@ -165,12 +164,13 @@ export function deriveCards(args: {
     return {
       entry,
       plan,
+      redSource: redSourceForPlan(entry, args.snapshot, plan),
       recommended: entry.id === recommendedId,
       disk,
       resident,
       state,
       action: actionFor(state),
-      degradation: degradationFor(entry, plan),
+      degradation: degradationFor(plan),
       ...(transfer
         ? {
             transfer: {

@@ -4,7 +4,13 @@
  * See LICENSE file for details.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { runDueTasks, handlersForTask, __resetRunnerForTests, type RunnerDeps } from "./runner.js";
+import {
+  runDueTasks,
+  handlersForTask,
+  currentRunningTaskId,
+  __resetRunnerForTests,
+  type RunnerDeps,
+} from "./runner.js";
 import {
   getNextRunTime,
   parseWeekdays,
@@ -125,6 +131,42 @@ describe("scheduled task runner", () => {
     const d = deps({ recordTaskRun: vi.fn(async () => { throw new Error("db"); }) });
     await runDueTasks(d);
     expect(d.updateTaskAfterRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("E-EST-13: el accesor nombra la tarea en curso durante su corrida y null antes y después de la pasada", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const seen: Array<string | null> = [];
+    const d = deps({
+      runInstruction: vi.fn(async () => {
+        seen.push(currentRunningTaskId());
+        await gate;
+        return { response: "ok", toolsUsed: [] };
+      }),
+    });
+    expect(currentRunningTaskId()).toBeNull();
+    const pass = runDueTasks(d);
+    await Promise.resolve();
+    await Promise.resolve();
+    release();
+    await pass;
+    expect(seen).toEqual(["t1"]);
+    expect(currentRunningTaskId()).toBeNull();
+  });
+
+  it("E-EST-13: en una pasada de dos tareas, el accesor nombra a la segunda durante su turno", async () => {
+    const seen = new Map<string, string | null>();
+    const d = deps({
+      getDueTasks: vi.fn(async () => [task({ id: "t1" }), task({ id: "t2", instruction: "otra cosa" })]),
+      runInstruction: vi.fn(async (instruction: string) => {
+        seen.set(instruction, currentRunningTaskId());
+        return { response: "ok", toolsUsed: [] };
+      }),
+    });
+    await runDueTasks(d);
+    expect(seen.get("resume mis notas")).toBe("t1");
+    expect(seen.get("otra cosa")).toBe("t2");
+    expect(currentRunningTaskId()).toBeNull();
   });
 });
 

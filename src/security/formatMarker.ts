@@ -29,7 +29,27 @@ export const DB_CIPHER = "sqlcipher";
 export const DB_LEGACY = 4;
 /** Librería que crea las bases y su versión fijada exacta (sin `^`). */
 export const DB_LIBRARY = "better-sqlite3-multiple-ciphers";
-export const DB_LIBRARY_VERSION = "13.1.1";
+export const DB_LIBRARY_VERSION = "13.2.0";
+
+/**
+ * Admisión enumerada de versiones anteriores (BSMC): las bases cuyo
+ * marcador trae una de estas versiones ABREN por la puerta única,
+ * pero quedan pendientes de sello: la puerta las reescribe a la
+ * versión vigente solo tras verificar la base abierta (lectura real,
+ * integrity_check y pageSize contrastado). Lista exacta, sin rangos
+ * ni «cualquiera anterior»: una versión entra aquí solo cuando su
+ * tanda ha probado sobre una base real que el formato en disco no se
+ * mueve (13.1.1 → 13.2.0: mismo SQLite 3.54.1, MC 2.7.0 → 2.7.1 sin
+ * cambio de parámetros del esquema sqlcipher). Una versión que sí
+ * mueva el formato no entra en esta lista: entra en migración o no
+ * entra.
+ */
+export const DB_LIBRARY_UPGRADABLE_FROM: readonly string[] = ["13.1.1"];
+
+/** ¿Este marcador viene de una versión admitida pendiente de sello? */
+export function markerSealPending(marker: DbFormatMarker): boolean {
+  return DB_LIBRARY_UPGRADABLE_FROM.includes(marker.libraryVersion);
+}
 
 export interface DbFormatMarker {
   format: typeof DB_FORMAT_ID;
@@ -102,7 +122,9 @@ export function readFormatMarker(dbPath: string): DbFormatMarker | null {
  * La puerta del marcador al abrir una base EXISTENTE: debe existir y
  * coincidir campo a campo con lo que esta app sabe abrir. Cualquier
  * desviación (otro cipher, otro legacy, otra versión de formato u otra
- * versión de librería) falla cerrado con FormatMarkerError.
+ * versión de librería) falla cerrado con FormatMarkerError. La única
+ * excepción, enumerada: la versión de librería de la admisión
+ * (DB_LIBRARY_UPGRADABLE_FROM) pasa como pendiente de sello.
  */
 export function assertFormatMarkerCompatible(dbPath: string): DbFormatMarker {
   const marker = readFormatMarker(dbPath);
@@ -135,12 +157,17 @@ export function assertFormatMarkerCompatible(dbPath: string): DbFormatMarker {
       `la creó otra librería (${String(marker.library)}); esta app abre las de ${DB_LIBRARY}`,
     );
   }
-  if (marker.libraryVersion !== DB_LIBRARY_VERSION) {
+  // Tres desenlaces para la versión de la librería: la vigente
+  // (compatible), una de la admisión enumerada (compatible PENDIENTE
+  // DE SELLO: la puerta única la reescribe tras verificar la base), y
+  // cualquier otra (fail-closed, como siempre).
+  if (marker.libraryVersion !== DB_LIBRARY_VERSION && !markerSealPending(marker)) {
     throw new FormatMarkerError(
       dbPath,
       marker.libraryVersion,
       `la creó otra versión de la librería (${String(marker.libraryVersion)}); ` +
-        `esta app abre las de ${DB_LIBRARY_VERSION} y la subida de versión exige su tanda con prueba de formato`,
+        `esta app abre las de ${DB_LIBRARY_VERSION}, admite para sellar las de ` +
+        `${DB_LIBRARY_UPGRADABLE_FROM.join(", ")} y la subida de versión exige su tanda con prueba de formato`,
     );
   }
   return marker;

@@ -26,13 +26,15 @@
  * lo que no existía era este cable.
  */
 import {
+  censusManifestOrphans,
   createBackup,
   readBackupContainer,
   restoreBackup,
+  restoreOrphansMessage,
   type BackupManifest,
 } from "./backup.js";
 import { rotateDatabaseKeys } from "./keyRotation.js";
-import type { CustodyLevel, KeyCustodyProvider } from "./keyVault.js";
+import { PasswordCustodyProvider, type CustodyLevel, type KeyCustodyProvider } from "./keyVault.js";
 import type { VaultSession } from "./vaultSession.js";
 
 /**
@@ -91,6 +93,25 @@ export function inspectVaultBackup(srcPath: string): {
 }
 
 /**
+ * El pre-vuelo de huérfanas de la restauración (cura 4
+ * de la ronda 2, H-12): el mismo censo que el núcleo
+ * corre dentro de restoreBackup, corrido por el
+ * manejador ANTES de desmontar la sesión, para que un
+ * rechazo predecible no destruya la sesión. Sin
+ * huérfanas, `orphans` va vacío y `message` es null.
+ * El censo del núcleo no se retira: es la red bajo
+ * este pre-vuelo, y vuelve a correr al sustituir.
+ */
+export function previewRestoreOrphans(
+  srcPath: string,
+  dir: string,
+): { orphans: string[]; message: string | null } {
+  const { manifest } = readBackupContainer(srcPath);
+  const orphans = censusManifestOrphans(dir, manifest);
+  return { orphans, message: orphans.length > 0 ? restoreOrphansMessage(orphans) : null };
+}
+
+/**
  * Restaurar un respaldo (S-1), con el contrato de la
  * breve de núcleo del respaldo: `dir` es la BASE de
  * userData (los nombres del respaldo resuelven dentro
@@ -111,4 +132,41 @@ export async function restoreVaultBackup(opts: {
   backupPassword?: string;
 }): Promise<{ restored: string[]; custodyLevel: CustodyLevel; legacyCleartextKey: boolean }> {
   return restoreBackup({ ...opts, session: undefined, noticeAccepted: true });
+}
+
+/**
+ * La vuelta del canal D-1(a) (decisión del dueño del
+ * 2026-11-26): restaurar un respaldo de formato 2 sin
+ * sesión, desde la puerta bloqueada, creando la
+ * contraseña de bóveda nueva en el acto. Es el gemelo
+ * exacto de `restoreVaultBackup` con la única diferencia
+ * que la decisión manda: el proveedor que re-envuelve la
+ * DEK restaurada nace AQUÍ de la contraseña nueva que la
+ * persona crea en el gesto (la del respaldo solo abre el
+ * fichero, por el pre-vuelo del núcleo; no se convierte
+ * en la de la bóveda ni se guarda). El aviso lo exige el
+ * manejador antes de llamar, como en la vía de siempre:
+ * `noticeAccepted: true` es la constancia de esa puerta,
+ * no un atajo. La gobernación entera (llave maestra al
+ * portador, sin atarla a la máquina, sin contador de
+ * intentos, el coste por intento es el scrypt sellado)
+ * vive en el manejador y en la revisión de seguridad de
+ * la tanda; este llamante no añade ni quita una guarda.
+ */
+export async function recoverVaultWithBackup(opts: {
+  dir: string;
+  vaultDir: string;
+  srcPath: string;
+  backupPassword: string;
+  newPassword: string;
+}): Promise<{ restored: string[]; custodyLevel: CustodyLevel; legacyCleartextKey: boolean }> {
+  return restoreBackup({
+    dir: opts.dir,
+    vaultDir: opts.vaultDir,
+    srcPath: opts.srcPath,
+    providers: [new PasswordCustodyProvider(opts.newPassword)],
+    backupPassword: opts.backupPassword,
+    session: undefined,
+    noticeAccepted: true,
+  });
 }

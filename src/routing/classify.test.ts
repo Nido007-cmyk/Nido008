@@ -8,12 +8,12 @@ import { describe, it, expect } from "vitest";
 import { classifyTask, isRetrievalIrrelevant } from "./classify.js";
 
 describe("classifyTask", () => {
-  it("returns unknown for empty input", () => {
+  it("empty input comes back unknown", () => {
     expect(classifyTask("")).toBe("unknown");
     expect(classifyTask("   ")).toBe("unknown");
   });
 
-  it("detects pure social greetings as a distinct type from chat", () => {
+  it("pure social greetings get their own type, distinct from chat", () => {
     expect(classifyTask("wake up!")).toBe("greeting");
     expect(classifyTask("hi")).toBe("greeting");
     expect(classifyTask("Hello!")).toBe("greeting");
@@ -23,30 +23,30 @@ describe("classifyTask", () => {
     expect(classifyTask("bye")).toBe("greeting");
   });
 
-  it("does not misclassify an informational request phrased as a command as a greeting", () => {
-    // "chat" is a broad fallback bucket that also catches real information
-    // needs that don't match the wh-question/research heuristics - only
-    // pure social small talk (nothing else in the message) is "greeting".
+  it("an informational request phrased as a command is not misread as a greeting", () => {
+    // "chat" is the broad fallback bucket: it also catches real
+    // information needs that match neither the wh-question nor the
+    // research heuristics. Only pure social small talk (nothing else in
     expect(classifyTask("Tell me about black holes")).toBe("chat");
     expect(classifyTask("hi, can you compare Rust and Go?")).toBe("compare");
   });
 
-  // Regression for the exact real-device inputs that produced hallucinated
-  // actions ("morning alarm set", "room temperature adjusted") - these are
-  // correctly classified as "greeting" already (retrieval skip was fixed in
-  // ad96592); the hallucination itself was a prompt-grounding gap, fixed in
-  // assemblePrompt (see rag/pure.ts's GROUNDING_INSTRUCTION and its tests).
-  it('regression: "hey!", "what\'s up?!", and "wake up" all classify as greeting', () => {
+  // Regression pinned to the exact real-device inputs that produced
+  // hallucinated actions ("morning alarm set", "room temperature
+  // adjusted"). They already classify as "greeting" (the retrieval skip
+  // was fixed in ad96592); the hallucination itself was a prompt-
+  // grounding gap, fixed in assemblePrompt (see the GROUNDING_INSTRUCTION of rag/pure.ts and its tests).
+  it('regression: "hey!", "what\'s up?!", and "wake up" all land on greeting', () => {
     expect(classifyTask("hey!")).toBe("greeting");
     expect(classifyTask("what's up?!")).toBe("greeting");
     expect(classifyTask("wake up")).toBe("greeting");
   });
 
-  it('regression: "turn on the lights" is a real action request, not a greeting', () => {
-    // Must NOT be classified as greeting (that would skip retrieval and
-    // treat it as small talk) - it's an action request the upstream app has no tool for.
-    // The "don't fabricate having done it" guarantee comes from
-    // assemblePrompt's GROUNDING_INSTRUCTION, not from classification.
+  it('regression: "turn on the lights" asks for a real action, not a greeting', () => {
+    // This must NOT classify as greeting (that would skip retrieval and
+    // treat it as small talk): it is an action request the app has no tool for.
+    // The guarantee against fabricating having done it comes from the
+    // GROUNDING_INSTRUCTION of assemblePrompt, not from classification.
     expect(classifyTask("turn on the lights")).not.toBe("greeting");
   });
 
@@ -89,28 +89,28 @@ describe("classifyTask", () => {
     expect(isRetrievalIrrelevant(classifyTask("buenos días"))).toBe(true);
   });
 
-  // Regression: "hey, what's up?" (real device report, post-ad96592) was
-  // classified as "chat" - the single-literal-phrase greeting regex never
-  // matched a COMPOUND greeting (two phrases joined by a comma) - so
-  // retrieve() still ran, and its no-relevance-floor top-K search surfaced
-  // essentially random corpus chunks (Pikachu, Deadmau5, Weezer) into the
-  // response. Fixed by classifying per-segment (split on comma/semicolon/
-  // "and") rather than the whole query as one literal phrase.
-  it('regression: compound greetings like "hey, what\'s up?" classify as greeting', () => {
+  // Regression: "hey, what's up?" (real device report, post-ad96592)
+  // came back as "chat": the single-literal-phrase greeting regex never
+  // matched a COMPOUND greeting (two phrases joined by a comma), so
+  // retrieve() still ran, and its top-K search with no relevance floor
+  // surfaced essentially random corpus chunks (Pikachu, Deadmau5,
+  // Weezer) into the response. The fix classifies per segment (split on
+  // comma/semicolon/"and") instead of the whole query as one literal phrase.
+  it('regression: compound greetings such as "hey, what\'s up?" classify as greeting', () => {
     expect(classifyTask("hey, what's up?")).toBe("greeting");
     expect(classifyTask("hi, how are you?")).toBe("greeting");
     expect(classifyTask("hey there, what's up?")).toBe("greeting");
   });
 
-  it('regression: "whats up?" (no apostrophe, exact real-device input) classifies as greeting', () => {
+  it('regression: "whats up?" (no apostrophe, the exact real-device input) lands on greeting', () => {
     expect(classifyTask("whats up?")).toBe("greeting");
   });
 
-  it("compound-greeting segmentation does not swallow a real request tacked onto a greeting", () => {
-    // "hi, can you compare Rust and Go?" already covered above (stays
-    // "compare") - this covers the same guarantee from the segmentation
-    // helper's own angle: a non-greeting segment anywhere disqualifies the
-    // whole query from being classified as pure small talk.
+  it("a real request tacked onto a greeting is not swallowed by compound-greeting segmentation", () => {
+    // "hi, can you compare Rust and Go?" is covered above (it stays
+    // "compare"); this case covers the same guarantee from the segmentation
+    // helper's own angle: one non-greeting segment anywhere disqualifies
+    // the whole query from counting as pure small talk.
     expect(classifyTask("hey, turn on the lights")).not.toBe("greeting");
     expect(classifyTask("hi, tell me about black holes")).not.toBe("greeting");
   });
@@ -152,12 +152,12 @@ describe("classifyTask", () => {
     expect(classifyTask("Extract all the dates mentioned in this text")).toBe("extract");
   });
 
-  it("detects lookup for short wh-questions", () => {
+  it("short wh-questions come back as lookup", () => {
     expect(classifyTask("What is the capital of France?")).toBe("lookup");
     expect(classifyTask("Who wrote Don Quixote?")).toBe("lookup");
   });
 
-  it("detects research for long or explicitly research-flavored queries", () => {
+  it("long queries, and ones flavored as research, come back as research", () => {
     expect(
       classifyTask(
         "Research the long-term environmental and economic implications of large-scale nuclear power adoption over the next two decades"
@@ -165,11 +165,11 @@ describe("classifyTask", () => {
     ).toBe("research");
   });
 
-  it("classifies a query as compare rather than research when it explicitly compares two things, even if research-flavored too", () => {
-    // Specific patterns (compare/summarize/translate/calculate/code/extract)
-    // deliberately win over the broader "research" catch-all - a query
-    // that names two things being weighed against each other is shaped like
-    // a comparison task regardless of how long or research-y it also reads.
+  it("a query that explicitly weighs two things is compare, not research, even when it also reads research-flavored", () => {
+    // The specific patterns (compare/summarize/translate/calculate/
+    // code/extract) deliberately win over the broader "research" catch-all:
+    // a query naming two things weighed against each other has the shape
+    // of a comparison task, however long or research-y it also reads.
     expect(
       classifyTask("Research the environmental tradeoffs of nuclear versus solar power at grid scale")
     ).toBe("compare");
@@ -181,7 +181,7 @@ describe("classifyTask", () => {
     expect(classifyTask("what time is it")).toBe("conversation");
   });
 
-  it("falls back to chat for everything else", () => {
+  it("everything else falls back to chat", () => {
     expect(classifyTask("tell me about black holes")).toBe("chat");
   });
 

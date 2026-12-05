@@ -30,6 +30,7 @@ import {
   armNotice,
   disarmByRef,
   disarmNotice,
+  disarmReminder,
   disarmReminderByLink,
   disarmTimerByLink,
   listArmed,
@@ -92,6 +93,72 @@ export async function cancelReminderNotification(id: string): Promise<void> {
 }
 
 /**
+ * Cura 6b de la ronda 4: el desarme al BORRAR un
+ * recordatorio, en la capa que las dos vías de borrado
+ * comparten (la herramienta del chat y la vista), para
+ * que no haya dos formas de borrar. Dos recordatorios
+ * con el mismo texto, la misma hora y la misma
+ * repetición comparten un solo aviso por diseño; el
+ * desarme por contenido de siempre lo tiraba y el
+ * gemelo que quedaba perdía su disparo en silencio.
+ *
+ * Se invoca mientras la fila borrada aún existe en el
+ * almacén: si hay un gemelo superviviente (otro id, el
+ * mismo texto, la misma hora y la misma repetición),
+ * el aviso compartido se le estampa y NO se desarma.
+ * Si no lo hay, el desarme de hoy, entero: por enlace
+ * y por contenido. Sin `baseLocal` (recordatorio sin
+ * hora) solo manda el desarme por enlace, como hoy.
+ * Cancelar nunca lanza.
+ */
+export async function cancelReminderNotificationForDelete(
+  id: string,
+  text: string,
+  baseLocal: string | null,
+): Promise<void> {
+  try {
+    if (baseLocal != null) {
+      const { listReminders } = await import("../agent/memory/memoryStore.js");
+      const rows = await listReminders(200).catch(() => []);
+      const deleted = rows.find((r) => r.id === id);
+      // El gemelo: otro id con el mismo texto, la misma
+      // hora (la igualdad de `baseLocal` derivada, que
+      // es la que el armado usa para compartir) y la
+      // misma repetición que la fila borrada.
+      const twin = deleted
+        ? rows.find(
+            (r) =>
+              r.id !== id &&
+              r.text === text &&
+              r.due_at != null &&
+              toBaseLocal(new Date(r.due_at)) === baseLocal &&
+              (r.repeat ?? null) === (deleted.repeat ?? null),
+          )
+        : undefined;
+      if (twin && deleted) {
+        const shared = (await listArmed()).find(
+          (n) =>
+            n.kind === "reminder" &&
+            n.baseLocal === baseLocal &&
+            n.repeat === (deleted.repeat ?? null) &&
+            bodyField(n.body, "text") === text,
+        );
+        if (shared) {
+          await stampReminderLink(shared.id, twin.id);
+          return;
+        }
+      }
+      await cancelReminderNotification(id);
+      await disarmReminder(text, baseLocal);
+      return;
+    }
+    await cancelReminderNotification(id);
+  } catch {
+    // Cancelar nunca lanza: el borrado sigue sin aviso que desarmar.
+  }
+}
+
+/**
  * E8 (paso 5): el temporizador de la vía rápida se arma como
  * aviso de kind `timer` con su fin absoluto (`endsAt`), no
  * como un recordatorio más: su trato al vencer es el de §6
@@ -119,14 +186,6 @@ export async function scheduleTimerNotification(
     return true;
   } catch {
     return false;
-  }
-}
-
-export async function cancelTimerNotification(id: string): Promise<void> {
-  try {
-    await disarmTimerByLink(id);
-  } catch {
-    // Como el resto de cancelaciones: nunca lanza.
   }
 }
 
@@ -221,6 +280,18 @@ let osSink: OsNotificationSink | null = null;
 
 export function setOsNotificationSink(fn: OsNotificationSink | null): void {
   osSink = fn;
+}
+
+/**
+ * Cargo 4 · P-A1: si el canal del sistema tiene su
+ * sumidero registrado (lo registra la carcasa al
+ * instalarse). Es la mitad principal del dato que la
+ * foto sirve como noticesOsChannel: sin sumidero, ningún
+ * aviso sale por el sistema aunque la plataforma lo
+ * soporte.
+ */
+export function osNotificationSinkRegistered(): boolean {
+  return osSink !== null;
 }
 
 export async function notifyNow(payload: OsNotificationPayload): Promise<void> {

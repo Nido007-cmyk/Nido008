@@ -17,12 +17,28 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const fx = vi.hoisted(() => {
   const DOC = "file:///docs/";
   const files = new Map<string, string>();
-  return { DOC, files, reset: () => files.clear() };
+  // Perilla de G-6 (curas de la auditoría #117): con
+  // failInfo armada, la comprobación de existencia lanza.
+  const knobs = { failInfo: false };
+  return {
+    DOC,
+    files,
+    knobs,
+    reset: () => {
+      files.clear();
+      knobs.failInfo = false;
+    },
+  };
 });
 
 vi.mock("../security/fileSystem.js", () => ({
   documentDirectory: fx.DOC,
-  getInfoAsync: async (path: string) => ({ exists: fx.files.has(path) }),
+  getInfoAsync: async (path: string) => {
+    if (fx.knobs.failInfo) {
+      throw new Error("la comprobación de existencia murió (G-6)");
+    }
+    return { exists: fx.files.has(path) };
+  },
   readAsStringAsync: async (path: string) => {
     const v = fx.files.get(path);
     if (v === undefined) throw new Error(`no existe: ${path}`);
@@ -91,5 +107,36 @@ describe("aviso de ajustes restablecidos (F3-10)", () => {
     expect(fx.files.has(SETTINGS)).toBe(false);
     expect(fx.files.has(MARKER)).toBe(false);
     expect(await takeSettingsRecoveryNotice()).toBeNull();
+  });
+});
+
+describe("G-6 · las degradaciones silenciosas dejan su marcador (curas de la auditoría #117)", () => {
+  beforeEach(() => fx.reset());
+
+  it("G-6a1: un fichero con JSON válido no-objeto (null) degrada CON marcador", async () => {
+    fx.files.set(SETTINGS, "null");
+    expect(await getActiveModelId("llm")).toBeNull();
+    // Hoy el null se sustituía por un objeto vacío y se
+    // servían los defaults sin el marcador que el JSON
+    // ilegible sí deja: la degradación era muda.
+    expect(fx.files.has(MARKER)).toBe(true);
+  });
+
+  it("G-6a2: un fichero con JSON válido no-objeto (un array) degrada CON marcador", async () => {
+    fx.files.set(SETTINGS, "[1,2]");
+    expect(await getActiveModelId("llm")).toBeNull();
+    expect(fx.files.has(MARKER)).toBe(true);
+  });
+
+  it("G-6b: si la comprobación de existencia muere con el fichero presente, no se lee como fresco", async () => {
+    fx.files.set(SETTINGS, JSON.stringify({ activeModelId: { llm: "m1" } }));
+    fx.knobs.failInfo = true;
+    // Sirve los defaults (no pudo comprobar el fichero),
+    // pero con su marcador: pasar por fresco dejaría que
+    // una mutación posterior sobrescribiera el fichero
+    // real con defaults sin dejar rastro.
+    expect(await getActiveModelId("llm")).toBeNull();
+    fx.knobs.failInfo = false;
+    expect(fx.files.has(MARKER)).toBe(true);
   });
 });

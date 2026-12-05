@@ -25,6 +25,7 @@ import {
   stat,
   symlink,
 } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -135,6 +136,20 @@ async function expectNothingInstalled(entry: AssetEntry): Promise<void> {
   expect(names).not.toContain(entry.id);
   expect(names).not.toContain(`${entry.id}.part`);
 }
+
+describe("downloadAsset: el directorio de activos que aún no existe (F-15)", () => {
+  it("instala un activo suelto aunque el directorio destino no exista todavía", async () => {
+    // La escena real de la auditoría final: en un perfil sin
+    // activos, dirs().assets no existe y downloadAsset
+    // escribía el temporal sin asegurarlo (ENOENT al abrir
+    // el .part; la descarga de voz moría en la app).
+    stubFetch(serveBytes(fxBytes("vad")));
+    const destino = path.join(assetsDir, "sin-crear", "assets");
+    const result = await downloadAsset(VAD_ENTRY, destino);
+    expect(result.bytes).toBe(FX.vad.bytes);
+    expect(existsSync(path.join(destino, "silero_vad.onnx"))).toBe(true);
+  });
+});
 
 describe("downloadAsset y verifiedAssetDir: la puerta de activos de E9", () => {
   it("§4.7 clase 1: una ruta absoluta rechaza el paquete entero y no instala nada", async () => {

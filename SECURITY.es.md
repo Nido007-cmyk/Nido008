@@ -48,10 +48,10 @@ Fuera del ámbito:
 
 ## Versiones con soporte
 
-NIDO PC está en desarrollo y todavía no se ha publicado ninguna
-release pública. Cuando las haya, la versión con soporte será la
-última, y los arreglos de seguridad llegarán ahí. En una versión
-vieja, el arreglo es actualizar.
+La versión con soporte es la última release publicada: hoy es
+la primera alfa, v0.1.0-alpha. Los arreglos de seguridad llegan
+a la última release. En una versión vieja, el arreglo es
+actualizar.
 
 ## Qué incluir en el reporte
 
@@ -99,7 +99,7 @@ en sí.
 
 ## La cadena de confianza de descargas y paquetes
 
-Las releases se publicarán con un fichero `.sha256` para que
+Cada release se publica con un fichero `.sha256` para que
 compruebes el instalador antes de correrlo. Los paquetes de
 conocimiento se verifican igual dentro de la app, y un paquete
 cuya huella o cuya firma no coincide se rechaza, nunca se abre.

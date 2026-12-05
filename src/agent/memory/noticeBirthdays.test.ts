@@ -35,7 +35,7 @@ import {
   readNoticeAgenda,
   type NoticeAgendaCipher,
 } from "./noticeAgenda.js";
-import { createContact } from "./contactStore.js";
+import { createContact, nextBirthdayBase } from "./contactStore.js";
 import {
   composeOsPayload,
   runDispatchPass,
@@ -225,5 +225,103 @@ describe("E8 paso 7: cumpleaños", () => {
     const view = await listNoticeView(now);
     expect(view.some((n) => n.id === recent.id)).toBe(true);
     expect(view.some((n) => n.id === old.id)).toBe(false);
+  });
+});
+
+describe("la forma sellada del 29 de febrero (cura 6 de la caza post-E12, ronda 1)", () => {
+  // La ficha promete en su texto visible trilingüe «solo
+  // sonará en años bisiestos», y la batería de repeticiones
+  // cobra la misma forma. El cálculo viejo rodaba al
+  // 1 de marzo en los años sin 29: el aviso sonaba un día
+  // que la ficha promete que no sonará.
+  it("nextBirthdayBase(2, 29) desde 2026 cae en el 29 de febrero de 2028, no en el 1 de marzo de 2027", () => {
+    const base = nextBirthdayBase(2, 29, 0, new Date(2026, 5, 1, 12, 0));
+    expect(base.getTime()).toBe(new Date(2028, 1, 29, 9, 0).getTime());
+  });
+
+  it("guarda: la antelación se aplica sobre la fecha verdadera dentro del año bisiesto", () => {
+    const base = nextBirthdayBase(2, 29, 7, new Date(2028, 0, 15, 12, 0));
+    expect(base.getTime()).toBe(new Date(2028, 1, 22, 9, 0).getTime());
+  });
+
+  it("el aviso de una ficha (2, 29) se arma en el año bisiesto", async () => {
+    const contact = await createContact(
+      { name: "Bisiesto Sonda", birthdayMonth: 2, birthdayDay: 29 },
+      new Date(2026, 5, 1, 12, 0),
+    );
+    const series = (await listArmed()).find(
+      (n) => n.kind === "birthday" && n.refId === contact.id,
+    );
+    expect(series?.nextFireAt).toBe(new Date(2028, 1, 29, 9, 0).getTime());
+  });
+});
+
+describe("Cura 15 de la ronda 2 · el previo se marca tras entregarlo (H-17)", () => {
+  it("el sumidero falla: el previo no queda marcado y la pasada siguiente lo entrega", async () => {
+    const contact = await createContact(
+      { name: "Carmen Ruiz", birthdayMonth: 6, birthdayDay: 10, birthdayYear: 1990 },
+      new Date(2026, 5, 1, 12, 0),
+    );
+    const series = (await listArmed()).find((n) => n.kind === "birthday");
+    expect(series?.refId).toBe(contact.id);
+    const { reconcileNoticeAgenda } = await import("./noticeStore.js");
+    await reconcileNoticeAgenda();
+
+    let attempts = 0;
+    const failing = {
+      vaultOpen: true,
+      showText: true,
+      texts: TEXTS,
+      osSink: () => {
+        attempts++;
+        throw new Error("el canal del SO no responde");
+      },
+    };
+    const pass1 = await runPrePass(new Date(2026, 5, 9, 20, 0).getTime(), failing);
+    expect(attempts).toBe(1);
+    expect(pass1.presented).toHaveLength(0);
+    const agenda1 = await readNoticeAgenda();
+    expect(agenda1.preFiredFor[series!.id]).toBeUndefined();
+
+    const sent: OsPayload[] = [];
+    const working = {
+      vaultOpen: true,
+      showText: true,
+      texts: TEXTS,
+      osSink: (p: OsPayload) => {
+        sent.push(p);
+      },
+    };
+    const pass2 = await runPrePass(new Date(2026, 5, 9, 20, 5).getTime(), working);
+    expect(pass2.presented).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+    const agenda2 = await readNoticeAgenda();
+    expect(agenda2.preFiredFor[series!.id]).toBe(series!.nextFireAt);
+  });
+
+  it("guarda · el sumidero entrega: marcado una vez y la segunda pasada no lo repite", async () => {
+    await createContact(
+      { name: "Carmen Ruiz", birthdayMonth: 6, birthdayDay: 10, birthdayYear: 1990 },
+      new Date(2026, 5, 1, 12, 0),
+    );
+    const series = (await listArmed()).find((n) => n.kind === "birthday");
+    const { reconcileNoticeAgenda } = await import("./noticeStore.js");
+    await reconcileNoticeAgenda();
+    const sent: OsPayload[] = [];
+    const deps = {
+      vaultOpen: true,
+      showText: true,
+      texts: TEXTS,
+      osSink: (p: OsPayload) => {
+        sent.push(p);
+      },
+    };
+    const pass1 = await runPrePass(new Date(2026, 5, 9, 20, 0).getTime(), deps);
+    expect(pass1.presented).toHaveLength(1);
+    const agenda1 = await readNoticeAgenda();
+    expect(agenda1.preFiredFor[series!.id]).toBe(series!.nextFireAt);
+    const pass2 = await runPrePass(new Date(2026, 5, 9, 21, 0).getTime(), deps);
+    expect(pass2.presented).toHaveLength(0);
+    expect(sent).toHaveLength(1);
   });
 });

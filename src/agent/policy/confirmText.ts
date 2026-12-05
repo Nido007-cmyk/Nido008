@@ -26,7 +26,7 @@ export interface ConfirmDialogText {
   message: string;
 }
 
-const T = {
+const T: Record<string, Record<ConfirmLang, string>> = {
   deleteNoteTitle: { es: "Borrar nota", en: "Delete note", pt: "Apagar nota" },
   deleteNoteMessage: {
     es: "¿Borrar la nota «{{label}}»?\n\nNo se puede deshacer.",

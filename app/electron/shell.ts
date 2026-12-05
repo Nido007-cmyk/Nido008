@@ -77,9 +77,10 @@
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 import fs from "node:fs";
-import {app, BrowserWindow, ipcMain, Menu, protocol, screen, session} from "electron";
+import {app, BrowserWindow, dialog, ipcMain, Menu, protocol, screen, session} from "electron";
 import {autoUpdater} from "electron-updater";
 import {APP_PAGE_URL, APP_SCHEME, isAppUrl as isAppUrlPure} from "./appUrl";
+import {mediaRequestAllowed} from "./permissionPolicy";
 
 export {APP_PAGE_URL, APP_SCHEME};
 
@@ -101,7 +102,6 @@ process.env.APP_ROOT = path.join(__dirname, "..");
 export const VITE_DEV_SERVER_URL = app.isPackaged
     ? undefined
     : process.env["VITE_DEV_SERVER_URL"];
-export const MAIN_DIST = path.join(process.env.APP_ROOT, "dist-electron");
 export const RENDERER_DIST = path.join(process.env.APP_ROOT, "dist");
 
 process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL
@@ -190,7 +190,21 @@ export const WEB_PREFERENCES = {
     webSecurity: true,
     allowRunningInsecureContent: false,
     devTools: false,
-    scrollBounce: true
+    scrollBounce: true,
+    // F-06 (auditoría de Claude a PC, 27620e2): el corrector
+    // ortográfico de Chromium queda APAGADO. Es la tercera
+    // palanca nombrada contra el residuo de red de D-3 (la
+    // consulta a redirector.gvt1.com al arrancar): las dos
+    // de la decisión (disable-component-update y
+    // disable-background-networking) se midieron agotadas
+    // en su tanda y esta nunca se midió — grep spellcheck
+    // daba 0 en todo el árbol. Sin corrector, Chromium no
+    // tiene servicio de ortografía que consultar; el
+    // veredicto sobre el residuo se cobra repitiendo el
+    // censo saliente (CARCASA-RED-ARRANQUE) sobre el
+    // paquete construido con este cambio, y queda asentado
+    // en el registro de la cadena.
+    spellcheck: false
 } as const;
 
 // Registros de la carcasa: los intentos que los guardias frenan y
@@ -199,6 +213,9 @@ export const WEB_PREFERENCES = {
 export const windowOpenAttempts: {url: string, decision: string}[] = [];
 export const navigationAttempts: {url: string, blocked: boolean}[] = [];
 export const ipcRejectedAttempts: {channel: string, at: string}[] = [];
+// Ronda 17 (cura H-4): los intentos de descarga que la
+// guarda de la sesión frena, junto a sus tres hermanos.
+export const downloadAttempts: {url: string, filename: string}[] = [];
 
 let win: BrowserWindow | null = null;
 
@@ -220,17 +237,91 @@ export function isAppUrl(rawUrl: string): boolean {
 // «media», para el dictado por voz, y solo se pide desde su
 // gesto — el botón de dictado del composer, que es el único
 // sitio de la app que llama a getUserMedia, al pulsarlo y
-// nunca antes.
+// nunca antes. En petición, «media» se dirime además por los
+// tipos pedidos (hallazgo F): solo audio, con la política de
+// permissionPolicy.ts; la cámara no se concede por ningún
+// camino.
 // ---------------------------------------------------------------------
 export const PERMISSION_ALLOWLIST: ReadonlySet<string> = new Set(["media"]);
 
 function installPermissionHandlers() {
     session.defaultSession.setPermissionRequestHandler(
-        (_webContents, permission, callback) => {
-            callback(PERMISSION_ALLOWLIST.has(permission));
+        (_webContents, permission, callback, details) => {
+            if (!PERMISSION_ALLOWLIST.has(permission)) {
+                callback(false);
+                return;
+            }
+            // Hallazgo F de la auditoría: «media» funde el
+            // micrófono y la cámara, y conceder por nombre
+            // concedía también la cámara, que no es una
+            // capacidad del app por ningún camino (el censo
+            // de vídeo del producto es cero; el único
+            // llamante de getUserMedia es el dictado, con
+            // {audio: …} y desde su gesto). La petición se
+            // dirime por los tipos pedidos, con la política
+            // pura de permissionPolicy.ts: solo audio, y
+            // fail-closed sin detalle. El manejador de
+            // comprobación no puede estrecharse igual (no
+            // recibe el detalle): su letra la gobierna el
+            // dirimen de la suite de endurecimiento.
+            if (permission === "media") {
+                const mediaTypes = details && "mediaTypes" in details ? details.mediaTypes : undefined;
+                callback(mediaRequestAllowed(mediaTypes));
+                return;
+            }
+            callback(true);
         });
     session.defaultSession.setPermissionCheckHandler(
         (_webContents, permission) => PERMISSION_ALLOWLIST.has(permission));
+}
+
+// Ronda 17 (cura H-4 de la caza post-E12): la guarda de
+// descargas. La cabecera de este fichero firma que
+// ninguna navegación ni window.open sale del contenido
+// local: todo se deniega y queda registrado;
+// will-download era el único evento de la misma clase
+// sin su pieza. Por esta vía no sale nada legítimo (las
+// exportaciones las entrega el proceso principal
+// copiando a Descargas, y el arrastre hacia fuera va
+// por su canal), así que la guarda es denegación total,
+// sin lista de paso: el evento se previene y el intento
+// queda asentado en downloadAttempts, junto a los
+// registros hermanos, con su línea de consola en su
+// forma.
+function installDownloadGuard() {
+    session.defaultSession.on("will-download", (event, item) => {
+        event.preventDefault();
+        const url = item.getURL();
+        downloadAttempts.push({url, filename: item.getFilename()});
+        console.log(`NIDO-SHELL DOWNLOAD-DENIED ${url}`);
+    });
+}
+
+// Segunda auditoría de Claude a PC (F-03): la superficie de
+// sesión del corrector, la única palanca de red del arranque
+// nunca aplicada. La sesión por defecto nace con el corrector
+// de Chromium habilitado y su descargador de diccionarios
+// apuntando al CDN de Chromium; la palanca por ventana
+// (spellcheck: false en WEB_PREFERENCES) no toca la sesión, y
+// las tres palancas medidas antes que esta (las dos de línea
+// de comandos y la de ventana) dejaron el residuo de
+// redirector.gvt1.com idéntico. Aquí se apaga el corrector de
+// la sesión entera, se vacía su lista de idiomas (sin idiomas
+// no hay diccionario que pedir) y su URL de descarga se
+// apunta a un destino que no resuelve por construcción (el
+// TLD .invalid está reservado y jamás resuelve): aunque algo
+// pidiera un diccionario, no hay servicio real al otro lado.
+// La app no usa el corrector en ninguna superficie (la de
+// ventana ya va apagada), así que apagarlo en la sesión no
+// cambia ninguna letra visible. Si el residuo persiste con
+// esto, su causa no es el corrector en ninguna de sus dos
+// superficies: lo dirime el censo saliente gobernado, con
+// sede en la Fase A.
+function installSessionSpellcheckOff() {
+    const ses = session.defaultSession;
+    ses.setSpellCheckerEnabled(false);
+    ses.setSpellCheckerLanguages([]);
+    ses.setSpellCheckerDictionaryDownloadURL("https://nido.invalid/dictionaries/");
 }
 
 // ---------------------------------------------------------------------
@@ -264,6 +355,48 @@ function updateSourceConfigured(): boolean {
     return fs.existsSync(path.join(process.resourcesPath, "app-update.yml"));
 }
 
+// D-8 (enmienda, cuarto productor): la dirección cruda de
+// la fuente, leída del app-update.yml en el lanzamiento.
+// Sin fichero que leer (la vía de desarrollo) o ilegible,
+// la cadena vacía: un destino desconocido se asienta como
+// ningún destino, nunca como uno inventado. El saneado lo
+// hace el asentamiento, con el `sanitizeEndpoint` del
+// almacén, para que la carcasa no cargue la cadena de la
+// base al arrancar (la forma de services.ts).
+function updateSourceUrl(): string {
+    if (!app.isPackaged)
+        return "";
+    try {
+        const raw = fs.readFileSync(path.join(process.resourcesPath, "app-update.yml"), "utf8");
+        const m = /^url:\s*(\S+)\s*$/m.exec(raw);
+        if (!m)
+            return "";
+        return m[1].replace(/^["']|["']$/g, "");
+    } catch {
+        return "";
+    }
+}
+
+// El asentamiento de la comprobación en el registro de red:
+// una sola entrada por comprobación, en su desenlace. Nunca
+// rompe el canal: el registro es best-effort y sus tres
+// estados honestos se responden igual con el almacén caído.
+async function auditUpdateCheck(sourceUrl: string, error?: string): Promise<void> {
+    try {
+        const {networkAudit, sanitizeEndpoint} = await import("../../src/privacy/networkAudit.js");
+        networkAudit.log({
+            kind: "update_check",
+            endpoint: sourceUrl === "" ? "" : sanitizeEndpoint(sourceUrl),
+            assetId: "",
+            bytesExpected: 0,
+            bytesReceived: 0,
+            ...(error !== undefined ? {error} : {})
+        });
+    } catch {
+        // El registro nunca rompe lo auditado.
+    }
+}
+
 function installUpdateChannel() {
     ipcMain.handle("nido:check-for-updates", async (event) => {
         // Validación de emisor: solo la ventana de la casa y solo
@@ -284,23 +417,89 @@ function installUpdateChannel() {
         // Estado honesto: sin fuente no hay comprobación que
         // lanzar, y el canal lo dice en vez de resolver un éxito
         // vacío.
-        if (!updateSourceConfigured())
+        if (!updateSourceConfigured()) {
+            // D-8: la comprobación sin fuente también se
+            // asienta, con destino vacío y sin error: la
+            // tarjeta enseña que se comprobó y que no fue a
+            // ningún sitio, para que el silencio de la v1 sea
+            // comprobable y no ambiguo.
+            await auditUpdateCheck("");
             return {state: "no-update-source"};
+        }
         // Single-flight: las invocaciones concurrentes comparten
         // la comprobación en vuelo.
         if (!updateCheckInFlight) {
             updateChecksLaunched += 1;
+            // D-8: el registro sigue a launched, no a
+            // requested: dos peticiones concurrentes
+            // comparten la comprobación en vuelo y asientan
+            // una sola entrada, en su desenlace, con el
+            // destino de la fuente capturado en el
+            // lanzamiento.
+            const sourceUrl = updateSourceUrl();
             updateCheckInFlight = autoUpdater.checkForUpdates()
-                .then((result) => ({
-                    state: "checked",
-                    version: result?.updateInfo?.version ?? null
-                }))
+                // H-2 (ronda 17): el mapeo dirime por
+                // disponibilidad. `updateInfo` es la
+                // versión ENCONTRADA, no la instalada: con
+                // una versión más nueva fuera, la rama de
+                // siempre la presentaba como la propia y
+                // la letra decía «ya tienes la última»
+                // con el número de la nueva. Y el nulo
+                // (actualizador inactivo) resuelve
+                // check-failed, nunca un checked vacío.
+                .then((result) => {
+                    if (result == null) {
+                        return {
+                            state: "check-failed",
+                            error: "checkForUpdates resolved null (updater inactive)"
+                        };
+                    }
+                    if (result.isUpdateAvailable) {
+                        return {
+                            state: "update-available",
+                            version: result.updateInfo.version
+                        };
+                    }
+                    return {state: "checked", version: app.getVersion()};
+                })
                 .catch((err) => ({state: "check-failed", error: String(err)}))
+                .then(async (outcome: {state: string; version?: string | null; error?: string}) => {
+                    await auditUpdateCheck(
+                        sourceUrl,
+                        outcome.state === "check-failed" ? outcome.error : undefined);
+                    return outcome;
+                })
                 .finally(() => {
                     updateCheckInFlight = null;
                 });
         }
         return updateCheckInFlight;
+    });
+
+    // F-13 (auditoría de Claude a PC): la pregunta de solo
+    // lectura por la fuente. La tarjeta de versión pinta el
+    // botón de comprobar solo si hay fuente; sin fuente
+    // pinta la línea fija de comprobación manual, porque el
+    // rótulo del botón prometía lo que su única salida
+    // negaba. Este canal no comprueba nada: no cuenta como
+    // petición, no asienta en el registro de red y no lanza
+    // el actualizador; solo lee la misma existencia de
+    // fichero que el canal de comprobación lee primero. No
+    // es una comprobación en segundo plano: es la respuesta
+    // a «¿hay fuente?» para pintar la superficie honesta.
+    ipcMain.handle("nido:update-source", async (event) => {
+        const senderIsHouseWindow = win != null &&
+            event.sender === win.webContents &&
+            event.senderFrame != null &&
+            isAppUrl(event.senderFrame.url);
+        if (!senderIsHouseWindow) {
+            ipcRejectedAttempts.push({
+                channel: "nido:update-source",
+                at: new Date().toISOString()
+            });
+            return {configured: false};
+        }
+        return {configured: updateSourceConfigured()};
     });
 }
 
@@ -355,6 +554,71 @@ export function showMainWindow(): void {
     win.focus();
 }
 
+// Ronda 17 (cura H-3 de la caza post-E12): el despertar
+// de la segunda instancia, compartido por el paso
+// temprano de abajo y por la vía de reserva de
+// bootShell, para que las dos llegadas despierten por
+// la misma puerta y no puedan divergir: la vía de la
+// casa, showMainWindow (restaurar si está minimizada,
+// enseñar, enfocar; su guarda de ventana nula la hace
+// segura antes de que exista ventana), y tras el
+// despertar, la entrega del enlace. El par en línea de
+// antes (restaurar y enfocar sobre la ventana
+// posiblemente oculta en la bandeja) enfocaba una
+// ventana invisible.
+function wakeForSecondInstance(hooks: ShellHooks, argv: string[]): void {
+    showMainWindow();
+    // E11 (paso 7): el enlace de la segunda instancia se
+    // entrega a la primera por el gancho; la instancia
+    // que sale no resuelve nada por su cuenta.
+    hooks.onSecondInstanceArgv?.(argv);
+}
+
+// La bandera del paso temprano: si la cerradura ya se
+// reclamó al arrancar, la rama de bootShell no vuelve
+// a pedirla ni a registrar el manejador.
+let singleInstanceClaimed = false;
+
+// Ronda 17 (cura H-1 de la caza post-E12): el paso
+// temprano de la instancia única, que la entrada
+// invoca antes de instalar servicio alguno. La
+// cerradura de Electron está diseñada para ser la
+// primera llamada del proceso; pedirla al final de
+// bootShell obligaba a la segunda instancia a ejecutar
+// la instalación entera (la compleción del borrado
+// interrumpido, los ejecutores de avisos y de tareas,
+// la reaplicación del autostart, la bandeja del
+// residente) antes de rendirse. El orden interno es el
+// de la cabecera de la carcasa entera: primero la
+// guardia D-7, después la cerradura. Devuelve falso
+// cuando este proceso no debe seguir: la guardia
+// disparó, o la cerradura la tiene la primera
+// instancia y este sale sin haber instalado nada. El
+// proceso que se queda corre la instalación una sola
+// vez, que es donde la compleción del borrado
+// interrumpido debe correr.
+export function claimSingleInstanceEarly(hooks: ShellHooks = {}): boolean {
+    // Guardia de arranque (decisión D-7): el mismo par
+    // de interruptores que abre bootShell; si están, el
+    // paso lo asienta en el registro y sale.
+    if (app.commandLine.hasSwitch("remote-debugging-port") ||
+        app.commandLine.hasSwitch("remote-debugging-pipe")) {
+        console.error("NIDO-SHELL GUARDIA D-7: interruptor de depuración " +
+            "remota presente en el lanzamiento; la app sale sin crear ventana");
+        app.exit(1);
+        return false;
+    }
+    if (!app.requestSingleInstanceLock()) {
+        app.quit();
+        return false;
+    }
+    singleInstanceClaimed = true;
+    app.on("second-instance", (_event, argv) => {
+        wakeForSecondInstance(hooks, argv);
+    });
+    return true;
+}
+
 // ---------------------------------------------------------------------
 // El estado de la ventana (VENTANA-LINUX §4.2, tanda 14): fuera de
 // la bóveda, en su propio fichero, con exactamente cinco claves
@@ -404,6 +668,29 @@ function loadWindowState(): WindowState {
     }
 }
 
+// UI-14 (T-UI-D): el fondo con el que nace la ventana sigue el
+// tema guardado, para que quien usa Night Garden no arranque
+// sobre el fondo del otro tema. Se lee del fichero de
+// preferencias de la casa (nido-prefs.json, el que services
+// escribe) con la misma forma que loadWindowState lee el suyo:
+// lectura síncrona al crear la ventana y caída al valor por
+// defecto si no hay nada legible. Los dos fondos son los
+// tokens --bg de la hoja (index.css): Daylight #F7F5F0 y
+// Night Garden #10140F. Sin tema guardado que leer (la
+// primera vez, antes de cualquier ajuste), el claro ES el
+// tema de nacimiento y no miente.
+function startupBackgroundColor(): string {
+    try {
+        const parsed = JSON.parse(
+            fs.readFileSync(path.join(app.getPath("userData"), "nido-prefs.json"), "utf8")
+        ) as { theme?: unknown };
+        if (parsed.theme === "night") return "#10140F";
+    } catch {
+        // Sin preferencias legibles manda el tema de nacimiento.
+    }
+    return "#F7F5F0";
+}
+
 function saveWindowState(win: BrowserWindow): void {
     try {
         const bounds = win.getNormalBounds();
@@ -421,13 +708,31 @@ function saveWindowState(win: BrowserWindow): void {
     }
 }
 
+// F-24 (Pieza 1): la frase de la segunda muerte del
+// renderizador, en forma pura (horquilla dirimida en
+// §B-338: el instrumento de la letra es el compositor
+// puro, como defaultLangForLocale gobierna la suya). La
+// escalera es la gobernada de la casa: es→es, pt→pt,
+// resto→en, sobre el locale que la carcasa le pasa
+// (app.getLocale()). La frase promete solo el cierre;
+// el detalle que la acompaña en el diálogo lo cerca la
+// puerta (la razón cruda, nunca códigos ni URLs).
+export function rendererRecoveryMessage(locale: string): string {
+    const lower = locale.toLowerCase();
+    if (lower.startsWith("es"))
+        return "NIDO tuvo un problema y se va a cerrar.";
+    if (lower.startsWith("pt"))
+        return "O NIDO teve um problema e vai fechar.";
+    return "NIDO ran into a problem and will close.";
+}
+
 function createWindow(hooks: ShellHooks) {
     const state = loadWindowState();
     win = new BrowserWindow({
         icon: path.join(process.env.VITE_PUBLIC, "app-icon.png"),
         webPreferences: WEB_PREFERENCES,
         title: "NIDO PC",
-        backgroundColor: "#F7F5F0",
+        backgroundColor: startupBackgroundColor(),
         width: state.width,
         height: state.height,
         ...(state.x != null && state.y != null ? {x: state.x, y: state.y} : {}),
@@ -479,6 +784,54 @@ function createWindow(hooks: ShellHooks) {
         win.webContents.on("did-fail-load", settle);
     }
 
+    // F-24 (Pieza 1): la puerta de recarga gobernada ante
+    // la muerte del renderizador. Máquina de estados por
+    // ventana: la bandera nace con la ventana y no se
+    // rearma jamás (ni la página recargada la repone). La
+    // primera muerte asienta razón y código en la marca
+    // de registro de la carcasa y recarga una vez; la
+    // segunda compone el diálogo de la casa con la frase
+    // gobernada y el detalle cercado (la razón cruda; de
+    // la boca de carga, su token de error; nunca el
+    // código numérico ni la URL validada), y sale por la
+    // vía que cobra la estampa de salida limpia.
+    // Servido el diálogo, la puerta queda cerrada. Lo
+    // que no es muerte no es nada: la salida limpia del
+    // proceso hijo, el fallo de carga abortado o de
+    // subframe, y todo evento tras el cierre deliberado
+    // de la ventana o con su contenido destruido.
+    let recoverySpent = false;
+    let recoveryServed = false;
+    let windowGone = false;
+    const contents = win.webContents;
+    win.on("closed", () => {
+        windowGone = true;
+    });
+    const onRendererDeath = (detail: string, code: string) => {
+        if (recoveryServed || windowGone || contents.isDestroyed())
+            return;
+        if (!recoverySpent) {
+            recoverySpent = true;
+            console.log(`NIDO-SHELL RENDERER-RECOVERY recarga detail=${detail} code=${code}`);
+            contents.reload();
+            return;
+        }
+        recoveryServed = true;
+        console.log(`NIDO-SHELL RENDERER-RECOVERY dialogo detail=${detail} code=${code}`);
+        dialog.showErrorBox("NIDO PC", `${rendererRecoveryMessage(app.getLocale())}\n\n${detail}`);
+        app.quit();
+    };
+    win.webContents.on("render-process-gone", (_event, details) => {
+        if (details.reason === "clean-exit")
+            return;
+        onRendererDeath(details.reason, String(details.exitCode));
+    });
+    win.webContents.on("did-fail-load", (_event, errorCode, errorDescription, _validatedURL, isMainFrame) => {
+        if (!isMainFrame || errorCode === -3)
+            return;
+        onRendererDeath(errorDescription, String(errorCode));
+    });
+
     if (VITE_DEV_SERVER_URL)
         void win.loadURL(VITE_DEV_SERVER_URL);
     else
@@ -505,23 +858,19 @@ export function bootShell(hooks: ShellHooks = {}) {
     // no abre otra ventana ni otra bóveda; despierta a la primera
     // y sale. El menú de la aplicación se retira entero: la
     // superficie de NIDO no vive en una barra de menús.
+    // Ronda 17 (cura H-1): esta rama es la vía de reserva
+    // de quien no pasó por el paso temprano
+    // (claimSingleInstanceEarly); si el paso ya reclamó,
+    // la bandera manda y la rama no vuelve a pedir la
+    // cerradura ni a registrar el manejador.
     Menu.setApplicationMenu(null);
-    if (hooks.singleInstance) {
+    if (hooks.singleInstance && !singleInstanceClaimed) {
         if (!app.requestSingleInstanceLock()) {
             app.quit();
             return;
         }
         app.on("second-instance", (_event, argv) => {
-            if (win) {
-                if (win.isMinimized())
-                    win.restore();
-                win.focus();
-            }
-            // E11 (paso 7): el enlace de la segunda
-            // instancia se entrega a la primera por el
-            // gancho; la instancia que sale no resuelve
-            // nada por su cuenta.
-            hooks.onSecondInstanceArgv?.(argv);
+            wakeForSecondInstance(hooks, argv);
         });
     }
 
@@ -594,6 +943,8 @@ export function bootShell(hooks: ShellHooks = {}) {
     app.whenReady().then(() => {
         app.configureHostResolver({secureDnsMode: "off"});
         installPermissionHandlers();
+        installDownloadGuard();
+        installSessionSpellcheckOff();
         if (!VITE_DEV_SERVER_URL)
             installAppProtocol();
         createWindow(hooks);

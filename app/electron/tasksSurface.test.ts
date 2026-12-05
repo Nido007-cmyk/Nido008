@@ -26,6 +26,7 @@ vi.mock("electron", () => ({
     getPath: (_name: string) => harness.userData,
     getAppPath: () => harness.userData,
     getVersion: () => "0.1.0",
+    getLocale: () => "es",
     on: () => undefined,
   },
   BrowserWindow: {
@@ -68,6 +69,7 @@ const event = {
 type TaskRow = {
   id: string; name: string; schedule: string; enabled: boolean;
   nextRunAt: number | null;
+  running: boolean;
   lastRun: { success: boolean; summary: string } | null;
 };
 type ListReply = { ok: boolean; reason?: string; tasks?: TaskRow[] };
@@ -214,6 +216,37 @@ describe("E8 paso 8 · los canales de tareas", () => {
     expect(await getTaskRuns(okTask.id)).toHaveLength(0);
     expect((await listArmed()).filter((n) => n.kind === "task" && n.refId === okTask.id)).toHaveLength(0);
   }, 60_000);
+
+  it("E-EST-13: la lista trae el campo running en cada fila, en falso sin corrida en vuelo", async () => {
+    const list = await call<ListReply>("nido:tasks-list");
+    expect(list.ok).toBe(true);
+    expect(list.tasks!.length).toBeGreaterThan(0);
+    for (const row of list.tasks!) {
+      expect(row.running).toBe(false);
+    }
+  }, 60_000);
+
+  it("cargo 4 · P-T3: la lista sirve modelReady como booleano", async () => {
+    const list = await call<ListReply & { modelReady?: unknown }>("nido:tasks-list");
+    expect(list.ok).toBe(true);
+    expect(typeof list.modelReady).toBe("boolean");
+  }, 60_000);
+
+  it("cargo 4 · P-T2: guardar con notifyOnComplete en falso se cobra falso de vuelta en la lista", async () => {
+    const saved = await call<SaveReply>("nido:tasks-save", {
+      name: "Sonda sin aviso",
+      schedule: "0 7 * * *",
+      instruction: "No avises al terminar",
+      enabled: true,
+      notifyOnComplete: false,
+    });
+    expect(saved.ok).toBe(true);
+    const list = await call<ListReply>("nido:tasks-list");
+    const row = list.tasks?.find((t) => t.id === saved.task?.id) as
+      | (TaskRow & { notifyOnComplete?: boolean })
+      | undefined;
+    expect(row?.notifyOnComplete).toBe(false);
+  }, 60_000);
 });
 
 describe("T-21 · el disparo con la bóveda bloqueada y tras desbloquear", () => {
@@ -238,6 +271,9 @@ describe("T-21 · el disparo con la bóveda bloqueada y tras desbloquear", () =>
       isModelReady: () => flags.model,
       lang: () => "es",
       strings: () => ({}),
+      // Cura 4 de la ronda 4: la puerta del aviso de fin
+      // de tarea entra en las dependencias del disparador.
+      noticeGate: async () => ({ withText: true, familyTitle: "Tareas", genericBody: "Una tarea terminó." }),
     });
     // Bloqueada: ni una corrida parcial.
     expect(await runTaskPassOnce()).toBe(0);

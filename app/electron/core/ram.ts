@@ -79,6 +79,24 @@ export const DESKTOP_UBATCH = 512;
 export const KV_FP16_BYTES = 2;
 export const KV_Q8_BYTES = 1;
 
+/**
+ * El tipo de KV con el que un contexto nace (VEL-3B, KV por
+ * plan): "F16" es el defecto de llama.cpp y el tipo rápido en
+ * CPU; "Q8_0" es el par homogéneo comprimido, que parte la KV
+ * por la mitad y en esta pila CPU cuesta velocidad de
+ * evaluación (medido en la parada de VEL-3: el par universal
+ * triplicaba la espera de cada prompt largo). Por eso el tipo
+ * no es universal: lo declara el plan. Verde y amarillo de
+ * peldaño nacen F16; solo el amarillo que únicamente cabe en
+ * el suelo nace Q8_0, y su plan lo dice.
+ */
+export type KvCacheType = "F16" | "Q8_0";
+
+/** Bytes por elemento de un tipo de KV declarado. */
+export function kvBytesPerElement(type: KvCacheType): number {
+  return type === "Q8_0" ? KV_Q8_BYTES : KV_FP16_BYTES;
+}
+
 /** Escalera de contexto de escritorio, de mayor a menor. */
 export const DESKTOP_CONTEXT_LADDER: readonly number[] = [
   32768, 16384, 8192, 6144, 4096, 3072, 2048,
@@ -211,47 +229,119 @@ export interface ContextPlan {
   budgetBytes: number;
   /** Qué se degradó y por qué, en una frase; "" si el plan es el techo. */
   note: string;
+  /**
+   * El tipo de KV con el que el contexto de este plan nace
+   * (VEL-3B): la vía de carga lo recibe del plan, no lo
+   * decide por su cuenta. "Q8_0" solo en el amarillo de
+   * suelo; en el rojo es "F16" (su workingSet es el suelo
+   * en fp16 y nada llega a cargar).
+   */
+  kvCacheType: KvCacheType;
+}
+
+/**
+ * El factor del CrashGuard, saneado (ronda 9, H-1): un
+ * número finito se acota a [0, 1]; cualquier otra cosa es 1
+ * (sin factor). El factor reduce SOLO el presupuesto contra
+ * el que se juzga la cabida; nunca el techo de clase, que se
+ * deriva del presupuesto crudo, como en el móvil: la
+ * escalera baja bajo el mismo techo.
+ */
+function safetyFactor(safety: number | undefined): number {
+  return safety !== undefined && Number.isFinite(safety)
+    ? Math.min(Math.max(safety, 0), 1)
+    : 1;
+}
+
+/** La cláusula del factor en la nota del plan (la frase de memoryLadder.ts). */
+function safetyNoteClause(safety: number): string {
+  return safety < 1 ? `budget at ${Math.round(safety * 100)}% after a memory crash` : "";
+}
+
+/**
+ * El tipo de KV que corresponde a un tamaño de contexto
+ * contra el presupuesto de una foto (VEL-3B): F16 si el
+ * conjunto de trabajo en fp16 cabe a ese tamaño; Q8_0 si
+ * solo cabe con la KV comprimida (o si no cabe de ninguna
+ * manera: el intento de menor huella es el último que se
+ * prueba). Es la re-derivación que la degradación usa al
+ * bajar de peldaño: el tipo sale de esta cuenta cada vez,
+ * nunca se hereda del plan caído. Con `opts.safety` (ronda
+ * 9), el juicio corre contra el presupuesto reducido por
+ * el factor: el reintento del gestor deriva su tipo del
+ * mismo plan que juzgó, no de uno sin factor.
+ */
+export function kvCacheTypeAt(
+  spec: ModelSpec,
+  snapshot: MachineSnapshot,
+  contextSize: number,
+  opts?: { safety?: number },
+): KvCacheType {
+  const budget = availableBudgetBytes(snapshot);
+  const effectiveBudget = Math.floor(budget * safetyFactor(opts?.safety));
+  return estimateWorkingSet(spec, contextSize, KV_FP16_BYTES).totalBytes <= effectiveBudget
+    ? "F16"
+    : "Q8_0";
 }
 
 /**
  * El plan de contexto para cargar un modelo en esta máquina.
  * null si la foto no trae RAM usable: sin medición no se juzga.
+ *
+ * Con `opts.safety` (ronda 9, H-1: el factor del CrashGuard
+ * ya asentado), la cabida, el suelo q8 y los `budgetBytes`
+ * del plan se juzgan contra el presupuesto reducido por el
+ * factor, y la nota gana la cláusula del factor cuando este
+ * degrada; el techo de clase se deriva del presupuesto
+ * crudo. Sin opts, el plan es byte a byte el de siempre. Las
+ * tarjetas no pasan factor nunca: su veredicto es el de la
+ * máquina, con factor 1 (la forma de compatibility.ts del
+ * móvil); el factor es estado de la vía de carga.
  */
 export function planDesktopContext(
   spec: ModelSpec,
   snapshot: MachineSnapshot,
+  opts?: { safety?: number },
 ): ContextPlan | null {
   if (snapshot.totalRamBytes <= 0) return null;
   const budget = availableBudgetBytes(snapshot);
+  const safety = safetyFactor(opts?.safety);
+  const effectiveBudget = Math.floor(budget * safety);
   const ceiling = Math.min(spec.maxContext, ceilingForBudget(budget));
   const rungs = [ceiling, ...DESKTOP_CONTEXT_LADDER.filter((c) => c < ceiling)];
+  const clause = safetyNoteClause(safety);
+  const withClause = (base: string): string =>
+    [base, clause].filter((part) => part.length > 0).join("; ");
 
   for (const contextSize of rungs) {
     const ws = estimateWorkingSet(spec, contextSize, KV_FP16_BYTES);
-    if (ws.totalBytes <= budget) {
+    if (ws.totalBytes <= effectiveBudget) {
       return {
         contextSize,
         ceiling,
         fit: contextSize === ceiling ? "green" : "yellow",
         workingSet: ws,
-        budgetBytes: budget,
-        note:
+        budgetBytes: effectiveBudget,
+        note: withClause(
           contextSize === ceiling
             ? ""
             : `context stepped down from ${ceiling} to ${contextSize} to fit this machine's RAM`,
+        ),
+        kvCacheType: "F16",
       };
     }
   }
   // Última palabra de la vía de carga: el suelo con KV q8_0.
   const floorQ8 = estimateWorkingSet(spec, MIN_CONTEXT, KV_Q8_BYTES);
-  if (floorQ8.totalBytes <= budget) {
+  if (floorQ8.totalBytes <= effectiveBudget) {
     return {
       contextSize: MIN_CONTEXT,
       ceiling,
       fit: "yellow",
       workingSet: floorQ8,
-      budgetBytes: budget,
-      note: `fits only at the ${MIN_CONTEXT} floor with q8 KV cache`,
+      budgetBytes: effectiveBudget,
+      note: withClause(`fits only at the ${MIN_CONTEXT} floor with q8 KV cache`),
+      kvCacheType: "Q8_0",
     };
   }
   const floor = estimateWorkingSet(spec, MIN_CONTEXT, KV_FP16_BYTES);
@@ -260,9 +350,36 @@ export function planDesktopContext(
     ceiling,
     fit: "red",
     workingSet: floor,
-    budgetBytes: budget,
-    note: "does not fit even at the floor with q8 KV cache",
+    budgetBytes: effectiveBudget,
+    note: withClause("does not fit even at the floor with q8 KV cache"),
+    kvCacheType: "F16",
   };
+}
+
+export type RedSource = "device" | "moment";
+
+/**
+ * La fuente de un rojo ya juzgado (la distinción de
+ * la 0.1.116 del móvil): «device» si la foto
+ * canónica — la del total solo, sin libre ni
+ * liberable — también lo juzga rojo; «moment» si
+ * solo la foto viva lo impone. null si el plan no
+ * es rojo. La canónica nunca es peor que la viva
+ * (su presupuesto es el mayor de los dos), así que
+ * todo rojo tiene exactamente una fuente.
+ */
+export function redSourceForPlan(
+  spec: ModelSpec,
+  snapshot: MachineSnapshot,
+  plan: ContextPlan | null,
+): RedSource | null {
+  if (!plan || plan.fit !== "red") return null;
+  const canonical = planDesktopContext(spec, {
+    totalRamBytes: snapshot.totalRamBytes,
+  });
+  return canonical !== null && canonical.fit === "red"
+    ? "device"
+    : "moment";
 }
 
 /** Formato corto para diagnósticos: "5.4". */

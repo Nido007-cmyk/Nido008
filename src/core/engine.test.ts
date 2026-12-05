@@ -69,7 +69,7 @@ const entry: CatalogEntry = {
   revision: "test",
   sha256: createHash("sha256").update(payload).digest("hex"),
   role: "light",
-  note: "fixture",
+  internalNote: "fixture",
 };
 
 const dir = await mkdtemp(path.join(os.tmpdir(), "nido-engine-"));

@@ -40,7 +40,7 @@ import { PACK_ORIGIN_LABEL, type PackOrigin } from "../models/packImport.js";
 import { packFileState } from "../models/packTrust.js";
 import { salvoraNote, type SupportLang } from "../content/support.js";
 import { activeEmbeddingModel } from "../rag/embeddingSwitch.js";
-import { downloadPack, type PackDownloadResult } from "./packDownloader.js";
+import { downloadPack, removeCatalogPack, type PackDownloadResult } from "./packDownloader.js";
 import {
   importPackFromFile,
   listImportedPacks,
@@ -129,7 +129,9 @@ export async function derivePackSectionRows(
       edition: entry.license,
       state,
       canInstall: state !== "current",
-      canRemove: false,
+      // Cargo 4 · P-L1: hay fichero que retirar en todo
+      // estado que no sea «sin fichero» (available).
+      canRemove: state !== "available",
       filename: entry.filename,
       importedAt: null,
       verified: null,
@@ -186,12 +188,14 @@ export interface PackSectionDoor {
     trustedPublicKeyBase64?: string,
   ) => Promise<PackImportOutcome>;
   remove: (filename: string) => Promise<void>;
+  removeCatalog: (entry: PackCatalogEntry) => Promise<void>;
 }
 
 const realDoor: PackSectionDoor = {
   download: downloadPack,
   importFile: importPackFromFile,
   remove: removeImportedPack,
+  removeCatalog: removeCatalogPack,
 };
 
 /**
@@ -225,16 +229,23 @@ export async function importPackRow(
 }
 
 /**
- * Quitar un importado, con sus tres borrados de PI-4. En filas
- * de catálogo la acción no existe: devuelve false sin tocar
- * nada (la puerta no tiene retirada de paquetes de catálogo y
- * la superficie no la inventa).
+ * Quitar una fila, despachando por su clase: un importado,
+ * con sus tres borrados de PI-4; una fila de catálogo con
+ * fichero, por la retirada de catálogo de la puerta
+ * (Cargo 4 · P-L1: cierra el índice, borra el fichero y
+ * limpia el diario). Sin canRemove no hay acto: false sin
+ * tocar nada.
  */
 export async function removePackRow(
   row: PackSectionRow,
   door: PackSectionDoor = realDoor,
 ): Promise<boolean> {
-  if (row.kind !== "imported" || !row.canRemove) return false;
+  if (!row.canRemove) return false;
+  if (row.kind === "catalog") {
+    if (!row.entry) return false;
+    await door.removeCatalog(row.entry);
+    return true;
+  }
   await door.remove(row.key);
   return true;
 }

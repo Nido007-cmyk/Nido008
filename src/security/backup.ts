@@ -61,6 +61,7 @@ import {
 import { ROTATION_STAGING_FILE } from "./stagingSeal.js";
 import { formatMarkerPath } from "./formatMarker.js";
 import { openSecureDatabase, rawOpenEncrypted, verifyHandle } from "./secureDatabase.js";
+import { unseal } from "./appStore.js";
 import type { VaultSession } from "./vaultSession.js";
 
 export const BACKUP_FORMAT = "nido-pc-backup";
@@ -102,12 +103,20 @@ export function restoreNoticeText(): string {
  * El aviso de CREACIÓN del formato 2 (A-3): el respaldo nace cerrado
  * con su propia contraseña de respaldo, y sin ella no hay
  * recuperación posible ni restablecimiento por parte de NIDO.
+ * Enmienda del canal D-1(a) (decisión del dueño del 2026-11-26):
+ * el aviso dice ahora la verdad entera de la llave maestra, que
+ * con el canal la contraseña del respaldo TAMBIÉN es la vuelta
+ * cuando la de la bóveda se olvida; se guarda con el mismo
+ * cuidado que la de la bóveda. La enmienda entra sin caso nuevo:
+ * la batería de textos del respaldo la cobra por igualdad.
  */
 export function backupCreationNoticeText(): string {
   return (
     "Este respaldo queda cerrado con su propia contraseña de respaldo: sin ella, el fichero no se abre " +
-    "y los datos no se pueden recuperar. Guárdala en un sitio seguro: NIDO no la conoce y no puede " +
-    "restablecerla. Quien tenga el fichero sin la contraseña no puede leer nada de lo que lleva."
+    "y los datos no se pueden recuperar. Con ella se puede restaurar todo, también si olvidas la " +
+    "contraseña de la bóveda: guárdala con el mismo cuidado que la de la bóveda, en un sitio seguro. " +
+    "NIDO no la conoce y no puede restablecerla. Quien tenga el fichero sin la contraseña no puede " +
+    "leer nada de lo que lleva."
   );
 }
 
@@ -179,6 +188,37 @@ export interface BackupManifestV1 {
 }
 
 const sha256Hex = (buf: Buffer) => createHash("sha256").update(buf).digest("hex");
+
+/**
+ * Los compañeros sellados (cura 1 de la caza post-E12,
+ * ronda 2; hallazgo 9): lo que la DEK sella FUERA de las
+ * bases. El historial entero, los ajustes y su marcador
+ * (los escribe el adaptador de `fileSystem.ts`, que sella
+ * todo lo que escribe) y el almacén seguro (un fichero
+ * por alias bajo `secure-store/`, con la regex del propio
+ * almacén, `keyManager.ts`). Censado el árbol, ese es el
+ * conjunto entero: `models/settings.ts` es el único
+ * consumidor del adaptador. Sin viajar en el respaldo,
+ * una restauración con otra DEK los dejaba sellados con
+ * la clave vieja y nadie volvía a abrirlos.
+ */
+const SEALED_COMPANIONS = [
+  "store/conversations.sealed",
+  "store/settings.json",
+  "store/settings-recovered.json",
+] as const;
+const SECURE_STORE_PREFIX = "store/secure-store/";
+const SECURE_STORE_ALIAS = /^[A-Za-z0-9_]+$/;
+
+/** ¿Es esta ruta efectiva uno de los compañeros sellados, en su forma exacta? */
+function isSealedCompanion(eff: string): boolean {
+  if ((SEALED_COMPANIONS as readonly string[]).includes(eff)) return true;
+  if (eff.startsWith(SECURE_STORE_PREFIX) && eff.endsWith(".sealed")) {
+    const alias = eff.slice(SECURE_STORE_PREFIX.length, -".sealed".length);
+    return SECURE_STORE_ALIAS.test(alias);
+  }
+  return false;
+}
 
 /**
  * La regla de UN segmento de nombre de entrada (la constante de
@@ -369,11 +409,43 @@ export async function createBackup(opts: {
   for (const name of dbNames) {
     const dbPath = path.join(dir, name);
     const db = openSecureDatabase(dbPath, dek);
-    db.pragma("wal_checkpoint(TRUNCATE)");
+    // El resultado del checkpoint se cobra (cura 5 de
+    // la ronda 2, hallazgo 13): la pragma devuelve su
+    // fila (busy, log, checkpointed) y un busy distinto
+    // de cero dice que una lectura en curso retiene la
+    // cola del -wal, así que los bytes a copiar NO son
+    // la base entera y sus huellas mentirían. Sin
+    // checkpoint completo no nace contenedor.
+    const rows = db.pragma("wal_checkpoint(TRUNCATE)") as Array<{ busy: number }>;
     db.close();
+    if (!rows[0] || rows[0].busy !== 0) {
+      throw new BackupError(
+        `el respaldo no pudo fijar la base entera: hay una lectura en curso sobre ${name}`,
+      );
+    }
     addFile(dbPath, name);
     const marker = formatMarkerPath(dbPath);
     if (existsSync(marker)) addFile(marker, `${name}.format.json`);
+  }
+  // Los compañeros sellados viajan también (cura 1,
+  // hallazgo 9): el respaldo es completo y
+  // autoconsistente, y restaurar con otra DEK ya no deja
+  // el historial, los ajustes ni el almacén seguro
+  // sellados con una clave que la bóveda ya no guarda.
+  // Viaja cada compañero que exista, con su ruta relativa
+  // a la base, la misma gramática de entradas que las
+  // bases; el almacén seguro se censa al crear (los alias
+  // ya los validó la casa al escribirlos).
+  const addCompanion = (rel: string) => {
+    const abs = path.join(dir, rel);
+    if (existsSync(abs)) addFile(abs, rel);
+  };
+  for (const rel of SEALED_COMPANIONS) addCompanion(rel);
+  const secureDir = path.join(dir, SECURE_STORE_PREFIX);
+  if (existsSync(secureDir)) {
+    for (const name of readdirSync(secureDir).sort()) {
+      if (name.endsWith(".sealed")) addCompanion(`${SECURE_STORE_PREFIX}${name}`);
+    }
   }
   const manifest: BackupManifest = {
     format: BACKUP_FORMAT,
@@ -402,6 +474,128 @@ export async function createBackup(opts: {
  * El resultado declara si el respaldo era de la vía legada
  * (`legacyCleartextKey`): un v1 trae su clave en claro y se dice.
  */
+/**
+ * Cura 2 de la ronda 2 (H-10): el diario durable de la
+ * restauración, en la bóveda. Se escribe ANTES de la
+ * primera sustitución, junto a la copia del blob previo,
+ * y se borra en el punto de compromiso: si el proceso
+ * muere entre medias, el diario queda y la recuperación
+ * del arranque (`recoverPendingRestore`) deshace la
+ * sustitución a medias con la misma red que el rollback
+ * en proceso, en vez de dejar `.pre-restore-bak`
+ * huérfanos que ningún código recogía.
+ */
+export const RESTORE_JOURNAL_FILE = "restore-journal.json";
+
+interface RestoreJournalEntry {
+  path: string;
+  hadOriginal: boolean;
+  sha256: string | null;
+}
+
+interface RestoreJournal {
+  stamp: string;
+  entries: RestoreJournalEntry[];
+  hadBlob: boolean;
+  blobSha256: string | null;
+}
+
+/**
+ * El censo de huérfanas de la restauración (M-3),
+ * extraído en la cura 4 de la ronda 2 (H-12) para que
+ * la restauración y el pre-vuelo de la carcasa corran
+ * EL MISMO censo: una base gestionada del destino que
+ * no viaja en el respaldo, y cada compañero sellado que
+ * el destino guarda y el respaldo no trae. Base
+ * gestionada = fichero con su marcador
+ * `<base>.format.json` al lado; no lo son la bóveda, el
+ * staging de rotación ni los restos de operaciones
+ * (temporales y respaldos de la propia restauración).
+ * El escaneo corre SOBRE LA BASE: la recorre y recorre
+ * cada subdirectorio inmediato (UN nivel: store/,
+ * knowledge/ y la propia vault/), saltando los nombres
+ * que empiezan por punto (los temporales de la casa,
+ * `.restore-check-…` entre ellos). La identidad de una
+ * base gestionada es su ruta relativa a la base con
+ * `/`, y el rechazo la nombra por ella
+ * (`knowledge/nido_knowledge.db`); las exclusiones de
+ * siempre se aplican al SEGMENTO FINAL del nombre, y
+ * la definición de base gestionada no cambia.
+ */
+export function findRestoreOrphans(
+  dir: string,
+  restoredNames: ReadonlySet<string>,
+  restoredEntries: ReadonlySet<string>,
+): string[] {
+  const orphans: string[] = [];
+  const scanLevel = (absDir: string, prefix: string) => {
+    for (const name of readdirSync(absDir)) {
+      if (!name.endsWith(".format.json")) continue;
+      const base = name.slice(0, -".format.json".length);
+      if (base === VAULT_BLOB_FILE || base === ROTATION_STAGING_FILE) continue;
+      if (base.endsWith(".pre-restore-bak") || base.includes(".tmp-") || base.includes(".restore-tmp-")) continue;
+      if (!existsSync(path.join(absDir, base))) continue;
+      const identity = prefix + base;
+      if (!restoredNames.has(identity)) orphans.push(identity);
+    }
+  };
+  scanLevel(dir, "");
+  for (const dent of readdirSync(dir, { withFileTypes: true })) {
+    if (dent.name.startsWith(".")) continue;
+    if (dent.isDirectory()) scanLevel(path.join(dir, dent.name), `${dent.name}/`);
+  }
+  // Los compañeros (cura 1, hallazgo 9, la doctrina M-3
+  // aplicada al conjunto entero): un compañero sellado
+  // que el destino guarda y el respaldo no trae quedaría
+  // sellado con la DEK vieja al re-envolver la custodia,
+  // ilegible para siempre y sin aviso. Se nombra con la
+  // misma salida que las bases. Consecuencia deliberada:
+  // un respaldo viejo, creado antes de que los
+  // compañeros viajaran, ya no restaura sobre una bóveda
+  // con historial sin nombrar el coste.
+  for (const rel of SEALED_COMPANIONS) {
+    if (existsSync(path.join(dir, rel)) && !restoredEntries.has(rel)) orphans.push(rel);
+  }
+  const secureDirDest = path.join(dir, SECURE_STORE_PREFIX);
+  if (existsSync(secureDirDest)) {
+    for (const name of readdirSync(secureDirDest).sort()) {
+      if (!name.endsWith(".sealed")) continue;
+      const rel = `${SECURE_STORE_PREFIX}${name}`;
+      if (!restoredEntries.has(rel)) orphans.push(rel);
+    }
+  }
+  return orphans;
+}
+
+/** El texto entero del rechazo por huérfanas, el que el núcleo nombra. */
+export function restoreOrphansMessage(orphans: readonly string[]): string {
+  return (
+    `el destino guarda bases que no vienen en el respaldo: ${orphans.join(", ")}. ` +
+    "Si se restaura, esas bases quedan ilegibles para siempre: su clave deja de guardarla la bóveda. " +
+    "Inclúyelas en el respaldo o apártalas a mano antes de restaurar."
+  );
+}
+
+/**
+ * El censo de huérfanas de un manifiesto, para el
+ * pre-vuelo (cura 4 de la ronda 2): resuelve los
+ * nombres del manifiesto a sus rutas efectivas (Forma
+ * A, sin la validación estricta de restoreBackup, que
+ * sigue siendo la red) y corre el mismo censo que la
+ * restauración.
+ */
+export function censusManifestOrphans(
+  dir: string,
+  manifest: BackupManifest | BackupManifestV1,
+): string[] {
+  const entries = manifest.entries.map((entry) => {
+    const canonical = entryPathSegments(entry.path).join("/");
+    return canonical.startsWith("../") ? canonical.slice(3) : canonical;
+  });
+  const dbNames = entries.filter((p) => !p.endsWith(".format.json") && !isSealedCompanion(p));
+  return findRestoreOrphans(dir, new Set(dbNames), new Set(entries));
+}
+
 export async function restoreBackup(opts: {
   srcPath: string;
   /** La base (userData): los nombres del respaldo resuelven dentro de ella. */
@@ -477,7 +671,10 @@ export async function restoreBackup(opts: {
     effective.set(eff, payloads.get(canonical) as Buffer);
     effectiveOrder.push(eff);
   }
-  const dbEffective = effectiveOrder.filter((p) => !p.endsWith(".format.json"));
+  const dbEffective = effectiveOrder.filter(
+    (p) => !p.endsWith(".format.json") && !isSealedCompanion(p),
+  );
+  const companionEffective = effectiveOrder.filter((p) => isSealedCompanion(p));
 
   // LISTA BLANCA (arreglo ATAQUE4-P5, de D-7/F-13d): solo se escriben
   // las bases del respaldo y los marcadores de formato DE esas bases.
@@ -494,8 +691,15 @@ export async function restoreBackup(opts: {
       if (!effective.has(base)) {
         throw new BackupError(`el respaldo trae el marcador ${eff} sin su base: fuera de la lista blanca`);
       }
+    } else if (isSealedCompanion(eff)) {
+      // Los compañeros sellados se admiten en su forma
+      // exacta (cura 1, hallazgo 9): los tres nombrados,
+      // literales, y los del almacén seguro con el alias
+      // cobrado contra la regex del propio almacén. Un
+      // `.sealed` en cualquier otra forma no se abre.
     } else if (
       eff.endsWith(".json") ||
+      eff.endsWith(".sealed") ||
       eff.endsWith("-wal") ||
       eff.endsWith("-shm") ||
       eff.endsWith("-journal")
@@ -510,42 +714,14 @@ export async function restoreBackup(opts: {
   // la clave de esa base dejaría de guardarla nadie, ilegible para
   // siempre y sin aviso. Se detecta AQUÍ, antes de abrir una sola
   // base, y se rechaza nombrándola una a una con su salida: la app
-  // nunca la borra ni la re-cifra por su cuenta. Base gestionada =
-  // fichero con su marcador `<base>.format.json` al lado; no lo son
-  // la bóveda, el staging de rotación ni los restos de operaciones
-  // (temporales y respaldos de la propia restauración). El escaneo
-  // corre SOBRE LA BASE: la recorre y recorre cada subdirectorio
-  // inmediato (UN nivel: store/, knowledge/ y la propia vault/),
-  // saltando los nombres que empiezan por punto (los temporales
-  // de la casa, `.restore-check-…` entre ellos). La identidad de
-  // una base gestionada es su ruta relativa a la base con `/`, y
-  // el rechazo la nombra por ella (`knowledge/nido_knowledge.db`);
-  // las exclusiones de siempre se aplican al SEGMENTO FINAL del
-  // nombre, y la definición de base gestionada no cambia.
-  const restoredNames = new Set(dbEffective);
-  const orphans: string[] = [];
-  const scanLevel = (absDir: string, prefix: string) => {
-    for (const name of readdirSync(absDir)) {
-      if (!name.endsWith(".format.json")) continue;
-      const base = name.slice(0, -".format.json".length);
-      if (base === VAULT_BLOB_FILE || base === ROTATION_STAGING_FILE) continue;
-      if (base.endsWith(".pre-restore-bak") || base.includes(".tmp-") || base.includes(".restore-tmp-")) continue;
-      if (!existsSync(path.join(absDir, base))) continue;
-      const identity = prefix + base;
-      if (!restoredNames.has(identity)) orphans.push(identity);
-    }
-  };
-  scanLevel(dir, "");
-  for (const dent of readdirSync(dir, { withFileTypes: true })) {
-    if (dent.name.startsWith(".")) continue;
-    if (dent.isDirectory()) scanLevel(path.join(dir, dent.name), `${dent.name}/`);
-  }
+  // nunca la borra ni la re-cifra por su cuenta. El censo vive en
+  // findRestoreOrphans (extraído en la cura 4 de la ronda 2 para
+  // que el pre-vuelo de la carcasa lo corra antes de desmontar;
+  // esta comprobación del núcleo no se retira: es la red bajo el
+  // pre-vuelo).
+  const orphans = findRestoreOrphans(dir, new Set(dbEffective), new Set(effectiveOrder));
   if (orphans.length > 0) {
-    throw new BackupError(
-      `el destino guarda bases que no vienen en el respaldo: ${orphans.join(", ")}. ` +
-        "Si se restaura, esas bases quedan ilegibles para siempre: su clave deja de guardarla la bóveda. " +
-        "Inclúyelas en el respaldo o apártalas a mano antes de restaurar.",
-    );
+    throw new BackupError(restoreOrphansMessage(orphans));
   }
 
   // Verificación previa: cada base abre con la clave del respaldo,
@@ -572,6 +748,19 @@ export async function restoreBackup(opts: {
         throw new BackupError(`la base ${eff} del respaldo no abre con su clave: ${(err as Error).message}`);
       }
     }
+    // Cada compañero se desella EN MEMORIA con la DEK
+    // restaurada, sin fichero (cura 1, hallazgo 9): un
+    // compañero que no abre rechaza la restauración
+    // entera aquí, en el pre-vuelo, antes de tocar el
+    // destino — nunca tras sustituir, cuando su silencio
+    // era la pérdida.
+    for (const eff of companionEffective) {
+      try {
+        unseal(restoredDek, effective.get(eff) as Buffer);
+      } catch (err) {
+        throw new BackupError(`el compañero ${eff} del respaldo no abre con su clave: ${(err as Error).message}`);
+      }
+    }
   } finally {
     rmSync(checkRoot, { recursive: true, force: true });
   }
@@ -591,8 +780,39 @@ export async function restoreBackup(opts: {
   const backups: SubBackup[] = [];
   const blobPath = vaultBlobPath(vaultDir);
   const prevBlobRaw = existsSync(blobPath) ? readFileSync(blobPath) : null;
+  const journalPath = path.join(vaultDir, RESTORE_JOURNAL_FILE);
+  const blobBakPath = `${blobPath}.pre-restore-bak`;
   let provider: KeyCustodyProvider;
   try {
+    // El diario y la copia del blob se escriben ANTES de
+    // la primera sustitución (H-10): la copia primero y el
+    // diario después, porque el diario es la marca de que
+    // la recuperación es posible. Si el proceso muere tras
+    // este punto, el arranque deshace con el diario.
+    if (prevBlobRaw) {
+      writeFileDurable(blobBakPath, prevBlobRaw, {
+        tmpPath: `${blobBakPath}.tmp-${process.pid}`,
+        mode: 0o600,
+      });
+    }
+    const journal: RestoreJournal = {
+      stamp,
+      entries: effectiveOrder.map((eff) => {
+        const dest = path.join(dir, eff);
+        const had = existsSync(dest);
+        return {
+          path: eff,
+          hadOriginal: had,
+          sha256: had ? sha256Hex(readFileSync(dest)) : null,
+        };
+      }),
+      hadBlob: prevBlobRaw !== null,
+      blobSha256: prevBlobRaw ? sha256Hex(prevBlobRaw) : null,
+    };
+    writeFileDurable(journalPath, Buffer.from(JSON.stringify(journal), "utf8"), {
+      tmpPath: `${journalPath}.tmp-${process.pid}`,
+      mode: 0o600,
+    });
     for (const eff of effectiveOrder) {
       const dest = path.join(dir, eff);
       // El área de la ruta efectiva puede no existir en una base
@@ -642,12 +862,21 @@ export async function restoreBackup(opts: {
     } else {
       rmSync(blobPath, { force: true });
     }
+    // El rollback en proceso ya deshizo todo: el diario y
+    // la copia del blob sobran (H-10).
+    rmSync(journalPath, { force: true });
+    rmSync(blobBakPath, { force: true });
     throw new BackupError(`la restauración falló y se deshizo: ${(err as Error).message}`);
   }
   for (const { bak, sidecars } of backups) {
     if (bak) rmSync(bak, { force: true });
     for (const { bak: sidecarBak } of sidecars) rmSync(sidecarBak, { force: true });
   }
+  // Punto de compromiso (H-10): la restauración quedó
+  // entera, así que el diario y la copia del blob se
+  // borran con los respaldos por fichero.
+  rmSync(journalPath, { force: true });
+  rmSync(blobBakPath, { force: true });
   if (session && !session.locked) session.adoptDek(restoredDek);
   // El resultado DECLARA el nivel de custodia con el que se re-envolvió
   // (ATAQUE4-P8, de D-9/H-08): si este PC solo tiene contraseña y el
@@ -655,4 +884,105 @@ export async function restoreBackup(opts: {
   // si el respaldo era de la vía legada (A-3): un v1 traía su clave en
   // claro dentro del fichero, y quien restaura tiene que saberlo.
   return { restored: dbEffective, custodyLevel: provider.id, legacyCleartextKey };
+}
+
+/**
+ * La recuperación del arranque de una restauración
+ * cortada (H-10), en la forma de recoverPendingRotation:
+ * sin diario, "none" y ni un byte tocado. Con diario, la
+ * validación corre ENTERA antes de tocar nada: una
+ * entrada sustituida sin su `.pre-restore-bak`, o una
+ * entrada que el diario dice intacta y no casa con su
+ * huella, detiene la recuperación con error nombrado y
+ * el diario en su sitio (fail-closed: se prefiere una
+ * casa parada y nombrada a una casa adivinada). Validado
+ * todo, el rollback corre en reversa con la misma red
+ * que el rollback en proceso — principal, sidecars y el
+ * blob desde su copia — y el diario y la copia se borran
+ * al cerrar: "recovered".
+ */
+export async function recoverPendingRestore(opts: {
+  dir: string;
+  vaultDir: string;
+}): Promise<"none" | "recovered"> {
+  const { dir, vaultDir } = opts;
+  const journalPath = path.join(vaultDir, RESTORE_JOURNAL_FILE);
+  if (!existsSync(journalPath)) return "none";
+  let journal: RestoreJournal;
+  try {
+    journal = JSON.parse(readFileSync(journalPath, "utf8")) as RestoreJournal;
+    if (!Array.isArray(journal.entries)) throw new Error("sin entradas");
+  } catch (err) {
+    throw new BackupError(
+      `el diario de la restauración cortada no se puede leer: ${(err as Error).message}`,
+    );
+  }
+  const blobPath = vaultBlobPath(vaultDir);
+  const blobBakPath = `${blobPath}.pre-restore-bak`;
+  const SIDECAR_SUFFIXES = ["-wal", "-shm", "-journal"] as const;
+  interface Plan {
+    dest: string;
+    bak: string | null;
+    substituted: boolean;
+    hadOriginal: boolean;
+  }
+  // Validación entera antes de tocar: por entrada, o su
+  // respaldo está al lado, o el fichero vigente ES el
+  // original del diario, byte a byte.
+  const plans: Plan[] = [];
+  for (const entry of journal.entries) {
+    const dest = path.join(dir, entry.path);
+    const bak = `${dest}.pre-restore-bak`;
+    const hasBak = existsSync(bak);
+    const current = existsSync(dest) ? readFileSync(dest) : null;
+    if (!entry.hadOriginal) {
+      // Sin original: lo que haya en el destino es
+      // restaurado y se borra; nada que validar.
+      plans.push({ dest, bak: hasBak ? bak : null, substituted: true, hadOriginal: false });
+      continue;
+    }
+    if (hasBak) {
+      plans.push({ dest, bak, substituted: true, hadOriginal: true });
+      continue;
+    }
+    if (!current || sha256Hex(current) !== entry.sha256) {
+      throw new BackupError(
+        `la restauración cortada dejó ${entry.path} sustituido sin su respaldo: no se adivina, se detiene`,
+      );
+    }
+    plans.push({ dest, bak: null, substituted: false, hadOriginal: true });
+  }
+  // El blob: con su copia al lado se repone de ella; sin
+  // copia, el vigente tiene que ser el del diario.
+  const blobBak = existsSync(blobBakPath) ? readFileSync(blobBakPath) : null;
+  if (journal.hadBlob && !blobBak) {
+    const currentBlob = existsSync(blobPath) ? readFileSync(blobPath) : null;
+    if (!currentBlob || sha256Hex(currentBlob) !== journal.blobSha256) {
+      throw new BackupError(
+        "la restauración cortada dejó el blob de custodia sustituido sin su copia: no se adivina, se detiene",
+      );
+    }
+  }
+  // Rollback en reversa: fuera lo restaurado, vuelta a lo
+  // guardado (principal y sidecars), y el blob desde su
+  // copia si la hay.
+  for (const plan of [...plans].reverse()) {
+    if (!plan.substituted) continue;
+    rmSync(plan.dest, { force: true });
+    for (const suffix of SIDECAR_SUFFIXES) {
+      const src = `${plan.dest}${suffix}`;
+      const sidecarBak = `${src}.pre-restore-bak`;
+      if (existsSync(sidecarBak)) moveDurable(sidecarBak, src);
+      else rmSync(src, { force: true });
+    }
+    if (plan.bak && existsSync(plan.bak)) moveDurable(plan.bak, plan.dest);
+  }
+  if (blobBak) {
+    writeFileDurable(blobPath, blobBak, { tmpPath: `${blobPath}.tmp-${process.pid}` });
+    rmSync(blobBakPath, { force: true });
+  } else if (!journal.hadBlob) {
+    rmSync(blobPath, { force: true });
+  }
+  rmSync(journalPath, { force: true });
+  return "recovered";
 }

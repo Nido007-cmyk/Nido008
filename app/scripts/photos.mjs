@@ -130,6 +130,19 @@ const GUION = [
     ["foto-3-panel-fuentes.png", "3", "Daylight", "principal"],
     ["foto-4-regimen-medio.png", "4", "Daylight", "principal"],
     ["foto-6-pastilla-emergencia.png", "6", "Daylight", "principal"],
+    // UI-16: las ocho tomas del régimen estrecho, del
+    // segmento final de la fase principal (el chat a
+    // 640 con el cajón cerrado y abierto, a 720, a 799
+    // y a 800 de borde, Ajustes y Modelos a 640 y el
+    // panel a pantalla completa a 640).
+    ["foto-ui16-chat-640.png", "16.1", "Daylight", "principal"],
+    ["foto-ui16-chat-640-cajon.png", "16.2", "Daylight", "principal"],
+    ["foto-ui16-chat-720.png", "16.3", "Daylight", "principal"],
+    ["foto-ui16-chat-799.png", "16.4", "Daylight", "principal"],
+    ["foto-ui16-chat-800.png", "16.5", "Daylight", "principal"],
+    ["foto-ui16-ajustes-640.png", "16.6", "Daylight", "principal"],
+    ["foto-ui16-modelos-640.png", "16.7", "Daylight", "principal"],
+    ["foto-ui16-panel-640.png", "16.8", "Daylight", "principal"],
 ];
 
 function writeIndice(summary) {

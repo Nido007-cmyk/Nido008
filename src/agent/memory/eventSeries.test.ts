@@ -285,3 +285,20 @@ describe("CARGO-2 · eventSeries, el motor de ocurrencias", () => {
     }
   });
 });
+
+describe("Cura 3 de la ronda 4 · la regla guardada con partes no interpretadas no se degrada", () => {
+  it("la guardada con BYDAY no se interpreta: parseStoredRule devuelve null y el evento cae a único", () => {
+    expect(parseStoredRule("FREQ=WEEKLY;BYDAY=MO,WE,FR")).toBeNull();
+  });
+
+  it("la guardada con INTERVAL=2 tampoco: null, la misma forma", () => {
+    expect(parseStoredRule("FREQ=WEEKLY;INTERVAL=2")).toBeNull();
+  });
+
+  it("guarda · la guardada con INTERVAL=1 sí se interpreta: la regla sale intacta", () => {
+    const rule = parseStoredRule("FREQ=WEEKLY;INTERVAL=1;COUNT=4");
+    expect(rule).not.toBeNull();
+    expect(rule?.repeat).toBe("week");
+    expect(rule?.count).toBe(4);
+  });
+});

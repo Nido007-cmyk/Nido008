@@ -66,7 +66,7 @@ vi.mock("../inference/LlamaEngine.js", () => ({
       if (!cur) throw new Error("corrida sin caso activo");
       const { kase, arm } = cur;
       if (
-        p.includes("Break this research question into") ||
+        p.includes("Split this research question into") ||
         p.includes("Divide esta pregunta de investigación en") ||
         p.includes("Divida esta pergunta de pesquisa em")
       ) {

@@ -60,7 +60,7 @@ const tinyModel: CatalogEntry = {
   revision: "test",
   sha256: sha(payload),
   role: "light",
-  note: "fixture",
+  internalNote: "fixture",
 };
 
 describe("paso 3 · censo de modelos", () => {

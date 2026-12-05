@@ -47,23 +47,28 @@
  */
 
 import { mkdir } from "node:fs/promises";
+import { networkAudit, sanitizeEndpoint } from "../../src/privacy/networkAudit.js";
 import { DESKTOP_CATALOG, type CatalogEntry } from "./core/catalog.js";
 import {
+  deleteInstalledModel,
   discardDownload,
   downloadModel,
   DownloadPaused,
   type DownloadOptions,
   type DownloadResult,
 } from "./core/download.js";
-import { LocalEngine } from "./core/engine.js";
+import { LocalEngine, type LoadReadback } from "./core/engine.js";
 import { censusModels, type DiskState } from "./core/library.js";
 import { LoadRefusal } from "./core/loadPath.js";
 import { canonicalBudgetBytes, machineSnapshot } from "./core/machine.js";
 import { deriveCards, type ModelCard, type ModelTransfer } from "./core/modelCards.js";
 import {
   estimateWorkingSet,
+  kvBytesPerElement,
+  kvCacheTypeAt,
   MIN_CONTEXT,
   planDesktopContext,
+  type KvCacheType,
   type MachineSnapshot,
 } from "./core/ram.js";
 
@@ -77,6 +82,35 @@ export interface EngineLike {
    * suyo): manda sobre el pedido para la huella del residente.
    */
   contextSize?: number;
+  /**
+   * La lectura de vuelta de la carga (VEL-1/VEL-3B/VEL-4),
+   * cuando el motor la expone: de ella asienta el gestor la
+   * aceleración que la medición de G-1 enseña. Sin ella, la
+   * medición deja esos campos a null (el hueco declarado).
+   */
+  loadReadback?: LoadReadback | null;
+}
+
+/**
+ * G-1: una medición de carga tal como la enseña la ficha:
+ * cuánto ocupó el modelo en memoria al cargarlo en ESTA
+ * computadora (el delta de RSS muestreado en activate()) y
+ * el contexto real con el que cargó. gpuLayers y
+ * flashAttention los llena VEL-4 desde la lectura de
+ * vuelta del motor (las capas que resolvió y la flash
+ * attention del contexto que corrió; «auto» resuelto
+ * cuenta como verdadera, porque la librería la aplica
+ * cuando el modelo la soporta): la superficie pinta la
+ * fila de aceleración solo cuando dejan de ser null, y
+ * sin lectura del motor quedan a null, el hueco declarado.
+ */
+export interface LoadMeasurement {
+  modelId: string;
+  ts: number;
+  memoryBytes: number;
+  contextSize: number;
+  gpuLayers: number | null;
+  flashAttention: boolean | null;
 }
 
 /** La causa honesta de un error de tarjeta (mapa D-8.2). */
@@ -94,9 +128,14 @@ export interface CardError {
 }
 
 export interface ModelManagerDeps {
-  loadEngine: (entry: CatalogEntry, contextSize: number) => Promise<EngineLike>;
+  loadEngine: (
+    entry: CatalogEntry,
+    contextSize: number,
+    kvCacheType: KvCacheType,
+  ) => Promise<EngineLike>;
   download: (entry: CatalogEntry, opts: DownloadOptions) => Promise<DownloadResult>;
   discard: (entry: CatalogEntry) => Promise<void>;
+  deleteInstalled: (entry: CatalogEntry) => Promise<void>;
   census: () => Promise<Map<string, DiskState>>;
   snapshot: () => MachineSnapshot;
   rssBytes: () => number;
@@ -107,11 +146,57 @@ export interface ModelManagerDeps {
    * sin cablear, el gestor se comporta exactamente como siempre.
    */
   onRecycle?: (info: { coldBaseRssBytes: number; residueBytes: number; switches: number; recycledCount: number }) => void;
+  /**
+   * La costura de prueba de la guarda de atasco (A-U4,
+   * hueco nº 2 de rivales): el plazo de inactividad de una
+   * descarga antes de pausarla. Opcional: producción usa
+   * DOWNLOAD_INACTIVITY_TIMEOUT_MS (60 s), la forma del
+   * móvil («override for tests; production uses 60s»).
+   */
+  inactivityTimeoutMs?: number;
+  /**
+   * G-1: el asiento de una medición de carga. El gestor lo
+   * invoca en el único sitio donde una carga tiene éxito,
+   * con la medición ya guardada en su mapa de sesión.
+   * Opcional: sin cablear, la medición vive solo en la
+   * sesión (el defecto de open() es un no-op).
+   */
+  recordLoadMeasurement?: (m: LoadMeasurement) => void;
+  /**
+   * G-1: el lector de las mediciones guardadas, para
+   * hidratar el mapa de sesión al abrir (la última por
+   * modelo). Opcional: el defecto de open() es lista vacía.
+   */
+  loadMeasurements?: () => Promise<LoadMeasurement[]>;
+  /**
+   * H-1 (ronda 9): el factor del CrashGuard para el plan de
+   * cada activación. La fachada es la dueña del registro; el
+   * gestor solo pide el factor ya asentado por esta costura
+   * y planea con él, nunca abre el fichero. Opcional: sin
+   * cablear, el factor es 1 y el plan es el de siempre.
+   */
+  crashSafety?: () => number;
 }
 
 /** El disparador firmado de la válvula M-02 (apertura §3.3). */
 export const RECYCLE_RESIDUE_BYTES = 256 * 1024 * 1024;
 export const RECYCLE_MIN_SWITCHES = 4;
+
+/**
+ * A-U4 (hueco nº 2 de rivales, dirimen DIRIMEN-AU4-HUECO2):
+ * el plazo de inactividad de una descarga. Si en este
+ * tiempo la transferencia no da ni un byte de progreso,
+ * el vigilante de downloadNow aborta el controlador y la
+ * descarga se asienta pausada con su parcial contado (el
+ * desenlace de DownloadPaused, con el `.part` conservado
+ * para continuar), en vez de quedar en «descargando» para
+ * siempre. Es la forma del móvil publicado (su guarda de
+ * atasco sin bytes, del arreglo que la auditoría de
+ * rivales cobró en Ollama v0.32.3): 60 s sin progreso,
+ * rearmado en cada progreso, y la pausa conserva el
+ * parcial y puede continuar.
+ */
+export const DOWNLOAD_INACTIVITY_TIMEOUT_MS = 60_000;
 
 interface Resident {
   entry: CatalogEntry;
@@ -142,6 +227,21 @@ export function classifyError(err: unknown): CardError {
   return { kind: "engine", message: err instanceof Error ? err.message : String(err) };
 }
 
+/**
+ * El rechazo nombrado del borrado de un modelo instalado
+ * (UI-4): el gestor no enseña mensajes crudos; el canal
+ * traduce esta razón a la suya (`reason`), en la forma de
+ * `LoadRefusal` del núcleo.
+ */
+export class ModelDeleteRefusal extends Error {
+  readonly reason: string;
+  constructor(reason: string) {
+    super(`borrado de modelo rechazado: ${reason}`);
+    this.name = "ModelDeleteRefusal";
+    this.reason = reason;
+  }
+}
+
 export class ModelManager {
   private readonly modelsDir: string;
   private readonly deps: ModelManagerDeps;
@@ -154,6 +254,17 @@ export class ModelManager {
   /** La compuerta de arranque de la cura §6: la arma la pausa y la desarma una petición nueva. */
   private downloadsHalted = false;
   private errors = new Map<string, CardError>();
+  /** G-1: la última medición de carga por modelo (sesión sobre guardada). */
+  private measurements = new Map<string, LoadMeasurement>();
+  /**
+   * Paridad con el móvil (0.1.121 p13): el mayor contexto
+   * que cada modelo ha cargado de verdad en esta
+   * computadora, sobre todas sus mediciones guardadas.
+   * La última medición manda para la memoria; lo probado
+   * no se desdice porque una carga posterior bajara el
+   * contexto.
+   */
+  private provenMaxContext = new Map<string, number>();
   private coldBaseRssBytes = 0;
   private switches = 0;
   private recycledCount = 0;
@@ -168,9 +279,11 @@ export class ModelManager {
     deps?: Partial<ModelManagerDeps>,
   ): Promise<ModelManager> {
     const full: ModelManagerDeps = {
-      loadEngine: (entry, contextSize) => LocalEngine.load(modelsDir, entry, contextSize),
+      loadEngine: (entry, contextSize, kvCacheType) =>
+        LocalEngine.load(modelsDir, entry, contextSize, kvCacheType),
       download: (entry, opts) => downloadModel(entry, modelsDir, opts),
       discard: (entry) => discardDownload(entry, modelsDir),
+      deleteInstalled: (entry) => deleteInstalledModel(entry, modelsDir),
       // El censo del gestor es el de post-descarga: verifica
       // huellas. Con el censo de escaneo (sin huella), toda
       // tarjeta saldría «no coincide» sin que nada haya
@@ -179,6 +292,8 @@ export class ModelManager {
       census: () => censusModels(modelsDir, { verifyHashes: true }),
       snapshot: () => machineSnapshot(),
       rssBytes: () => process.memoryUsage().rss,
+      recordLoadMeasurement: () => undefined,
+      loadMeasurements: async () => [],
       ...deps,
     };
     // D-8.2: el gestor crea el directorio al abrir; el ENOENT
@@ -187,6 +302,20 @@ export class ModelManager {
     const manager = new ModelManager(modelsDir, full);
     manager.coldBaseRssBytes = full.rssBytes();
     await manager.refreshNow();
+    // G-1: el mapa de mediciones se hidrata al abrir con la
+    // última guardada de cada modelo; lo que la sesión mida
+    // después manda sobre lo hidratado. Best-effort: un
+    // lector roto deja el mapa vacío, nunca rompe la apertura.
+    try {
+      const stored = (await full.loadMeasurements?.()) ?? [];
+      for (const m of stored) {
+        manager.measurements.set(m.modelId, m);
+        const prev = manager.provenMaxContext.get(m.modelId) ?? 0;
+        if (m.contextSize > prev) manager.provenMaxContext.set(m.modelId, m.contextSize);
+      }
+    } catch {
+      /* la medición nunca rompe la apertura del gestor */
+    }
     return manager;
   }
 
@@ -306,6 +435,10 @@ export class ModelManager {
     this.transfers.set(id, { downloadedBytes: 0, paused: false });
     let lastProgress = 0;
     let controller: AbortController | undefined;
+    // La guarda de atasco (A-U4): el vigilante vive lo que
+    // la transferencia; se declara fuera del try para que
+    // el finally lo desarme en toda salida.
+    let stallTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       // La compuerta de arranque (cura §6) se cobra primero,
       // antes de crear el controlador y de invocar la
@@ -316,15 +449,52 @@ export class ModelManager {
       if (this.downloadsHalted) throw new DownloadPaused(id);
       controller = new AbortController();
       this.downloadAborts.set(id, controller);
+      // D-8: el productor del registro de red. El start vive
+      // tras la compuerta y el controlador, antes de invocar
+      // la transferencia: una descarga parada por la
+      // compuerta no asienta start, y su pausa tampoco
+      // asienta failed (el gancho del catch va en la rama
+      // no pausada, junto a errors.set; enmienda D-8 §5).
+      networkAudit.log({
+        kind: "download_start",
+        endpoint: sanitizeEndpoint(entry.sourceUrl),
+        assetId: entry.id,
+        bytesExpected: entry.fileBytes,
+        bytesReceived: 0,
+      });
+      // El vigilante se arma al arrancar y se rearma en
+      // cada progreso: solo vence si la transferencia
+      // calla el plazo entero. Al vencer aborta el
+      // controlador, y la descarga real responde con
+      // DownloadPaused conservando el `.part`: el
+      // asentamiento es el de la pausa de siempre, con
+      // sus bytes contados y sin error.
+      const inactivityMs = this.deps.inactivityTimeoutMs ?? DOWNLOAD_INACTIVITY_TIMEOUT_MS;
+      const armStallWatchdog = () => {
+        if (stallTimer) clearTimeout(stallTimer);
+        stallTimer = setTimeout(() => controller?.abort(), inactivityMs);
+      };
+      armStallWatchdog();
       const result = await this.deps.download(entry, {
         signal: controller.signal,
         onProgress: (downloadedBytes) => {
           lastProgress = downloadedBytes;
           this.transfers.set(id, { downloadedBytes, paused: false });
+          armStallWatchdog();
         },
       });
       this.transfers.delete(id);
       await this.refreshNow();
+      // D-8: el complete cobra los bytes totales del
+      // resultado verificado (también en una reanudación
+      // desde .part: los totales, no los del tramo).
+      networkAudit.log({
+        kind: "download_complete",
+        endpoint: sanitizeEndpoint(entry.sourceUrl),
+        assetId: entry.id,
+        bytesExpected: entry.fileBytes,
+        bytesReceived: result.bytes,
+      });
       return result;
     } catch (err) {
       this.transfers.delete(id);
@@ -334,9 +504,23 @@ export class ModelManager {
         this.transfers.set(id, { downloadedBytes: lastProgress, paused: true });
         throw err;
       }
-      this.errors.set(id, classifyError(err));
+      const classified = classifyError(err);
+      this.errors.set(id, classified);
+      // D-8: el failed vive aquí, en la rama no pausada del
+      // catch, con el error ya clasificado y los bytes
+      // contados hasta el corte. Un gancho en el catch en
+      // bruto asentaría cada pausa como un fallo.
+      networkAudit.log({
+        kind: "download_failed",
+        endpoint: sanitizeEndpoint(entry.sourceUrl),
+        assetId: entry.id,
+        bytesExpected: entry.fileBytes,
+        bytesReceived: lastProgress,
+        error: classified.message,
+      });
       throw err;
     } finally {
+      if (stallTimer) clearTimeout(stallTimer);
       if (controller && this.downloadAborts.get(id) === controller) this.downloadAborts.delete(id);
     }
   }
@@ -345,6 +529,28 @@ export class ModelManager {
   discard(id: string): Promise<void> {
     return this.enqueue(async () => {
       await this.deps.discard(this.entry(id));
+      this.transfers.delete(id);
+      this.errors.delete(id);
+      await this.refreshNow();
+    });
+  }
+
+  /**
+   * Borrar un modelo instalado y recuperar su disco
+   * (UI-4). Con transferencia en vuelo de ese id se
+   * rechaza: la descarga manda sobre su propio fichero.
+   * Si es el residente, se libera antes (un motor con el
+   * fichero abierto lo retiene, y en Windows el borrado
+   * fallaría).
+   */
+  deleteInstalled(id: string): Promise<void> {
+    return this.enqueue(async () => {
+      const entry = this.entry(id);
+      if (this.transfers.has(id)) {
+        throw new ModelDeleteRefusal("transfer-in-flight");
+      }
+      if (this.resident?.entry.id === id) await this.unloadResident();
+      await this.deps.deleteInstalled(entry);
       this.transfers.delete(id);
       this.errors.delete(id);
       await this.refreshNow();
@@ -361,8 +567,60 @@ export class ModelManager {
     if (this.resident?.entry.id === id) return;
     this.errors.delete(id);
 
-    // La válvula M-02, perezosa en la activación: nunca
-    // durante una generación (el gestor no genera; activa).
+    const state = this.census.get(id);
+    if (state?.kind !== "installed") {
+      const error: CardError = {
+        kind: "not-downloaded",
+        message: `«${entry.label}» aún no está descargado: la activación no descarga en silencio.`,
+      };
+      this.errors.set(id, error);
+      throw new Error(error.message);
+    }
+
+    // H-4 (ronda 9): el plan se juzga ANTES de liberar,
+    // contra la foto honesta: el libre de ahora (el
+    // saliente aún cargado, su huella todavía fuera del
+    // libre) más su crédito, contado una sola vez. Hasta
+    // aquí se descargaba primero: la foto leía un libre
+    // que ya podía traer la huella devuelta y la sumaba
+    // otra vez como liberable (el doble conteo de H-3),
+    // y un plan rojo dejaba a la persona sin el modelo
+    // que funcionaba.
+    const outgoingFootprint = this.resident?.footprintBytes;
+    const base = this.deps.snapshot();
+    const photo = machineSnapshot(outgoingFootprint, {
+      totalRamBytes: () => base.totalRamBytes,
+      freeRamBytes: () => base.freeRamBytes,
+    });
+    // H-1 (ronda 9): el plan se juzga con el factor del
+    // CrashGuard que la costura devuelve (1 sin cablear).
+    const safety = this.deps.crashSafety?.() ?? 1;
+    const plan = planDesktopContext(entry, photo, { safety });
+    if (!plan || plan.fit === "red") {
+      // H-4: si el rojo solo existe bajo el factor, el
+      // error nombra la guarda y no la máquina: afirmar
+      // de la máquina lo que es del historial sería la
+      // deshonestidad de CM-1 en esta vía.
+      const redOnlyUnderGuard =
+        plan !== null &&
+        safety < 1 &&
+        planDesktopContext(entry, photo)?.fit !== "red";
+      const error: CardError = {
+        kind: "footprint",
+        message: redOnlyUnderGuard
+          ? `«${entry.label}» no se carga tras la muerte anterior: con el presupuesto de seguridad del CrashGuard no cabe ni en su contexto mínimo.`
+          : `«${entry.label}» no cabe en la memoria de esta máquina ni en su contexto mínimo.`,
+      };
+      this.errors.set(id, error);
+      throw new Error(error.message);
+    }
+
+    // La válvula M-02 corre tras el plan: un plan rojo
+    // no paga ni el reciclado ni la descarga. Sigue
+    // siendo perezosa en la activación: nunca durante
+    // una generación (el gestor no genera; activa). Si
+    // recicla, descarga ella al residente y la descarga
+    // principal de después es un no-op en ese camino.
     const residue = this.deps.rssBytes() - this.coldBaseRssBytes;
     if (this.switches >= RECYCLE_MIN_SWITCHES && residue >= RECYCLE_RESIDUE_BYTES) {
       // M-02-P: la lectura del evento es la anterior a la
@@ -381,40 +639,23 @@ export class ModelManager {
       this.deps.onRecycle?.(info);
     }
 
-    const state = this.census.get(id);
-    if (state?.kind !== "installed") {
-      const error: CardError = {
-        kind: "not-downloaded",
-        message: `«${entry.label}» aún no está descargado: la activación no descarga en silencio.`,
-      };
-      this.errors.set(id, error);
-      throw new Error(error.message);
-    }
-
-    // El plan se juzga contra la foto con el crédito del
-    // residente saliente: su memoria vuelve al cambiar, que
-    // es exactamente lo que esta activación hace.
-    const outgoingFootprint = this.resident?.footprintBytes;
     await this.unloadResident();
-    const base = this.deps.snapshot();
-    const photo = machineSnapshot(outgoingFootprint, {
-      totalRamBytes: () => base.totalRamBytes,
-      freeRamBytes: () => base.freeRamBytes,
-    });
-    const plan = planDesktopContext(entry, photo);
-    if (!plan || plan.fit === "red") {
-      const error: CardError = {
-        kind: "footprint",
-        message: `«${entry.label}» no cabe en la memoria de esta máquina ni en su contexto mínimo.`,
-      };
-      this.errors.set(id, error);
-      throw new Error(error.message);
-    }
+
+    // G-1: la foto de antes de la carga, con el residente
+    // saliente ya descargado y el plan ya juzgado: el delta
+    // contra la foto de después de la carga es lo que el
+    // modelo ocupó al cargarlo. (La lectura de la válvula
+    // de arriba es otra foto, con otro oficio: no se toca.)
+    const rssBeforeLoad = this.deps.rssBytes();
 
     let engine: EngineLike;
     let contextSize = plan.contextSize;
+    // VEL-3B: la carga recibe el plan, no solo el contexto:
+    // el tipo de KV del primer intento es el que el plan
+    // declara.
+    let kvCacheType: KvCacheType = plan.kvCacheType;
     try {
-      engine = await this.deps.loadEngine(entry, contextSize);
+      engine = await this.deps.loadEngine(entry, contextSize, kvCacheType);
     } catch {
       // Reintento de peldaño: una sola vez, en el peldaño inferior.
       const lower = nextLowerContext(contextSize);
@@ -427,8 +668,12 @@ export class ModelManager {
         throw new Error(error.message);
       }
       contextSize = lower;
+      // VEL-3B: el tipo del reintento se RE-DERIVA para el
+      // peldaño nuevo contra la misma foto; nunca se hereda
+      // el del plan caído.
+      kvCacheType = kvCacheTypeAt(entry, photo, contextSize);
       try {
-        engine = await this.deps.loadEngine(entry, contextSize);
+        engine = await this.deps.loadEngine(entry, contextSize, kvCacheType);
       } catch (err) {
         const error = classifyError(err);
         this.errors.set(id, error);
@@ -441,9 +686,57 @@ export class ModelManager {
       entry,
       engine,
       contextSize: realContext,
-      footprintBytes: estimateWorkingSet(entry, realContext).totalBytes,
+      // La huella se estima con el tipo de KV del intento
+      // que cargó: es el crédito que el residente libera.
+      footprintBytes: estimateWorkingSet(
+        entry,
+        realContext,
+        kvBytesPerElement(kvCacheType),
+      ).totalBytes,
     };
     this.switches += 1;
+
+    // G-1: la medición de la carga. Solo con la carga ya en
+    // pie (la primera o la del reintento de peldaño: el
+    // contexto asentado es el real con el que cargó) y solo
+    // si el delta es positivo: un delta cero o negativo es
+    // ruido de recolección, no una medida, y no se asienta
+    // ni se enseña. La medición nunca rompe la activación.
+    const rssDelta = this.deps.rssBytes() - rssBeforeLoad;
+    if (rssDelta > 0) {
+      const readback = engine.loadReadback ?? null;
+      const measurement: LoadMeasurement = {
+        modelId: id,
+        ts: Date.now(),
+        memoryBytes: rssDelta,
+        contextSize: realContext,
+        gpuLayers: readback?.gpuLayers ?? null,
+        flashAttention:
+          readback === null
+            ? null
+            : readback.contextFlashAttention !== false,
+      };
+      this.measurements.set(id, measurement);
+      const prevProven = this.provenMaxContext.get(id) ?? 0;
+      if (measurement.contextSize > prevProven) {
+        this.provenMaxContext.set(id, measurement.contextSize);
+      }
+      try {
+        this.deps.recordLoadMeasurement?.(measurement);
+      } catch {
+        /* la medición nunca rompe la activación */
+      }
+    }
+  }
+
+  /** G-1: la última medición de carga de un modelo, o null si nunca se midió aquí. */
+  measurementFor(id: string): LoadMeasurement | null {
+    return this.measurements.get(id) ?? null;
+  }
+
+  /** Paridad 0.1.121 p13: el mayor contexto probado de un modelo aquí, o null. */
+  provenContextFor(id: string): number | null {
+    return this.provenMaxContext.get(id) ?? null;
   }
 
   /** Descargar el residente actual, si lo hay. */

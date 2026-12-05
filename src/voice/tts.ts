@@ -108,7 +108,11 @@ export interface SpeechSamples {
  * nada).
  */
 export interface TtsEnginePort {
-  synthesize(sentence: string, appLanguage: string): Promise<SpeechSamples | null>;
+  synthesize(
+    sentence: string,
+    appLanguage: string,
+    opts?: { auto?: boolean },
+  ): Promise<SpeechSamples | null>;
   /** Suena el audio; la promesa se asienta cuando termina o cuando stopPlayback lo corta. */
   play(audio: SpeechSamples): Promise<void>;
   /** Corta lo que esté sonando ahora mismo. */
@@ -148,27 +152,49 @@ export function stopSpeaking(): void {
  * lo lee entero frase a frase) y las suena en orden, con la
  * siguiente generándose mientras la anterior suena. Una
  * frase que no se puede sintetizar se salta en silencio.
+ *
+ * El origen se declara (cura V1 de la ronda 6): el canal de
+ * síntesis sirve a la vez la lectura manual (el altavoz,
+ * ofrecido con la automática apagada) y la automática, así
+ * que quien llama pasa `opts.auto` cuando la lectura es la
+ * automática; el principal cobra el ajuste de la automática
+ * solo bajo esa marca, y la manual nunca se gobierna por él.
  */
 export async function speakText(
   text: string,
   appLanguage: string,
+  opts?: { auto?: boolean },
 ): Promise<void> {
   if (!ttsPort) return;
   stopSpeaking();
   const generation = readingGeneration;
-  const sentences = splitSentences(text)
+  // Cura V9 (ronda 7): las cercas se retiran sobre el texto
+  // entero ANTES de partir en frases. La limpieza de bloques
+  // de cleanForSpeech necesita las dos cercas en el mismo
+  // texto; un bloque con puntuación dentro se partía en
+  // varias «frases», ninguna con las dos cercas, y su
+  // contenido se leía troceado. La pasada previa es solo la
+  // retirada de bloques (la misma expresión de
+  // cleanForSpeech), sin ningún otro cambio y sin recorte:
+  // el tope de 2.000 sigue sin amputar textos largos, y la
+  // limpieza por frase queda como está (su retirada se
+  // vuelve un no-op sobre el texto ya pasado y sigue
+  // guardando a los llamantes directos de cleanForSpeech).
+  // Un bloque sin cerrar queda como hoy: la expresión exige
+  // las dos cercas en las dos formas.
+  const sentences = splitSentences(text.replace(/```[\s\S]*?```/g, " "))
     .map((s) => cleanForSpeech(s))
     .filter((s) => s.length > 0);
   let pending: Promise<SpeechSamples | null> | null = null;
   for (let i = 0; i < sentences.length; i++) {
     if (generation !== readingGeneration) return;
-    pending ??= ttsPort.synthesize(sentences[i], appLanguage);
+    pending ??= ttsPort.synthesize(sentences[i], appLanguage, opts);
     const audio = await pending;
     pending = null;
     if (generation !== readingGeneration) return;
     if (!audio) continue;
     if (i + 1 < sentences.length) {
-      pending = ttsPort.synthesize(sentences[i + 1], appLanguage);
+      pending = ttsPort.synthesize(sentences[i + 1], appLanguage, opts);
     }
     await ttsPort.play(audio);
   }

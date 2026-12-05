@@ -45,6 +45,21 @@ class FakeHost implements VoiceHostHandle {
     if (message.type === "accounting") {
       queueMicrotask(() => this.deliver({ type: "rss", rssMB: 500 }));
     }
+    if (message.type === "load-tts") {
+      queueMicrotask(() => this.deliver({ type: "tts-loaded", rssMB: 600 }));
+    }
+    if (message.type === "synth") {
+      queueMicrotask(() =>
+        this.deliver({
+          type: "audio",
+          samples: new Float32Array([0.1, 0.2]),
+          sampleRate: 24000,
+        }),
+      );
+    }
+    if (message.type === "release-tts") {
+      queueMicrotask(() => this.deliver({ type: "tts-released", rssMB: 500 }));
+    }
   }
   onMessage(listener: (m: Record<string, unknown>) => void): void {
     this.messageListener = listener;
@@ -114,6 +129,58 @@ describe("el gestor del proceso de voz (E9 paso 1)", () => {
       { type: "end" },
       { type: "result", text: "qué tiempo hace" },
     ]);
+    manager.dispose();
+  });
+});
+
+describe("la puerta de Kokoro (cura V7 de la ronda 7): una vez por carga, no por frase", () => {
+  it("dos frases, una sola puerta: el resolvedor se cobra 1 vez y las dos devuelven su audio", async () => {
+    const host = new FakeHost();
+    let resolveCalls = 0;
+    const manager = new VoiceProcessManager({
+      assetsDir: "/activos",
+      hostFactory: () => host,
+      resolveSpeechAssets: async () => {
+        resolveCalls++;
+        return "/activos/kokoro-multi-lang-v1_0";
+      },
+    });
+    const first = await manager.synthesize("primera frase.", "es");
+    const second = await manager.synthesize("segunda frase.", "es");
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    expect(resolveCalls).toBe(1);
+    manager.dispose();
+  });
+
+  it("guarda: la suelta rearma la puerta: síntesis, suelta, síntesis cobran el resolvedor 2 veces", async () => {
+    const host = new FakeHost();
+    let resolveCalls = 0;
+    const manager = new VoiceProcessManager({
+      assetsDir: "/activos",
+      hostFactory: () => host,
+      resolveSpeechAssets: async () => {
+        resolveCalls++;
+        return "/activos/kokoro-multi-lang-v1_0";
+      },
+    });
+    await manager.synthesize("primera frase.", "es");
+    await manager.releaseSpeech();
+    await manager.synthesize("otra lectura.", "es");
+    expect(resolveCalls).toBe(2);
+    manager.dispose();
+  });
+
+  it("guarda: sin activo, el fallo es el de siempre: null y assets-unverified", async () => {
+    const host = new FakeHost();
+    const manager = new VoiceProcessManager({
+      assetsDir: "/activos",
+      hostFactory: () => host,
+      resolveSpeechAssets: async () => null,
+    });
+    const reply = await manager.synthesize("una frase.", "es");
+    expect(reply).toBeNull();
+    expect(manager.speechError()).toBe("assets-unverified");
     manager.dispose();
   });
 });

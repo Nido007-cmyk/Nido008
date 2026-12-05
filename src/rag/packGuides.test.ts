@@ -54,6 +54,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setPacksDataDir } from "../models/dataDir.js";
+import { writeImportedPacks } from "../models/importedPacksRegistry.js";
 import type { PackCatalogEntry } from "../models/packCatalog.js";
 
 type GuideRow = { id: number; key: string; lang: string; title: string; category: string; region: string; sources: string; verified: string };
@@ -132,10 +133,16 @@ vi.mock("../models/packCatalog.js", async (importOriginal) => {
       "Introductions of Wikipedia's ~50,000 Vital Articles (level 5), searchable offline. ~164MB.",
     required: false,
   };
+  // Composición idempotente (dirimen de la parada de la tanda Vital):
+  // si el catálogo real ya trae una entrada con el id de la fixture,
+  // la fixture la sustituye en vez de duplicarla; con el catálogo en
+  // 18 (sin el Vital) la composición vale lo mismo que antes.
+  const sinFixture = <T extends { id: string }>(entries: readonly T[]): T[] =>
+    entries.filter((e) => e.id !== vitalFixture.id);
   return {
     ...real,
-    PACK_CATALOG: [...real.PACK_CATALOG, vitalFixture],
-    CORPUS_CATALOG: [...real.CORPUS_CATALOG, vitalFixture],
+    PACK_CATALOG: [...sinFixture(real.PACK_CATALOG), vitalFixture],
+    CORPUS_CATALOG: [...sinFixture(real.CORPUS_CATALOG), vitalFixture],
   };
 });
 
@@ -281,5 +288,139 @@ describe("guide document reader (no model)", () => {
     await packs.readPackGuide("wiki-vital5", 2);
     expect(llamaLoad).not.toHaveBeenCalled();
     expect(embeddingLoad).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ronda 14 · H-3 — el resolvedor por clave solo sirve packs del
+// conjunto literal. El bucle de resolvePackGuideByKey recorría
+// knowledgePacks() entero sin filtro: sin el Esencial instalado,
+// la clave de un botón de Emergencia podía servirla un pack
+// importado o un pack de catálogo fuera del conjunto literal
+// {nido-esencial, nido-ninos, con su variante -e5}. El móvil
+// filtra en el llamante con su predicado isLiteralGuidePack; la
+// cura de PC trae el predicado y el filtro a la cabeza del bucle.
+//
+// Las escenas siembran packs fixture reales bajo el nombre de un
+// fichero de catálogo con su prueba de instalación en el diario
+// (la vía «outdated» de la puerta verdadera, como materialize()),
+// más el registro de importados para el pack local.
+// ---------------------------------------------------------------------------
+
+const RCP_KEY = "esencial-rcp-adultos";
+const RCP_BODIES: Record<string, string> = {
+  es: "CUERPO-RCP-ES: compresiones en el centro del pecho.",
+  en: "CUERPO-RCP-EN: compressions in the center of the chest.",
+  pt: "CUERPO-RCP-PT: compressões no centro do peito.",
+};
+
+/** Construye un pack fixture cuya única guía declara la clave de RCP en los tres idiomas. */
+function buildKeyPack(file: string): Buffer {
+  rmSync(file, { force: true });
+  const db = new DatabaseSync(file);
+  db.exec(
+    "CREATE TABLE meta (key TEXT, value TEXT);" +
+      "CREATE TABLE guides (id INTEGER, key TEXT, lang TEXT, title TEXT, category TEXT, region TEXT, sources TEXT, verified TEXT);" +
+      "CREATE TABLE chunks (id INTEGER, title TEXT, body TEXT, source TEXT, guide INTEGER);",
+  );
+  const meta = db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)");
+  meta.run("format", "nido-knowledge-pack");
+  meta.run("formatVersion", "2");
+  meta.run("dims", "2");
+  meta.run("embeddingModelSha256", "802c868f");
+  const insGuide = db.prepare("INSERT INTO guides (id, key, lang, title, category, region, sources, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+  const insChunk = db.prepare("INSERT INTO chunks (id, title, body, source, guide) VALUES (?, ?, ?, ?, ?)");
+  let id = 0;
+  for (const lang of ["es", "en", "pt"]) {
+    id += 1;
+    insGuide.run(id, RCP_KEY, lang, `Guía RCP ${lang}`, "first-aid", "", "fuente", "2026-01-01");
+    insChunk.run(id, `Guía RCP ${lang}`, RCP_BODIES[lang], "fuente", id);
+  }
+  db.close();
+  return readFileSync(file);
+}
+
+const corpusDir = () => join(tmpRoot, "corpus");
+const journalPath = () => join(corpusDir(), "pack-install-records.json");
+
+function writeJournal(proofs: Record<string, { sizeBytes: number; sha256: string; mtimeMs: number }>) {
+  mkdirSync(corpusDir(), { recursive: true });
+  writeFileSync(journalPath(), JSON.stringify(proofs));
+}
+
+/** Siembra un pack de catálogo: fichero fixture bajo su nombre y su prueba en el diario. */
+function seatCatalogKeyPack(entry: PackCatalogEntry) {
+  const file = join(tmpRoot, entry.filename);
+  mkdirSync(corpusDir(), { recursive: true });
+  const bytes = buildKeyPack(file);
+  const proof = {
+    sizeBytes: bytes.length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    mtimeMs: statSync(file).mtimeMs,
+  };
+  const existing = JSON.parse(readFileSync(journalPath(), "utf8") || "{}") as Record<
+    string,
+    { sizeBytes: number; sha256: string; mtimeMs: number }
+  >;
+  writeJournal({ ...existing, [entry.id]: proof });
+}
+
+/** Siembra un pack importado: fichero en corpus y su asiento en el registro de la puerta. */
+async function seatImportedKeyPack(filename: string) {
+  const file = join(corpusDir(), filename);
+  mkdirSync(corpusDir(), { recursive: true });
+  const bytes = buildKeyPack(file);
+  await writeImportedPacks({
+    [filename]: {
+      origin: "salvora",
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      sizeBytes: bytes.length,
+      name: "Pack importado de prueba",
+      importedAt: "2026-11-28T00:00:00.000Z",
+    },
+  });
+}
+
+const catalogEntry = (id: string): PackCatalogEntry => catalog.CORPUS_CATALOG.find((c) => c.id === id)!;
+
+describe("ronda 14 · H-3 · el resolvedor por clave y el conjunto literal", () => {
+  beforeEach(async () => {
+    // El mundo del Vital queda desmaterializado y la carpeta
+    // de paquetes parte limpia: ni diario ni registro.
+    W().installed = { filename: "corpus/none.sqlite", size: 0 };
+    for (const name of ["nido-esencial.sqlite", "nido-esencial-e5.sqlite", "nido-crisis.sqlite", "guia-importada.sqlite"]) {
+      rmSync(join(corpusDir(), name), { force: true });
+    }
+    writeJournal({});
+    await writeImportedPacks({});
+    await packs.closeAllPacks();
+  });
+
+  for (const lang of ["es", "en", "pt"] as const) {
+    it(`R·${lang} · solo un pack importado declara la clave (${lang}): el resolvedor devuelve null`, async () => {
+      await seatImportedKeyPack("guia-importada.sqlite");
+      expect(await packs.resolvePackGuideByKey(RCP_KEY, lang)).toBeNull();
+    });
+  }
+
+  it("R4 · solo un pack de catálogo fuera del conjunto (nido-crisis) declara la clave: null", async () => {
+    seatCatalogKeyPack(catalogEntry("nido-crisis"));
+    expect(await packs.resolvePackGuideByKey(RCP_KEY, "es")).toBeNull();
+  });
+
+  for (const lang of ["es", "en", "pt"] as const) {
+    it(`V·${lang} · el Esencial instalado declara la clave: resuelve con su fila del idioma (${lang})`, async () => {
+      seatCatalogKeyPack(catalogEntry("nido-esencial"));
+      const resolved = await packs.resolvePackGuideByKey(RCP_KEY, lang);
+      expect(resolved?.packId).toBe("nido-esencial");
+      expect(JSON.stringify(resolved?.doc)).toContain(RCP_BODIES[lang]);
+    });
+  }
+
+  it("V4 · solo la variante nido-esencial-e5 instalada con la clave: resuelve (basePackId la trae al conjunto)", async () => {
+    seatCatalogKeyPack(catalogEntry("nido-esencial-e5"));
+    const resolved = await packs.resolvePackGuideByKey(RCP_KEY, "es");
+    expect(resolved?.packId).toBe("nido-esencial-e5");
+    expect(JSON.stringify(resolved?.doc)).toContain(RCP_BODIES.es);
   });
 });

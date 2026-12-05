@@ -189,7 +189,7 @@ describe("integridad y versión del respaldo", () => {
   it("el aviso de restauración dice lo que la restauración hace, y los dos textos nuevos de A-3 van en su letra exacta", () => {
     expect(restoreNoticeText()).toContain("sustituye");
     expect(backupCreationNoticeText()).toBe(
-      "Este respaldo queda cerrado con su propia contraseña de respaldo: sin ella, el fichero no se abre y los datos no se pueden recuperar. Guárdala en un sitio seguro: NIDO no la conoce y no puede restablecerla. Quien tenga el fichero sin la contraseña no puede leer nada de lo que lleva.",
+      "Este respaldo queda cerrado con su propia contraseña de respaldo: sin ella, el fichero no se abre y los datos no se pueden recuperar. Con ella se puede restaurar todo, también si olvidas la contraseña de la bóveda: guárdala con el mismo cuidado que la de la bóveda, en un sitio seguro. NIDO no la conoce y no puede restablecerla. Quien tenga el fichero sin la contraseña no puede leer nada de lo que lleva.",
     );
     expect(legacyBackupWarningText()).toBe(
       "Este respaldo es de un formato antiguo: lleva su clave en claro dentro del fichero, así que cualquiera que lo tenga puede leer los datos que trae. Cuando termines de restaurar, crea un respaldo nuevo, que sí va cerrado con contraseña, y borra este fichero.",
@@ -1207,5 +1207,87 @@ describe("Forma A · núcleo del respaldo: la pareja sobre la base (userData)", 
     expect(result.restored).toEqual(["a..b.db"]);
     const { dek } = await unlockVaultWith(dirD, [new PasswordCustodyProvider(PASS_D)]);
     expect(rowsOfCasa(dirD, dek, "a..b.db")).toEqual([CAN_PUNTOS]);
+  });
+});
+
+describe("Cura 5 de la ronda 2 · el respaldo exige el checkpoint completo (H-13)", () => {
+  it("checkpoint ocupado: una lectura ajena abierta detiene la creación y no nace contenedor", HEAVY, async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "nido-r2-h13-"));
+    try {
+      await initializeVault(dir, new PasswordCustodyProvider(PASS_A));
+      const session = await VaultSession.unlock(dir, [new PasswordCustodyProvider(PASS_A)]);
+      const dbPath = path.join(dir, DB);
+      const w = openSecureDatabase(dbPath, session.dek);
+      w.exec("CREATE TABLE t (v TEXT NOT NULL)");
+      w.prepare("INSERT INTO t VALUES (?)").run("fila-uno");
+      w.close();
+      // La lectura ajena: otra conexión con su foto
+      // abierta (BEGIN + SELECT), y una escritura
+      // posterior que deja marcos tras su foto: el
+      // checkpoint TRUNCATE no puede fijar la base
+      // entera mientras esa foto viva.
+      const reader = openSecureDatabase(dbPath, session.dek);
+      reader.exec("BEGIN");
+      reader.prepare("SELECT v FROM t").get();
+      const w2 = openSecureDatabase(dbPath, session.dek);
+      w2.prepare("INSERT INTO t VALUES (?)").run("fila-dos-tras-la-foto");
+      w2.close();
+      const dest = path.join(dir, "respaldo-ocupado.nidbackup");
+      await expect(
+        createBackup({ dir, dbNames: [DB], session, destPath: dest, backupPassword: PASS_BK }),
+      ).rejects.toThrow(/no pudo fijar la base entera/);
+      expect(existsSync(dest)).toBe(false);
+      reader.exec("ROLLBACK");
+      reader.close();
+      session.lock();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("guarda · exportación sana: sin lecturas ajenas, el respaldo nace, verifica y restaura como hoy", HEAVY, async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "nido-r2-h13-sana-"));
+    const dirD = await mkdtemp(path.join(os.tmpdir(), "nido-r2-h13-dest-"));
+    try {
+      await initializeVault(dir, new PasswordCustodyProvider(PASS_A));
+      const session = await VaultSession.unlock(dir, [new PasswordCustodyProvider(PASS_A)]);
+      const db = openSecureDatabase(path.join(dir, DB), session.dek);
+      db.exec("CREATE TABLE t (v TEXT NOT NULL)");
+      db.prepare("INSERT INTO t VALUES (?)").run(CANARIO_ORIGEN);
+      db.close();
+      const dest = path.join(dir, "respaldo-sano.nidbackup");
+      const manifest = await createBackup({
+        dir,
+        dbNames: [DB],
+        session,
+        destPath: dest,
+        backupPassword: PASS_BK,
+      });
+      session.lock();
+      expect(existsSync(dest)).toBe(true);
+      const entry = manifest.entries.find((e) => e.path === DB);
+      expect(entry).toBeDefined();
+      const { payloads } = readBackupContainer(dest);
+      const bytes = payloads.get(DB) as Buffer;
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe(entry?.sha256);
+      await initializeVault(dirD, new PasswordCustodyProvider(PASS_B));
+      const result = await restoreBackup({
+        srcPath: dest,
+        dir: dirD,
+        vaultDir: dirD,
+        providers: [new PasswordCustodyProvider(PASS_B)],
+        noticeAccepted: true,
+        backupPassword: PASS_BK,
+      });
+      expect(result.restored).toEqual([DB]);
+      const { dek } = await unlockVaultWith(dirD, [new PasswordCustodyProvider(PASS_B)]);
+      const dbD = openSecureDatabase(path.join(dirD, DB), dek);
+      const rows = dbD.prepare("SELECT v FROM t").all() as Array<{ v: string }>;
+      dbD.close();
+      expect(rows.map((r) => r.v)).toEqual([CANARIO_ORIGEN]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+      await rm(dirD, { recursive: true, force: true });
+    }
   });
 });

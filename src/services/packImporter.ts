@@ -113,7 +113,7 @@ import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { sha256OfFile } from "../core/loadPath.js";
-import { CORPUS_CATALOG, type PackCatalogEntry } from "../models/packCatalog.js";
+import { CORPUS_CATALOG, ISSUED_CORPUS_PINS, type PackCatalogEntry } from "../models/packCatalog.js";
 import { getPacksDataDir, packsDataPath } from "../models/dataDir.js";
 import {
   readImportedPacks,
@@ -169,8 +169,21 @@ export type PackImportOutcome =
 /** The id knowledgePacks() gives a non-catalog pack file (rag/packs.ts). */
 const localPackId = (filename: string) => `local-${filename.replace(/\.sqlite$/, "")}`;
 
+/**
+ * Ronda 14 (H-4): la comparación del nombre de catálogo no
+ * distingue mayúsculas. En Windows los dos nombres son el
+ * mismo fichero; la guarda juzga nombres, y un nombre que
+ * el sistema de ficheros confunde con el del catálogo ES
+ * el nombre del catálogo a efectos de la guarda. La cura
+ * compara, no renombra: el fichero conserva el nombre con
+ * el que llegó.
+ */
+function sameCatalogFilename(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
 function catalogEntryForFilename(filename: string): PackCatalogEntry | undefined {
-  return CORPUS_CATALOG.find((c) => c.filename === `${CORPUS_DIR}${filename}`);
+  return CORPUS_CATALOG.find((c) => sameCatalogFilename(c.filename, `${CORPUS_DIR}${filename}`));
 }
 
 /** The entry knowledgePacks() fabricates for a local pack file. */
@@ -461,9 +474,16 @@ export async function importPackFromFile(
   // catálogo en disco y se habría presentado como él («presents as
   // the catalog item it byte-for-byte is»), fuera de la lista de
   // añadidos. Un nombre del catálogo solo lo puede ocupar el archivo
-  // cuya huella es la de ESA entrada.
+  // cuya huella es la de ESA entrada. Una generación ya emitida de
+  // ESA misma entrada (ISSUED_CORPUS_PINS) sí puede ocuparlo: es el
+  // mismo pack en manos del usuario desde antes del re-pin, no otro
+  // pack renombrado; un pin emitido de OTRO pack sigue rechazado.
   const catalogSlot = catalogEntryForFilename(filename);
-  if (catalogSlot && !sameSha(catalogSlot.sha256, fileSha256)) {
+  if (
+    catalogSlot &&
+    !sameSha(catalogSlot.sha256, fileSha256) &&
+    !ISSUED_CORPUS_PINS.some((pin) => pin.id === catalogSlot.id && sameSha(pin.sha256, fileSha256))
+  ) {
     return { status: "rejected", reason: "hash-mismatch" };
   }
 
@@ -504,6 +524,17 @@ export async function importPackFromFile(
   // the chosen copy is copied to the `.part` name inside corpus/ and
   // only the rename puts verified bytes under the final name; the
   // previous edition, if any, keeps serving until that rename.
+  // Cura 20 de la ronda 2 (H-22): la promoción va con
+  // relevo. El hueco medido: entre el borrado del nombre
+  // final y el renombrado, un corte (o un fallo de la
+  // escritura del registro que sigue) dejaba el nombre
+  // sin ninguna edición, la anterior ya borrada. Ahora
+  // la edición anterior se mueve a `.prev` antes del
+  // renombrado, el renombrado y el asiento del registro
+  // van dentro del mismo try, y si algo cae tras el
+  // relevo el catch repone el relevo sobre el nombre
+  // final antes de propagar; solo con todo asentado se
+  // borra el relevo.
   const model = localPackEntry(filename);
   await closePack(model.id).catch(() => {});
   if (model.id !== localPackId(filename)) await closePack(localPackId(filename)).catch(() => {});
@@ -511,9 +542,13 @@ export async function importPackFromFile(
   const partPath = `${targetPath}.part`;
   await rm(partPath, { force: true });
   await copyFile(sourcePath, partPath);
-  if (targetInfo?.isFile()) await rm(targetPath, { force: true });
-  await rename(partPath, targetPath);
-
+  const prevPath = `${targetPath}.prev`;
+  await rm(prevPath, { force: true });
+  let relieved = false;
+  if (targetInfo?.isFile()) {
+    await rename(targetPath, prevPath);
+    relieved = true;
+  }
   const record: ImportedPackRecord = {
     origin,
     sha256: fileSha256,
@@ -521,8 +556,18 @@ export async function importPackFromFile(
     name: summary.name ?? (typeof manifest.id === "string" ? manifest.id : filename),
     importedAt: new Date().toISOString(),
   };
-  registry[filename] = record;
-  await writeImportedPacks(registry);
+  try {
+    await rename(partPath, targetPath);
+    registry[filename] = record;
+    await writeImportedPacks(registry);
+  } catch (err) {
+    if (relieved) {
+      await rm(targetPath, { force: true }).catch(() => {});
+      await rename(prevPath, targetPath).catch(() => {});
+    }
+    throw err;
+  }
+  if (relieved) await rm(prevPath, { force: true });
   // El asiento del diario con los bytes ya verificados:
   // deja la prueba de instalación (tamaño, huella y mtime
   // de estos bytes) para que, si el pin que juzga al

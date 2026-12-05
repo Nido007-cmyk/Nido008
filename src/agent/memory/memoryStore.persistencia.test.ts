@@ -159,3 +159,177 @@ describe("H-01 · la memoria persiste en la base cifrada", () => {
     expect(back?.due_at).toBe("2026-12-02T09:00:00.000Z");
   });
 });
+
+describe("Cura 13 de la ronda 2 · el dedup: frontera de palabra y negación (H-15)", () => {
+  it("la afirmación tras la negación: gana lo último dicho y queda una fila", async () => {
+    await store.saveFact({ content: "no tomo café" });
+    await store.saveFact({ content: "tomo café" });
+    const facts = await store.getFacts(50);
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("tomo café");
+  });
+
+  it("la vuelta tras el «ya no»: la fila se corrige al dato nuevo", async () => {
+    await store.saveFact({ content: "ya no vivo en Tucson" });
+    await store.saveFact({ content: "vivo en Tucson" });
+    const facts = await store.getFacts(50);
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("vivo en Tucson");
+  });
+
+  it("guarda · la negación tras la afirmación: gana el entrante, como hoy", async () => {
+    await store.saveFact({ content: "tomo café" });
+    await store.saveFact({ content: "no tomo café" });
+    const facts = await store.getFacts(50);
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("no tomo café");
+  });
+
+  it("la frontera de palabra: «carne» no es duplicado de «carnet» y nace su fila", async () => {
+    await store.saveFact({ content: "uso el carnet de conducir" });
+    await store.saveFact({ content: "carne" });
+    const facts = await store.getFacts(50);
+    expect(facts.map((f) => f.content).sort()).toEqual(["carne", "uso el carnet de conducir"]);
+  });
+
+  it("guarda · el duplicado verdadero: la contención con frontera sigue fusionando", async () => {
+    await store.saveFact({ content: "tomo café por la mañana" });
+    await store.saveFact({ content: "tomo café" });
+    const facts = await store.getFacts(50);
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("tomo café por la mañana");
+  });
+});
+
+describe("Cura 14 de la ronda 2 · el dedup lee el almacén entero (H-16)", () => {
+  it("el hecho 501 se deduplica: su duplicado fusiona en su fila en vez de convivir", async () => {
+    let firstId = "";
+    for (let i = 1; i <= 501; i++) {
+      const f = await store.saveFact({ content: `Dato de siembra número ${i} con marca zeta${i}` });
+      if (i === 1) firstId = f.id;
+    }
+    const dup = await store.saveFact({ content: "Dato de siembra número 1 con marca zeta1" });
+    expect(dup.id).toBe(firstId);
+    expect(await store.getFacts()).toHaveLength(501);
+  }, 300_000);
+});
+
+describe("Ronda 16 · la negación en medio de la frase (H-1 de la caza post-E12 16)", () => {
+  it("la ida del «ya no»: guardado negado en medio, entrante afirmado → una fila, el entrante", async () => {
+    await store.saveFact({ content: "yo ya no vivo en Tucson" });
+    await store.saveFact({ content: "yo vivo en Tucson" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("yo vivo en Tucson");
+  });
+
+  it("la vuelta del «ya no»: guardado afirmado, entrante negado en medio → una fila, el entrante", async () => {
+    await store.saveFact({ content: "yo vivo en Tucson" });
+    await store.saveFact({ content: "yo ya no vivo en Tucson" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("yo ya no vivo en Tucson");
+  });
+
+  it("la mascota con sujeto: «mi perro ya no se llama Toby» corrige a «mi perro se llama Toby»", async () => {
+    await store.saveFact({ content: "mi perro se llama Toby" });
+    await store.saveFact({ content: "mi perro ya no se llama Toby" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("mi perro ya no se llama Toby");
+  });
+
+  it("«no longer»: la negación inglesa compuesta en medio dirime el par", async () => {
+    await store.saveFact({ content: "I live in Tucson" });
+    await store.saveFact({ content: "I no longer live in Tucson" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("I no longer live in Tucson");
+  });
+
+  it("la contracción «don t»: la normalización la parte en dos tokens y el par dirime igual", async () => {
+    await store.saveFact({ content: "I don't live in Tucson" });
+    await store.saveFact({ content: "I live in Tucson" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("I live in Tucson");
+  });
+
+  it("«do not» compuesto: retirar solo «not» dejaría un «do» huérfano; el compuesto dirime", async () => {
+    await store.saveFact({ content: "I live in Tucson" });
+    await store.saveFact({ content: "I do not live in Tucson" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("I do not live in Tucson");
+  });
+
+  it("«ja nao» en portugués: el compuesto en medio dirime el par", async () => {
+    await store.saveFact({ content: "eu moro em Tucson" });
+    await store.saveFact({ content: "eu já não moro em Tucson" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("eu já não moro em Tucson");
+  });
+
+  it("el que traía y resolvía mal, «todavía no»: la corrección ya no se pierde conservando el negado", async () => {
+    await store.saveFact({ content: "todavía no vivo en Tucson" });
+    await store.saveFact({ content: "vivo en Tucson" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("vivo en Tucson");
+  });
+
+  it("el sobrante de sujeto: «yo ya no vivo en Tucson» contra «vivo en Tucson» → una fila, el entrante", async () => {
+    await store.saveFact({ content: "yo ya no vivo en Tucson" });
+    await store.saveFact({ content: "vivo en Tucson" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("vivo en Tucson");
+  });
+
+  it("la tercera persona: «mi hermano ya no vive en Tucson» corrige a «mi hermano vive en Tucson»", async () => {
+    await store.saveFact({ content: "mi hermano ya no vive en Tucson" });
+    await store.saveFact({ content: "mi hermano vive en Tucson" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("mi hermano vive en Tucson");
+  });
+
+  it("guarda · el sujeto distinto: el perro y el gato con el mismo nombre conviven en dos filas", async () => {
+    await store.saveFact({ content: "mi perro se llama Toby" });
+    await store.saveFact({ content: "mi gato ya no se llama Toby" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(2);
+  });
+
+  it("guarda · el objeto distinto: el café negado y el té afirmado conviven en dos filas", async () => {
+    await store.saveFact({ content: "no me gusta el café" });
+    await store.saveFact({ content: "me gusta el té" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(2);
+  });
+
+  it("guarda · el detalle con negación dentro: la fusión conserva el guardado entero, no lo convierte en corrección", async () => {
+    await store.saveFact({ content: "vivo en Tucson y no fumo" });
+    await store.saveFact({ content: "vivo en Tucson" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("vivo en Tucson y no fumo");
+  });
+
+  it("guarda · el acierto por la vía general (pt): «eu não moro» y «eu moro» quedan en una fila, el entrante, como hoy", async () => {
+    await store.saveFact({ content: "eu não moro em Tucson" });
+    await store.saveFact({ content: "eu moro em Tucson" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("eu moro em Tucson");
+  });
+
+  it("guarda · el acierto por la vía general («nunca» tras sujeto): una fila, el entrante, como hoy", async () => {
+    await store.saveFact({ content: "yo nunca tomo café" });
+    await store.saveFact({ content: "yo tomo café" });
+    const facts = await store.getFacts();
+    expect(facts).toHaveLength(1);
+    expect(facts[0].content).toBe("yo tomo café");
+  });
+});

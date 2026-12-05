@@ -245,7 +245,6 @@ function adaptSecureDb(db: SecureDb): KnowledgeDbHandle {
 // Migración del nombre heredado (D-6: comprobación sin pasado)
 // ---------------------------------------------------------------------------
 
-
 // ---------------------------------------------------------------------------
 // Epoch de ciclo de vida
 // ---------------------------------------------------------------------------
@@ -265,6 +264,39 @@ let dbPromise: Promise<KnowledgeDbHandle> | null = null;
  * obsoleto nunca llega a llamar a getDb().
  */
 let dbEpoch = 0;
+/**
+ * Época de CONTENIDO de `chunk_embeddings` (OPT-4′): avanza en cada
+ * camino que muta la tabla de vectores, y solo en ellos. Es la
+ * versión de la que cuelga la matriz residente de `vectorMatrix.ts`:
+ * una matriz construida bajo la época N solo se sirve mientras la
+ * época vigente siga siendo N.
+ *
+ * No confundir con `dbEpoch`: aquella es la época de ciclo de vida
+ * (avanza solo en el borrado total y mata escritores obsoletos); una
+ * importación, un borrado de colección o una recuantización no son
+ * eventos de ciclo de vida y no la tocan. Regla asentada por la prep
+ * de OPT-4′: ninguna pieza debe citar `dbEpoch` como versión del
+ * contenido de `chunk_embeddings`.
+ *
+ * Los puntos de avance son los del censo de la prep, camino a
+ * camino, y todos viven en este fichero porque toda la SQL que
+ * escribe en la tabla vive en este fichero: `insertChunk` (al
+ * resolver, en sus dos ramas), `deleteCustomCollection` (al
+ * resolver), `deleteOrphanCollectionChunks` (cuando quitó algo),
+ * `resetEmbeddingsForModel` (al resolver), `insertEmbeddingForModel`
+ * (cuando almacenó), `storeQuantizedVectorBatch` (cuando aplicó) y
+ * `resetDatabase` (junto a `dbEpoch`). No avanzan, con su causa en
+ * la prep: `insertChunkWithoutEmbedding` (ninguna fila de vector
+ * nace), `sealVectorStorageInt8` (solo fija el sello de formato) y
+ * la apertura (la matriz va ligada a la identidad del mango, que
+ * nace con la apertura).
+ */
+let vectorEpoch = 0;
+
+/** La época de contenido vigente de `chunk_embeddings`. */
+export function getVectorEpoch(): number {
+  return vectorEpoch;
+}
 /**
  * Epoch para el que se creó el handle/promesa cacheado en `dbPromise`.
  * Junto con el post-chequeo de getDbForEpoch cierra el TOCTOU entre
@@ -401,12 +433,12 @@ export function writeTransaction(
 }
 
 /**
- * Closes and deletes the on-disk database (chat history, the whole
- * knowledge base — bundled corpus, downloaded packs, and custom
- * imported collections all live in this one file) and clears the
- * cached connection so the next getDb() call creates a fresh one.
- * Used by the "Clear All Data" flow — not called during normal
- * operation.
+ * Cierra y borra la base en disco (el historial de chat y la base
+ * de conocimiento entera — el corpus incluido, los packs
+ * descargados y las colecciones importadas viven en este único
+ * fichero) y limpia la conexión cacheada, para que la próxima
+ * `getDb()` cree una nueva. La usa el flujo de «Clear All Data»;
+ * no se llama en operación normal.
  *
  * Wipe-terminal semantics (GOAL 1 + R1/R2/TOCTOU):
  * 1. El epoch se invalida PRIMERO y de forma síncrona: cualquier
@@ -438,6 +470,13 @@ export async function resetDatabase(): Promise<void> {
   // Invalidar el ciclo de vida antes de cualquier await: a partir de
   // aquí ningún trabajo obsoleto puede reabrir la base.
   dbEpoch += 1;
+  // OPT-4′: el borrado total también muta la tabla de vectores (la
+  // vacía con el fichero entero); la época de contenido avanza junto
+  // a la de ciclo de vida para que el invariante «todo camino que
+  // muta la tabla avanza la época» no tenga excepciones que
+  // memorizar. (La matriz además va ligada al mango, que el reset
+  // anula: esto es la red, no la única cuerda.)
+  vectorEpoch += 1;
   const oldDbPromise = dbPromise;
   dbPromise = null;
   dbOpenEpoch = -1;
@@ -530,92 +569,6 @@ async function openAndMigrate(): Promise<KnowledgeDbHandle> {
       dim INTEGER NOT NULL
     );
 
-    CREATE TABLE IF NOT EXISTS chat_sessions (
-      id TEXT PRIMARY KEY,
-      title TEXT NOT NULL,
-      summary TEXT,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS chat_messages (
-      id TEXT PRIMARY KEY,
-      session_id TEXT NOT NULL REFERENCES chat_sessions(id),
-      role TEXT NOT NULL,
-      text TEXT NOT NULL,
-      created_at INTEGER NOT NULL,
-      interrupted INTEGER NOT NULL DEFAULT 0
-    );
-    CREATE INDEX IF NOT EXISTS idx_chat_messages_session
-      ON chat_messages(session_id, created_at);
-
-    -- One rating per assistant message (message_id is the primary key,
-    -- not an auto-increment id) — a re-tap replaces the row via INSERT
-    -- OR REPLACE rather than accumulating a history of rating changes;
-    -- this app only needs "the person's current verdict on this
-    -- answer," not an edit trail.
-    CREATE TABLE IF NOT EXISTS answer_feedback (
-      message_id TEXT PRIMARY KEY REFERENCES chat_messages(id),
-      rating TEXT NOT NULL,
-      created_at INTEGER NOT NULL
-    );
-
-    -- Persistent, model-tagged execution telemetry, local/offline
-    -- only, never transmitted. NEVER stores the person's prompt or
-    -- the generated response text — this is engineering/debugging
-    -- data (timing, model, task classification), not a copy of
-    -- conversation history. reason_codes is a JSON-encoded string
-    -- array, read as a whole, never queried by individual code.
-    CREATE TABLE IF NOT EXISTS execution_telemetry (
-      id TEXT PRIMARY KEY,
-      created_at INTEGER NOT NULL,
-      model_id TEXT,
-      task_type TEXT,
-      adaptive_routing_used INTEGER NOT NULL DEFAULT 0,
-      reason_codes TEXT,
-      retrieval_used INTEGER,
-      model_switches INTEGER,
-      cross_message_model_switch INTEGER,
-      model_residency TEXT,
-      model_load_ms REAL,
-      ttft_ms REAL,
-      generation_latency_ms REAL,
-      total_latency_ms REAL,
-      tokens_generated INTEGER,
-      tok_per_sec REAL,
-      peak_rss_bytes INTEGER,
-      outcome TEXT,
-      error_message TEXT
-    );
-    CREATE INDEX IF NOT EXISTS idx_execution_telemetry_created
-      ON execution_telemetry(created_at DESC);
-
-    -- Coste del pre-router por mensaje (ms) y adónde fue (router /
-    -- model / notUnderstood / chat). Solo números: NUNCA el texto.
-    CREATE TABLE IF NOT EXISTS router_samples (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ts INTEGER NOT NULL,
-      classify_ms REAL NOT NULL,
-      outcome TEXT NOT NULL,
-      route TEXT,
-      model_tool TEXT,
-      retry TEXT
-    );
-
-    -- Registro OPCIONAL (apagado por defecto, meta
-    -- 'router.keep_missed') de las frases que el router no reconoció.
-    -- Es el único sitio de la telemetría que guarda texto: solo si la
-    -- persona lo enciende, máximo 50, y apagarlo lo borra.
-    CREATE TABLE IF NOT EXISTS router_missed (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ts INTEGER NOT NULL,
-      text TEXT NOT NULL,
-      route TEXT NOT NULL,
-      model_tool TEXT,
-      retry TEXT,
-      fallback TEXT
-    );
-
     -- User-imported document collections. Chunks from the
     -- bundled/downloaded corpus have no collection (collection_id IS
     -- NULL on the chunks table) and are always searched; chunks
@@ -637,9 +590,9 @@ async function openAndMigrate(): Promise<KnowledgeDbHandle> {
     -- C-06: identidad de los documentos importados. Una fila por
     -- documento que entró, con la huella SHA-256 de su contenido
     -- extraído: es el registro que impide que reimportar duplique en
-    -- silencio. Tabla aditiva con IF NOT EXISTS (mismo patrón que
-    -- router_missed): no mueve el schema_version de formato y muere
-    -- con el fichero en el borrado total.
+    -- silencio. Tabla aditiva con IF NOT EXISTS: no mueve el
+    -- schema_version de formato y muere con el fichero en el
+    -- borrado total.
     CREATE TABLE IF NOT EXISTS custom_collection_docs (
       collection_id TEXT NOT NULL REFERENCES custom_collections(id),
       doc_id TEXT NOT NULL,
@@ -696,29 +649,6 @@ async function openAndMigrate(): Promise<KnowledgeDbHandle> {
       );
     }
 
-    // Vía de cada turno (route / model_tool / retry), aditivo: las
-    // muestras anteriores quedan con NULL y el resumen no las cuenta.
-    const routerColumns = await db.getAllAsync<{ name: string }>(
-      `PRAGMA table_info(router_samples)`,
-    );
-    for (const col of ["route", "model_tool", "retry"]) {
-      if (!routerColumns.some((c) => c.name === col)) {
-        await db.execAsync(`ALTER TABLE router_samples ADD COLUMN ${col} TEXT`);
-      }
-    }
-
-    // La respuesta del asistente nace como fila marcada «interrupted»
-    // al empezar la generación y la marca se quita al terminar. Si el
-    // proceso muere a mitad, la marca queda y el aviso sobrevive a la
-    // reapertura. Las instalaciones nuevas tienen la columna por el
-    // CREATE TABLE; las existentes, por este ALTER.
-    const msgColumns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(chat_messages)`);
-    if (!msgColumns.some((c) => c.name === "interrupted")) {
-      await db.execAsync(
-        `ALTER TABLE chat_messages ADD COLUMN interrupted INTEGER NOT NULL DEFAULT 0`,
-      );
-    }
-
     // Storage budget: track last access for LRU eviction. New installs
     // get the column via CREATE TABLE; existing DBs get ALTER.
     const collColumns = await db.getAllAsync<{ name: string }>(
@@ -740,6 +670,31 @@ async function openAndMigrate(): Promise<KnowledgeDbHandle> {
     if (!collColumns.some((c) => c.name === "page_count")) {
       await db.execAsync(
         `ALTER TABLE custom_collections ADD COLUMN page_count INTEGER NULL`,
+      );
+    }
+
+    // Ronda 15 (H-1): la marca de completitud de la importación.
+    // Las bases nuevas la traen por el CREATE TABLE; las
+    // existentes la ganan aquí con su defecto 1 — toda colección
+    // ya guardada se presume completa — y en la misma pasada
+    // corre la reconciliación única de lo heredado: una
+    // colección cuyo conteo de trozos declarado no casa con los
+    // trozos que guarda es la mitad de una importación muerta
+    // anterior a la marca, y nace marcada para que el
+    // resolvedor la retire en el primer desbloqueo. El
+    // discriminador es el conteo de trozos, no el de
+    // documentos: un documento aceptado sin huella no deja fila
+    // en el registro, así que el registro no puede juzgar
+    // completitud; los trozos sí, porque en vida una colección
+    // que sobrevive a su importación guarda exactamente los
+    // trozos declarados (todo lo demás muere en su catch).
+    if (!collColumns.some((c) => c.name === "import_complete")) {
+      await db.execAsync(
+        `ALTER TABLE custom_collections ADD COLUMN import_complete INTEGER NOT NULL DEFAULT 1`,
+      );
+      await db.execAsync(
+        `UPDATE custom_collections SET import_complete = 0
+         WHERE chunk_count != (SELECT COUNT(*) FROM chunks WHERE chunks.collection_id = custom_collections.id)`,
       );
     }
 
@@ -886,6 +841,10 @@ export async function insertChunk(
       [chunk.chunkId, bytes, embedding.length],
     );
   }, opts);
+  // OPT-4′: las dos ramas de esta función mutan la tabla de vectores
+  // (la rama de sello ajeno BORRA el vector del trozo): la época de
+  // contenido avanza al resolver la transacción.
+  vectorEpoch += 1;
 }
 
 /**
@@ -956,6 +915,9 @@ export async function resetEmbeddingsForModel(
       [sha256],
     );
   }, opts);
+  // OPT-4′: el cambio de modelo vacía la tabla: la época de contenido
+  // avanza al resolver, y ninguna puntuación vieja se sirve después.
+  vectorEpoch += 1;
 }
 
 /** The model the stored vectors belong to (meta stamp), or null. */
@@ -1018,6 +980,31 @@ export async function countCollectionVectors(
 }
 
 /**
+ * Counts the chunks of ONE collection that still have no vector
+ * AND whose id belongs to the given set — the chunks the last
+ * reembed run skipped because the embedding engine rejected
+ * their content (unidad 19). The set is the only source of
+ * "skipped": a chunk that is not in it is merely pending, and a
+ * chunk in it that meanwhile got its vector no longer counts.
+ */
+export async function countCollectionSkippedVectors(
+  collectionId: string,
+  skippedIds: ReadonlySet<string>,
+): Promise<number> {
+  if (skippedIds.size === 0) return 0;
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ chunk_id: string }>(
+    `SELECT c.chunk_id FROM chunks c
+     LEFT JOIN chunk_embeddings e ON e.chunk_id = c.chunk_id
+     WHERE e.chunk_id IS NULL AND c.collection_id = ?`,
+    [collectionId],
+  );
+  let n = 0;
+  for (const r of rows) if (skippedIds.has(r.chunk_id)) n += 1;
+  return n;
+}
+
+/**
  * Stores a re-computed vector only if the base is still stamped with
  * the model that computed it and the chunk still exists. Returns
  * false when the model changed meanwhile (the caller stops), so a
@@ -1049,6 +1036,12 @@ export async function insertEmbeddingForModel(
     );
     stored = true;
   }, opts);
+  // OPT-4′: solo cuando el vector quedó almacenado mutó la tabla
+  // (conservador, como fija la prep: `stored` se pone con el sello
+  // en regla aunque la fila del trozo no exista y la INSERT…SELECT
+  // no escriba; un avance de más cuesta una reconstrucción perezosa,
+  // nunca una puntuación vieja).
+  if (stored) vectorEpoch += 1;
   return stored;
 }
 
@@ -1150,6 +1143,10 @@ export async function storeQuantizedVectorBatch(
     }
     applied = true;
   }, opts);
+  // OPT-4′: los bytes nuevos puntúan distinto (coseno int8 contra
+  // float32): cuando el lote aplicó, la época de contenido avanza y
+  // la matriz residente se reconstruye sobre los bytes nuevos.
+  if (applied) vectorEpoch += 1;
   return applied;
 }
 
@@ -1204,6 +1201,16 @@ export interface CustomCollection {
    * el lote no tiene un único documento con páginas.
    */
   pageCount: number | null;
+  /**
+   * Ronda 15 (H-1): la marca de completitud. La fila nace con
+   * la marca en 0 (la clave foránea obliga a que nazca antes
+   * que sus trozos) y solo su propia importación la vuelve a
+   * 1 al terminar entera; mientras vale 0, ninguna puerta la
+   * sirve ni la lista y el resolvedor la retira. Es la forma
+   * del móvil — nada existe hasta que la importación
+   * completa — reproducida en la sede de PC.
+   */
+  importComplete: boolean;
 }
 
 export async function listCustomCollections(): Promise<CustomCollection[]> {
@@ -1219,6 +1226,7 @@ export async function listCustomCollections(): Promise<CustomCollection[]> {
     created_at: number;
     last_accessed: number;
     page_count: number | null;
+    import_complete: number;
   }>(`SELECT * FROM custom_collections ORDER BY created_at DESC`);
   return rows.map((r) => ({
     id: r.id,
@@ -1231,22 +1239,30 @@ export async function listCustomCollections(): Promise<CustomCollection[]> {
     createdAt: r.created_at,
     lastAccessed: r.last_accessed,
     pageCount: r.page_count ?? null,
+    importComplete: r.import_complete === 1,
   }));
 }
 
 export async function createCustomCollection(
-  collection: Omit<CustomCollection, "active" | "createdAt" | "lastAccessed" | "pageCount"> & {
+  collection: Omit<
+    CustomCollection,
+    "active" | "createdAt" | "lastAccessed" | "pageCount" | "importComplete"
+  > & {
     pageCount?: number | null;
   },
   opts?: WriteOptions,
 ): Promise<void> {
   // R2: por el ciclo de vida guardado + serializado: un import obsoleto no
   // puede recrear la colección tras Clear All Data.
+  // Ronda 15 (H-1): la marca nace en 0 en literal — ninguna
+  // colección nace completa, venga de donde venga; la vuelve
+  // a 1 su propia importación al terminar entera
+  // (markCustomCollectionComplete).
   const now = Date.now();
   await writeTransaction(async (txn) => {
     await txn.runAsync(
-      `INSERT INTO custom_collections (id, name, source_filename, doc_count, chunk_count, size_bytes, active, created_at, last_accessed, page_count)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+      `INSERT INTO custom_collections (id, name, source_filename, doc_count, chunk_count, size_bytes, active, created_at, last_accessed, page_count, import_complete)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0)`,
       [
         collection.id,
         collection.name,
@@ -1259,6 +1275,23 @@ export async function createCustomCollection(
         collection.pageCount ?? null,
       ],
     );
+  }, opts);
+}
+
+/**
+ * Ronda 15 (H-1): la vuelta de la marca. La escribe la
+ * importación como ÚLTIMA línea de su try, tras las huellas
+ * y los avisos: si el proceso muere antes, la colección
+ * queda marcada y la resuelve el resolvedor; «completa» es
+ * el hecho escrito después de la última escritura, nunca
+ * una inferencia por conteos.
+ */
+export async function markCustomCollectionComplete(
+  id: string,
+  opts?: WriteOptions,
+): Promise<void> {
+  await writeTransaction(async (txn) => {
+    await txn.runAsync(`UPDATE custom_collections SET import_complete = 1 WHERE id = ?`, [id]);
   }, opts);
 }
 
@@ -1313,7 +1346,7 @@ export async function measureCollectionStoredBytes(collectionId: string): Promis
   return Number(row?.total ?? 0);
 }
 
-export async function deleteCustomCollection(id: string): Promise<void> {
+export async function deleteCustomCollection(id: string, opts?: WriteOptions): Promise<void> {
   await writeTransaction(async (txn) => {
     const rows = await txn.getAllAsync<{ chunk_id: string }>(
       `SELECT chunk_id FROM chunks WHERE collection_id = ?`,
@@ -1331,7 +1364,11 @@ export async function deleteCustomCollection(id: string): Promise<void> {
     await txn.runAsync(`DELETE FROM custom_collection_warnings WHERE collection_id = ?`, [id]);
     await txn.runAsync(`DELETE FROM custom_collection_docs WHERE collection_id = ?`, [id]);
     await txn.runAsync(`DELETE FROM custom_collections WHERE id = ?`, [id]);
-  });
+  }, opts);
+  // OPT-4′: el borrado quitó los vectores de la colección: la época
+  // de contenido avanza al resolver. El olvido por presupuesto de la
+  // Biblioteca pasa por esta misma puerta, sin punto nuevo.
+  vectorEpoch += 1;
 }
 
 /**
@@ -1376,6 +1413,56 @@ export async function deleteOrphanCollectionChunks(
       removed++;
     }
   }, opts);
+  // OPT-4′: la barrida solo muta la tabla cuando quitó algo; sin
+  // retiradas no hay época nueva ni reconstrucción.
+  if (removed > 0) vectorEpoch += 1;
+  return removed;
+}
+
+/**
+ * Ronda 15 (H-1): el resolvedor de las importaciones muertas.
+ * Borra cada colección con la marca de incompleta puesta,
+ * con la cascada entera de deleteCustomCollection, y
+ * devuelve cuántas retiró. Hermana de
+ * deleteOrphanCollectionChunks: mismo WriteOptions y misma
+ * exclusión — las colecciones en vuelo no se tocan, porque
+ * su marca está puesta por estar corriendo, no por haber
+ * muerto. Sus dos sillas son el desbloqueo y la cabeza de
+ * cada importación, antes del registro de huellas: el
+ * cuerpo parcial nunca llega a huellarse y la reimportación
+ * entra limpia.
+ */
+export async function deleteIncompleteCollections(
+  opts?: WriteOptions & {
+    /** Colecciones cuya importación está en vuelo: su marca es el vuelo mismo, no una muerte. */
+    excludeCollectionIds?: readonly string[];
+  },
+): Promise<number> {
+  // La guarda de no-creación: si el fichero de la base no
+  // existe, no hay colección alguna que resolver, y abrir
+  // aquí CREARÍA la base en una bóveda que nunca la tuvo.
+  // Esa creación no es inocua: el censo de huérfanas de la
+  // restauración cuenta una base gestionada presente en
+  // un solo lado como huérfana y rechaza el gesto (la
+  // regresión que la foto de la ronda 15 cazó en las
+  // baterías de restauración: el barrido del desbloqueo
+  // creaba la base y la restauración siguiente moría por
+  // huérfanas). Una colección incompleta solo puede
+  // existir si una importación corrió, y toda importación
+  // abre la base: el fichero existe siempre que hay algo
+  // que resolver.
+  if (!(await pathExists(`${activeDbDir()}${DB_NAME}`))) return 0;
+  const excluded = new Set(opts?.excludeCollectionIds ?? []);
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ id: string }>(
+    `SELECT id FROM custom_collections WHERE import_complete = 0`,
+  );
+  let removed = 0;
+  for (const r of rows) {
+    if (excluded.has(r.id)) continue;
+    await deleteCustomCollection(r.id, opts);
+    removed++;
+  }
   return removed;
 }
 

@@ -16,23 +16,32 @@ import {ipcRenderer, contextBridge, webUtils} from "electron";
 // principal.
 contextBridge.exposeInMainWorld("nido", {
     checkForUpdates: () => ipcRenderer.invoke("nido:check-for-updates"),
+    updateSourceConfigured: () => ipcRenderer.invoke("nido:update-source"),
     bootstrap: () => ipcRenderer.invoke("nido:bootstrap"),
     vaultCreate: (password: string) => ipcRenderer.invoke("nido:vault-create", {password}),
     vaultUnlock: (password: string) => ipcRenderer.invoke("nido:vault-unlock", {password}),
     vaultLock: () => ipcRenderer.invoke("nido:vault-lock"),
     prefsSet: (patch: unknown) => ipcRenderer.invoke("nido:prefs-set", {patch}),
     turnSend: (args: unknown) => ipcRenderer.invoke("nido:turn-send", args),
+    speedBench: () => ipcRenderer.invoke("nido:speed-bench"),
+    speedBenchStop: () => ipcRenderer.invoke("nido:speed-bench-stop"),
     researchPlan: (args: unknown) => ipcRenderer.invoke("nido:research-plan", args),
+    researchPlanReestimate: (args: unknown) =>
+      ipcRenderer.invoke("nido:research-plan-reestimate", args),
     researchReportExport: (args: unknown) =>
       ipcRenderer.invoke("nido:research-report-export", args),
     exportSaveDialog: (args: unknown) => ipcRenderer.invoke("nido:export-save-dialog", args),
     exportWrite: (args: unknown) => ipcRenderer.invoke("nido:export-write", args),
     exportDragStart: (args: unknown) => ipcRenderer.invoke("nido:export-drag-start", args),
+    exportPdf: (args: unknown) => ipcRenderer.invoke("nido:export-pdf", args),
     researchSessions: () => ipcRenderer.invoke("nido:research-sessions"),
     researchSessionDelete: (args: unknown) =>
       ipcRenderer.invoke("nido:research-session-delete", args),
     turnStop: () => ipcRenderer.invoke("nido:turn-stop"),
     conversationDelete: (id: string) => ipcRenderer.invoke("nido:conversation-delete", {id}),
+    conversationDeletePending: (id: string) => ipcRenderer.invoke("nido:conversation-delete-pending", {id}),
+    conversationDeleteUndo: (id: string) => ipcRenderer.invoke("nido:conversation-delete-undo", {id}),
+    conversationEditAnswer: (args: {conversationId: string, turnIndex: number, text: string}) => ipcRenderer.invoke("nido:conversation-edit-answer", args),
     modelsList: () => ipcRenderer.invoke("nido:models-list"),
     modelsListLight: () => ipcRenderer.invoke("nido:models-list", {light: true}),
     modelLoad: (id: string) => ipcRenderer.invoke("nido:model-load", {id}),
@@ -40,8 +49,11 @@ contextBridge.exposeInMainWorld("nido", {
     modelDownload: (id: string) => ipcRenderer.invoke("nido:model-download", {id}),
     modelDownloadPause: (id: string) => ipcRenderer.invoke("nido:model-download-pause", {id}),
     modelDiscard: (id: string) => ipcRenderer.invoke("nido:model-discard", {id}),
+    modelDelete: (id: string) => ipcRenderer.invoke("nido:model-delete", {id}),
     settingsSet: (args: unknown) => ipcRenderer.invoke("nido:settings-set", args),
+    memorySettings: () => ipcRenderer.invoke("nido:memory-settings"),
     guideMark: (key: string) => ipcRenderer.invoke("nido:guide-mark", {key}),
+    guideVisited: () => ipcRenderer.invoke("nido:guide-visited"),
     packsList: () => ipcRenderer.invoke("nido:packs-list"),
     packInstall: (id: string) => ipcRenderer.invoke("nido:pack-install", {id}),
     packImportPath: (path: string) => ipcRenderer.invoke("nido:pack-import-path", {path}),
@@ -76,6 +88,7 @@ contextBridge.exposeInMainWorld("nido", {
     tasksSave: (args: unknown) => ipcRenderer.invoke("nido:tasks-save", args),
     tasksDelete: (args: unknown) => ipcRenderer.invoke("nido:tasks-delete", args),
     actionLogList: () => ipcRenderer.invoke("nido:action-log-list"),
+    networkLog: () => ipcRenderer.invoke("nido:network-log"),
     actionLogUndo: (id: number) => ipcRenderer.invoke("nido:action-log-undo", {id}),
     actionLogClear: () => ipcRenderer.invoke("nido:action-log-clear"),
     copyText: (text: string) => ipcRenderer.invoke("nido:copy", {text}),
@@ -123,6 +136,11 @@ contextBridge.exposeInMainWorld("nido", {
     backupRestorePreview: (args: unknown) =>
       ipcRenderer.invoke("nido:backup-restore-preview", args),
     backupRestore: (args: unknown) => ipcRenderer.invoke("nido:backup-restore", args),
+    // Canal D-1(a): la vuelta con el respaldo desde la
+    // puerta bloqueada (vista previa y gesto), sin sesión.
+    backupRecoverPreview: (args: unknown) =>
+      ipcRenderer.invoke("nido:backup-recover-preview", args),
+    backupRecover: (args: unknown) => ipcRenderer.invoke("nido:backup-recover", args),
     vaultWipe: (args: unknown) => ipcRenderer.invoke("nido:vault-wipe", args),
     onLink: (cb: (payload: {seq?: number}) => void) => {
         const listener = (_event: unknown, payload: {seq?: number}) => cb(payload ?? {});
@@ -146,8 +164,8 @@ contextBridge.exposeInMainWorld("nido", {
     voiceDictationStart: () => ipcRenderer.invoke("nido:voice-dictation-start"),
     voiceDictationStop: () => ipcRenderer.invoke("nido:voice-dictation-stop"),
     voiceSpeakState: () => ipcRenderer.invoke("nido:voice-speak-state"),
-    voiceSynth: (text: string, lang: string) =>
-        ipcRenderer.invoke("nido:voice-synth", {text, lang}),
+    voiceSynth: (text: string, lang: string, auto?: boolean) =>
+        ipcRenderer.invoke("nido:voice-synth", {text, lang, auto}),
     voiceSpeakRelease: () => ipcRenderer.invoke("nido:voice-speak-release"),
     voiceAssets: () => ipcRenderer.invoke("nido:voice-assets"),
     voiceAssetInstall: (id: string) => ipcRenderer.invoke("nido:voice-asset-install", {id}),

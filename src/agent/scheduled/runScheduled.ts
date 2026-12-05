@@ -40,6 +40,16 @@ export interface ScheduledRunContext {
     dueTitle(name: string): string;
     dueBody: string;
   };
+  /**
+   * Cura 4 de la ronda 4: la puerta del aviso del SO
+   * al terminar, con la regla del despachador (§5.3).
+   * Si dice que no hay texto, la carga sale con el
+   * título de familia y el cuerpo genérico de la
+   * familia de tarea, sin el nombre ni el resumen. Si
+   * no viene (los llamantes que no la pasan), la carga
+   * es la de siempre.
+   */
+  osNoticeGate?: () => Promise<{ withText: boolean; familyTitle: string; genericBody: string }>;
 }
 
 /** (Re)programa el aviso de la próxima ejecución de una tarea. */
@@ -109,6 +119,16 @@ export async function runScheduledTasksNow(ctx: ScheduledRunContext): Promise<Ta
       return { response: out.response, toolsUsed: out.toolUses.map((u) => u.name) };
     },
     notify: async (task, result) => {
+      // Cura 4 de la ronda 4: la carga se compone con
+      // la regla del despachador. Con la puerta cerrada
+      // al texto, ni el nombre de la tarea ni su
+      // resumen (que puede citar notas y memoria) salen
+      // a la notificación del sistema: solo la familia.
+      const gate = ctx.osNoticeGate ? await ctx.osNoticeGate().catch(() => null) : null;
+      if (gate && !gate.withText) {
+        await notifyNow({ title: gate.familyTitle, body: gate.genericBody, kind: "task" });
+        return;
+      }
       await notifyNow({
         title: result.success ? ctx.strings.doneTitle(task.name) : ctx.strings.failedTitle(task.name),
         body: result.success ? result.summary : ctx.strings.failedBody,

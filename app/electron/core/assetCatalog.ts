@@ -2040,3 +2040,21 @@ export const ASSET_CATALOG: readonly AssetEntry[] = [
     note: "El detector de actividad de voz (sherpa-onnx): un solo fichero suelto, sin archivo ni extracción; su huella se contrastó contra el digest que GitHub publica de la release asr-models. Su descarga se mide sobre el temporal del propio fichero.",
   },
 ];
+
+/**
+ * El conjunto de superficie de la voz (cura V5 de la tanda
+ * 6+7 de la caza post-E12): los únicos activos con función
+ * viva en la app — Parakeet escucha, Silero VAD corta la
+ * frase y Kokoro lee. El catálogo entero es dato del banco
+ * de medición y del gestor (Whisper y las voces Piper solo
+ * los llama el banco, por id, desde el catálogo entero);
+ * la superficie de Ajustes y el canal de instalación solo
+ * sirven este conjunto. Lo que no está aquí no se ofrece ni
+ * se admite instalar: una descarga sin función no se vende
+ * como función.
+ */
+export const SURFACE_VOICE_ASSET_IDS: readonly string[] = [
+  "parakeet-tdt-0.6b-v3-int8",
+  "silero_vad",
+  "kokoro-multi-lang-v1_0",
+];

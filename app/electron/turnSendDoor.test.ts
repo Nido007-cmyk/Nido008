@@ -112,6 +112,8 @@
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { open as openAsync } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 
 const harness = vi.hoisted(() => ({
@@ -130,6 +132,7 @@ vi.mock("electron", () => ({
     getPath: (_name: string) => harness.userData,
     getAppPath: () => harness.userData,
     getVersion: () => "0.1.0",
+    getLocale: () => "es",
     on: () => undefined,
   },
   BrowserWindow: {
@@ -751,6 +754,246 @@ describe.skipIf(SCENE_OFF)("A-U6: el texto parcial de un turno parado con el bot
       await asentarTurnosAbiertos();
     }
   }, 900_000);
+
+  it("Cura 11 de la ronda 2 · el stop durante la apertura del turno ya no cae en el vacío (H-5)", async () => {
+    await esperarQuieto(registroPrevio!.promise, 300_000);
+    // El arnés retiene la composición del material con un
+    // FIFO sin escritor: la lectura del adjunto queda
+    // pendiente y el turno está EN APERTURA, antes de
+    // construir sus dependencias y de correr.
+    const fifoPath = path.join(harness.userData, "material-retenido.fifo");
+    execFileSync("mkfifo", [fifoPath]);
+    const marca = marcaChunks();
+    const promise = call("nido:turn-send", {
+      conversationId: "fui10-apertura",
+      text: ENSAYO,
+      attachments: [{ name: "nota.txt", kind: "text", path: fifoPath }],
+    }) as Promise<TurnReply>;
+    const registro: TurnoAbierto = { promise, settled: false };
+    void promise.then(
+      () => { registro.settled = true; },
+      () => { registro.settled = true; },
+    );
+    turnosAbiertos.push(registro);
+    registroPrevio = registro;
+    let released = false;
+    try {
+      await sleep(1500);
+      await call("nido:turn-stop");
+      // Se suelta la composición: el turno por fin corre,
+      // y si el controlador nació antes de la apertura,
+      // su señal ya viene abortada.
+      const writer = await openAsync(fifoPath, "w");
+      released = true;
+      await writer.writeFile("material de la nota retenida");
+      await writer.close();
+      const r = await promise;
+      expect(r.ok).toBe(true);
+      expect(r.result?.stopped).toBe(true);
+      expect(tokensDe("fui10-apertura")).toBe(0);
+      expect(textoEmitido("fui10-apertura", marca)).toBe("");
+      const b = await bootstrap();
+      const conv = b.conversations.find((x) => x.id === "fui10-apertura");
+      expect(conv?.turns.map((t) => t.role)).toEqual(["user", "assistant"]);
+      expect(conv?.turns[1]?.stopped).toBe(true);
+    } finally {
+      if (!released) {
+        // Desbloquea la lectura retenida sin esperar al
+        // encuentro: el turno abierto se asienta en el
+        // cierre de siempre.
+        void openAsync(fifoPath, "w")
+          .then(async (h) => { await h.writeFile("x"); await h.close(); })
+          .catch(() => undefined);
+      }
+      await asentarTurnosAbiertos();
+    }
+  }, 900_000);
+
+  it("Cura 11 de la ronda 2 · guarda: el stop durante la generación sigue asentando el par parado (H-5)", async () => {
+    await esperarQuieto(registroPrevio!.promise, 300_000);
+    const marca = marcaChunks();
+    const vuelo = abrirTurno({ conversationId: "fui10-apertura", text: ENSAYO });
+    registroPrevio = vuelo.registro;
+    try {
+      const rama = await esperarGeneracion(vuelo.promise, "fui10-apertura", 300_000);
+      if (rama === "asentado") {
+        throw new Error("el turno en vuelo se asentó sin generar: la escena no ocurrió");
+      }
+      await call("nido:turn-stop");
+      const rv = await vuelo.promise;
+      expect(rv.ok).toBe(true);
+      cobrarParcial(rv.result?.text, textoEmitido("fui10-apertura", marca));
+      const b = await bootstrap();
+      const conv = b.conversations.find((x) => x.id === "fui10-apertura");
+      expect(conv?.turns.map((t) => t.role)).toEqual(["user", "assistant", "user", "assistant"]);
+      expect(conv?.turns[3]?.stopped).toBe(true);
+    } finally {
+      await asentarTurnosAbiertos();
+    }
+  }, 900_000);
+});
+
+// ---------------------------------------------------------------------
+// Ronda 10, cura 3: el parado vacío no entra en el historial.
+// Parar antes de la primera palabra asienta un asistente vacío
+// con su marca; el registro lo conserva (dice la verdad: hubo
+// una parada), pero el historial que el turno siguiente compone
+// solo retiraba los asistentes `failed`, así que el silencio
+// viajaba al modelo. La cura cobra la segunda forma en el
+// filtro de la historia, y la guarda es la contraria: el
+// parcial parado CON texto sí entra, como hoy. El testigo del
+// historial es la llamada real a la fachada: el espía sobre
+// `llamaEngine.generate` captura los mensajes ensamblados del
+// turno siguiente (la vía de plantilla, la del modelo de
+// escena), donde cada turno del historial viaja 1:1.
+// ---------------------------------------------------------------------
+
+describe.skipIf(SCENE_OFF)("Ronda 10 · cura 3: el parado vacío sale del historial y el parcial con texto se queda", () => {
+  beforeAll(async () => {
+    // La escena del fichero puede traer un turno anterior
+    // asentándose: se espera su quietud derivada, como entre
+    // las escenas de la puerta. En una corrida filtrada a
+    // este bloque no hay escena previa y este paso no corre;
+    // el bloque levanta su bóveda y su modelo si faltan, en
+    // la forma del bloque de campos de memoria.
+    if (registroPrevio) {
+      await esperarQuieto(registroPrevio.promise, 300_000).catch((err: unknown) => {
+        console.log(
+          `[ronda-10-cura-3] la quietud previa no se cobró entera: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    }
+    const b = (await bootstrap()) as {
+      vault: { exists?: boolean; unlocked: boolean };
+    };
+    if (!b.vault.exists) {
+      const created = await call("nido:vault-create", { password: PASSWORD });
+      expect(created.ok).toBe(true);
+    } else if (!b.vault.unlocked) {
+      const un = await call("nido:vault-unlock", { password: PASSWORD });
+      expect(un.ok).toBe(true);
+    }
+    if (!llamaEngine.isLoaded) {
+      await llamaEngine.load("qwen2.5-1.5b-instruct-q4km.gguf");
+      expect(llamaEngine.isLoaded).toBe(true);
+    }
+  }, 420_000);
+
+  it("ronda 10 · cura 3: la parada antes de la primera palabra asienta el par vacío con su marca y el turno siguiente no lo oye", async () => {
+    // La escena de la parada en la apertura (la de la cura 11
+    // de la ronda 2): la composición del material queda
+    // retenida en un FIFO sin escritor, el stop llega con el
+    // turno aún en apertura y la señal nace abortada cuando
+    // el turno por fin corre: se asienta parado sin generar,
+    // con el asistente vacío y su marca.
+    const fifoPath = path.join(harness.userData, "material-retenido-r10.fifo");
+    execFileSync("mkfifo", [fifoPath]);
+    const promise = call("nido:turn-send", {
+      conversationId: "r10-parada-vacia",
+      text: ENSAYO,
+      attachments: [{ name: "nota.txt", kind: "text", path: fifoPath }],
+    }) as Promise<TurnReply>;
+    const registro: TurnoAbierto = { promise, settled: false };
+    void promise.then(
+      () => { registro.settled = true; },
+      () => { registro.settled = true; },
+    );
+    turnosAbiertos.push(registro);
+    registroPrevio = registro;
+    let released = false;
+    const genSpy = vi.spyOn(llamaEngine, "generate");
+    try {
+      await sleep(1500);
+      await call("nido:turn-stop");
+      const writer = await openAsync(fifoPath, "w");
+      released = true;
+      await writer.writeFile("material de la nota retenida");
+      await writer.close();
+      const r = await promise;
+      expect(r.ok).toBe(true);
+      expect(r.result?.stopped).toBe(true);
+      expect(tokensDe("r10-parada-vacia")).toBe(0);
+      const b = await bootstrap();
+      const conv = b.conversations.find((x) => x.id === "r10-parada-vacia");
+      // El par se conserva en el registro, con su marca y su
+      // silencio: la cura no reescribe lo guardado. El texto
+      // guardado de la persona es el compuesto del turno (su
+      // pregunta y el material del adjunto, que sí se leyó
+      // tras soltar el FIFO): ese texto exacto es el que el
+      // historial del turno siguiente tiene que llevar.
+      expect(conv?.turns.map((t) => t.role)).toEqual(["user", "assistant"]);
+      const textoGuardado = conv?.turns[0]?.text;
+      expect(textoGuardado).toContain(ENSAYO);
+      expect(conv?.turns[1]?.text?.trim()).toBe("");
+      expect(conv?.turns[1]?.stopped).toBe(true);
+      // El turno siguiente: la fachada no recibe ningún
+      // mensaje de asistente vacío en su historial, y sí el
+      // mensaje de la persona del turno parado.
+      genSpy.mockClear();
+      const segundo = abrirTurno({ conversationId: "r10-parada-vacia", text: CORTA });
+      registroPrevio = segundo.registro;
+      const r2 = await segundo.promise;
+      expect(r2.ok).toBe(true);
+      const mensajes = genSpy.mock.calls.flatMap(
+        (c) => ((c[0] as { messages?: { role: string; content: string }[] }).messages ?? []),
+      );
+      expect(mensajes.length).toBeGreaterThan(0);
+      expect(
+        mensajes.some((m) => m.role === "assistant" && m.content.trim() === ""),
+      ).toBe(false);
+      expect(mensajes.some((m) => m.role === "user" && m.content === textoGuardado)).toBe(true);
+    } finally {
+      genSpy.mockRestore();
+      if (!released) {
+        void openAsync(fifoPath, "w")
+          .then(async (h) => { await h.writeFile("x"); await h.close(); })
+          .catch(() => undefined);
+      }
+      await asentarTurnosAbiertos();
+    }
+  }, 900_000);
+
+  it("ronda 10 · cura 3 (guarda): el parcial parado con texto sí entra en el historial del turno siguiente", async () => {
+    await esperarQuieto(registroPrevio!.promise, 300_000);
+    const marca = marcaChunks();
+    const vuelo = abrirTurno({ conversationId: "r10-parada-parcial", text: ENSAYO });
+    registroPrevio = vuelo.registro;
+    const genSpy = vi.spyOn(llamaEngine, "generate");
+    try {
+      const rama = await esperarGeneracion(vuelo.promise, "r10-parada-parcial", 300_000);
+      if (rama === "asentado") {
+        throw new Error("el turno en vuelo se asentó sin generar: la escena no ocurrió");
+      }
+      await call("nido:turn-stop");
+      const rv = await vuelo.promise;
+      expect(rv.ok).toBe(true);
+      cobrarParcial(rv.result?.text, textoEmitido("r10-parada-parcial", marca));
+      const b = await bootstrap();
+      const conv = b.conversations.find((x) => x.id === "r10-parada-parcial");
+      expect(conv?.turns.map((t) => t.role)).toEqual(["user", "assistant"]);
+      const parcial = conv?.turns[1]?.text;
+      expect(conv?.turns[1]?.stopped).toBe(true);
+      expect((parcial ?? "").trim().length).toBeGreaterThan(0);
+      // El turno siguiente oye el parcial como mensaje de
+      // asistente: el filtro nuevo no se come los parciales
+      // reales, solo el silencio.
+      genSpy.mockClear();
+      const segundo = abrirTurno({ conversationId: "r10-parada-parcial", text: CORTA });
+      registroPrevio = segundo.registro;
+      const r2 = await segundo.promise;
+      expect(r2.ok).toBe(true);
+      const mensajes = genSpy.mock.calls.flatMap(
+        (c) => ((c[0] as { messages?: { role: string; content: string }[] }).messages ?? []),
+      );
+      expect(mensajes.length).toBeGreaterThan(0);
+      expect(
+        mensajes.some((m) => m.role === "assistant" && m.content === parcial),
+      ).toBe(true);
+    } finally {
+      genSpy.mockRestore();
+      await asentarTurnosAbiertos();
+    }
+  }, 900_000);
 });
 
 // ---------------------------------------------------------------------
@@ -1028,8 +1271,13 @@ describe.skipIf(SCENE_OFF)("Cableado, pieza 2 (campos de memoria): el umbral, la
       // Re-firmado en E11 (paso 8): el menú de dividir es un
       // tercer sitio de lista y enseña el mismo respaldo;
       // el censo pasa a tres sin tocar la conducta.
+      // Re-firmado en T-UI-C (UI-17): el botón de la fila de
+      // Recientes lleva el título entero en su atributo
+      // `title`, compuesto con la misma expresión y el
+      // mismo respaldo; el censo pasa a cuatro, y la
+      // conducta de los tres sitios de lista no se toca.
       const appTsx = readFileSync(path.join(process.cwd(), "app/src/App/App.tsx"), "utf8");
-      expect(appTsx.split('c.title || P("untitledChat")').length - 1).toBe(3);
+      expect(appTsx.split('c.title || P("untitledChat")').length - 1).toBe(4);
     } finally {
       await setMemorySettings({ autoGenerateTitles: true });
       await asentarTurnosAbiertos();
@@ -1237,4 +1485,156 @@ describe.skipIf(SCENE_OFF)("Cura §6: el libro del gestor y el motor no divergen
     expect(reply.ok).toBe(true);
     expect(llamaEngine.isLoaded).toBe(true);
   }, 240_000);
+});
+
+describe.skipIf(SCENE_OFF)("Ronda 10 · paso 3: el borrado cobra sus informes", () => {
+  it("mitad de contrato del acto 0: el manejador devuelve not-found antes de la cascada y cada borrado de informe lleva su tolerancia", () => {
+    // ACTO 0 DEL PASO, cobrado por sonda el 2026-11-27: la
+    // escena de la puerta NO sirve un turno de investigación
+    // con informe. La sonda corrió el turno por la puerta
+    // real (researchMode con su plan) y el par se asentó por
+    // la ruta deep-research con la respuesta honesta de sin
+    // fuentes («No encontré ninguna fuente relevante en el
+    // índice sin conexión…»): sin material que investigar la
+    // corrida no construye recibo, sin recibo no hay
+    // `research` en el resultado y sin él no se guarda
+    // informe: ningún researchReportId nace en esta escena.
+    // Por la horquilla firmada de la prep, el caso cae a su
+    // mitad de contrato (la tolerancia y el orden del
+    // not-found, que el contrato de chatWiring no afirma) y
+    // la prueba en vivo entera se traslada nombrada a la
+    // auditoría final sobre el instalado, sin contar dos
+    // veces: allí un paquete instalado da el material que
+    // esta escena no tiene.
+    const src = readFileSync(path.join(process.cwd(), "app", "electron", "services.ts"), "utf8");
+    const inicio = src.indexOf('handle("nido:conversation-delete"');
+    expect(inicio).toBeGreaterThan(-1);
+    const fin = src.indexOf('handle("', inicio + 10);
+    const manejador = src.slice(inicio, fin === -1 ? undefined : fin);
+    // El not-found se devuelve antes de cualquier borrado:
+    // una conversación que no existe no toca ningún informe.
+    expect(manejador.indexOf("not-found")).toBeGreaterThan(-1);
+    // Nota de sucesión (UI B · UI-5, 2026-11-27): la
+    // cascada nació dentro de este manejador y la prep
+    // de UI B ordenó factorizar el borrado entero como
+    // finalizeConversationDelete, para que la expiración
+    // del pendiente ejecute el mismo cuerpo; la sede de
+    // la cascada se mueve con la pieza (Δ 0 casos) y la
+    // sustancia no cambia: el manejador cobra el
+    // not-found antes de delegar, y el cuerpo compartido
+    // borra cada informe con su tolerancia.
+    expect(manejador.indexOf("not-found")).toBeLessThan(
+      manejador.indexOf("finalizeConversationDelete"),
+    );
+    const cascadaInicio = src.indexOf("async function borrarInformesDe");
+    expect(cascadaInicio).toBeGreaterThan(-1);
+    const cascadaFin = src.indexOf("\n}\n", cascadaInicio);
+    const cascada = src.slice(cascadaInicio, cascadaFin === -1 ? undefined : cascadaFin);
+    expect(cascada).toContain("deleteResearchReport");
+    // La tolerancia del vecino: cada borrado de informe va
+    // con su catch y el borrado de la conversación sigue
+    // pase lo que pase con un informe.
+    expect(cascada).toContain("Promise.all");
+    expect(cascada).toContain(".catch(() => undefined)");
+  });
+});
+
+describe.skipIf(SCENE_OFF)("Ronda 10 · paso 5: los adjuntos declaran su causa", () => {
+  beforeAll(async () => {
+    // La disciplina de escena de la puerta: quietud si hay
+    // registro previo y la bóveda y el modelo levantados si
+    // faltan, como en el bloque de la cura 3.
+    if (registroPrevio) {
+      await esperarQuieto(registroPrevio.promise, 300_000).catch((err: unknown) => {
+        console.log(
+          `[ronda-10-paso-5] la quietud previa no se cobró entera: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    }
+    const b = (await bootstrap()) as {
+      vault: { exists?: boolean; unlocked: boolean };
+    };
+    if (!b.vault.exists) {
+      const created = await call("nido:vault-create", { password: PASSWORD });
+      expect(created.ok).toBe(true);
+    } else if (!b.vault.unlocked) {
+      const un = await call("nido:vault-unlock", { password: PASSWORD });
+      expect(un.ok).toBe(true);
+    }
+    if (!llamaEngine.isLoaded) {
+      await llamaEngine.load("qwen2.5-1.5b-instruct-q4km.gguf");
+      expect(llamaEngine.isLoaded).toBe(true);
+    }
+  }, 420_000);
+
+  const leerTextoPersona = async (cid: string): Promise<string> => {
+    const conv = (
+      (await bootstrap()) as { conversations: { id: string; turns: { role: string; text: string }[] }[] }
+    ).conversations.find((c) => c.id === cid);
+    return conv?.turns.find((t) => t.role === "user")?.text ?? "";
+  };
+
+  it("la imagen declara su causa: en esta escena el OCR está presente y su reconocimiento lanza, y el bloque lo dice", async () => {
+    // ACTO 0 DEL PASO, fijado por sonda el 2026-11-27
+    // (registro sonda-paso5-ocr.log de la evidencia de la
+    // tanda): en la escena de la puerta isOcrAvailable()
+    // devuelve true (el módulo del motor carga) y
+    // recognizeImageText lanza al leer cualquier imagen
+    // («Error attempting to read image», con una válida y
+    // con una corrupta): el estado fijado es OCR presente
+    // cuyo reconocimiento falla, y la letra exacta que el
+    // bloque tiene que llevar es la de attachedOcrFailed.
+    const { writeFileSync } = await import("node:fs");
+    const foto = path.join(harness.userData, "r10-foto.png");
+    writeFileSync(
+      foto,
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    );
+    const id = "r10-adjunto-imagen";
+    const r = await call("nido:turn-send", {
+      conversationId: id,
+      text: "Mira esta imagen.",
+      attachments: [{ name: "foto.png", kind: "image", path: foto }],
+    });
+    expect(r.ok).toBe(true);
+    const texto = await leerTextoPersona(id);
+    expect(texto).toContain("[Material adjunto: foto.png]");
+    expect(texto).toContain("el reconocimiento de texto (OCR) falló");
+    expect(texto).not.toContain("sin texto extraíble");
+  }, 900_000);
+
+  it("el fichero ilegible se nombra: un adjunto de texto cuya ruta no existe asienta su bloque como no leído", async () => {
+    const id = "r10-adjunto-ilegible";
+    const r = await call("nido:turn-send", {
+      conversationId: id,
+      text: "Lee este apunte.",
+      attachments: [
+        { name: "roto.txt", kind: "text", path: path.join(harness.userData, "no-existe-roto.txt") },
+      ],
+    });
+    expect(r.ok).toBe(true);
+    const texto = await leerTextoPersona(id);
+    expect(texto).toContain("[Material adjunto: roto.txt]");
+    expect(texto).toContain("no se pudo leer el fichero");
+    expect(texto).not.toContain("sin texto extraíble");
+  }, 900_000);
+
+  it("guarda: el adjunto sano compone su texto, como hoy", async () => {
+    const { writeFileSync } = await import("node:fs");
+    const nota = path.join(harness.userData, "r10-nota-sana.txt");
+    writeFileSync(nota, "El riego por goteo ahorra agua en el huerto.", "utf8");
+    const id = "r10-adjunto-sano";
+    const r = await call("nido:turn-send", {
+      conversationId: id,
+      text: "Lee este apunte.",
+      attachments: [{ name: "nota.txt", kind: "text", path: nota }],
+    });
+    expect(r.ok).toBe(true);
+    const texto = await leerTextoPersona(id);
+    expect(texto).toContain("[Material adjunto: nota.txt]");
+    expect(texto).toContain("El riego por goteo ahorra agua en el huerto.");
+  }, 900_000);
 });

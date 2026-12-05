@@ -26,7 +26,6 @@ function model(id: string, sizeBytes: number, roles: string[] = []): CatalogMode
     sha256: "",
     sourceUrl: "",
     license: "MIT",
-    description: "",
     required: false,
     capabilities: roles.length ? { roles: roles as any } : undefined,
   };
@@ -37,7 +36,7 @@ const GENERAL = model("general-model", 2.2 * GB, ["general", "reasoning"]);
 const UNCAPTURED = model("mystery-model", 1 * GB); // discovered via HF search, no curated roles
 
 describe("resolveModelForRole", () => {
-  it("prefers a present user override over the curated match", () => {
+  it("a present user override wins over the curated match", () => {
     const available: AvailableModel[] = [
       { model: FAST, present: true },
       { model: GENERAL, present: true },
@@ -48,14 +47,14 @@ describe("resolveModelForRole", () => {
     expect(profile.enabled).toBe(true);
   });
 
-  it("ignores an override for a model that isn't actually downloaded", () => {
+  it("an override for a model that is not downloaded is ignored", () => {
     const available: AvailableModel[] = [{ model: GENERAL, present: true }];
     const profile = resolveModelForRole("general", available, { general: "fast-model" }, 8 * GB);
     expect(profile.modelId).toBe("general-model");
     expect(profile.userOverride).toBe(false);
   });
 
-  it("falls back to the curated catalog match when there's no override", () => {
+  it("with no override, the curated catalog match is the fallback", () => {
     const available: AvailableModel[] = [
       { model: FAST, present: true },
       { model: GENERAL, present: true },
@@ -65,14 +64,14 @@ describe("resolveModelForRole", () => {
     expect(profile.enabled).toBe(true);
   });
 
-  it("never resolves to a model that isn't present on disk, even if it's in the catalog", () => {
+  it("never resolves to a model absent from disk, even when the catalog lists it", () => {
     const available: AvailableModel[] = [{ model: GENERAL, present: false }];
     const profile = resolveModelForRole("general", available, {}, 8 * GB);
     expect(profile.enabled).toBe(false);
     expect(profile.modelId).toBe("");
   });
 
-  it("gracefully falls back to the default active model when no curated match exists for the role", () => {
+  it("when no curated match exists for the role, the default active model takes over", () => {
     const available: AvailableModel[] = [{ model: UNCAPTURED, present: true }];
     const profile = resolveModelForRole("verifier", available, {}, 8 * GB, "mystery-model");
     expect(profile.enabled).toBe(true);
@@ -80,13 +79,13 @@ describe("resolveModelForRole", () => {
     expect(profile.userOverride).toBe(false);
   });
 
-  it("returns a disabled profile rather than throwing when nothing is available at all", () => {
+  it("when nothing is available at all, a disabled profile comes back instead of a throw", () => {
     const profile = resolveModelForRole("verifier", [], {}, 8 * GB);
     expect(profile.enabled).toBe(false);
     expect(profile.compatibilityStatus).toBe("unknown");
   });
 
-  it("flags a model whose estimated footprint exceeds device RAM", () => {
+  it("marks a model whose estimated footprint is larger than device RAM", () => {
     const HUGE = model("huge-model", 10 * GB, ["reasoning"]);
     const available: AvailableModel[] = [{ model: HUGE, present: true }];
     const profile = resolveModelForRole("reasoning", available, {}, 8 * GB);
@@ -95,7 +94,7 @@ describe("resolveModelForRole", () => {
 });
 
 describe("buildModelProfiles", () => {
-  it("resolves every role the simple preset needs (just 'general')", () => {
+  it("the simple preset resolves the only role it needs: 'general'", () => {
     const available: AvailableModel[] = [{ model: GENERAL, present: true }];
     const profiles = buildModelProfiles("simple", available, {}, 8 * GB);
     expect(profiles).toHaveLength(1);
@@ -103,14 +102,14 @@ describe("buildModelProfiles", () => {
     expect(profiles[0].enabled).toBe(true);
   });
 
-  it("still returns a (disabled) profile for a required role with nothing available, rather than omitting it", () => {
+  it("a required role with nothing available still yields a (disabled) profile, never an omission", () => {
     const profiles = buildModelProfiles("research", [], {}, 8 * GB);
     const reasoning = profiles.find((p) => p.role === "reasoning");
     expect(reasoning).toBeDefined();
     expect(reasoning!.enabled).toBe(false);
   });
 
-  it("custom preset has no fixed roles", () => {
+  it("the custom preset carries no fixed roles", () => {
     const profiles = buildModelProfiles("custom", [{ model: GENERAL, present: true }], {}, 8 * GB);
     expect(profiles).toHaveLength(0);
   });

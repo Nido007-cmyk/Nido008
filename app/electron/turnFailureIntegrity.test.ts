@@ -77,6 +77,7 @@ vi.mock("electron", () => ({
     getPath: (_name: string) => harness.userData,
     getAppPath: () => harness.userData,
     getVersion: () => "0.1.0",
+    getLocale: () => "es",
     on: () => undefined,
   },
   BrowserWindow: {
@@ -390,4 +391,141 @@ describe.skipIf(SCENE_OFF)("N1: el mensaje de la persona no se pierde si la gene
     expect(conv?.turns.some((t) => t.failed)).toBe(false);
     expect(conv?.title).toBe(CORTA);
   }, 300_000);
+});
+
+describe.skipIf(SCENE_OFF)("Ronda 10 · cura 4: el pegado que excede la ventana se declara, no revienta", () => {
+  // La escena del bloque, en beforeAll y no en caso (la
+  // fórmula firma +1 para esta puerta): en la corrida entera
+  // la escena del bloque N1 ya dejó la bóveda abierta y el
+  // modelo residente, y esto lo tolera (crear o desbloquear,
+  // cargar si falta); en la corrida filtrada del nacimiento,
+  // este beforeAll ES la escena: sin él el envío muere en la
+  // bóveda cerrada y el rojo no mide el defecto.
+  beforeAll(async () => {
+    if (SCENE_OFF) return;
+    const created = await call("nido:vault-create", { password: PASSWORD });
+    if (!created.ok) {
+      const unlocked = await call("nido:vault-unlock", { password: PASSWORD });
+      expect(unlocked.ok).toBe(true);
+    }
+    if (!llamaEngine.isLoaded) {
+      const load = (await call("nido:model-load", { id: "qwen2.5-1.5b-instruct-q4km" })) as unknown as {
+        ok: boolean;
+      };
+      expect(load.ok).toBe(true);
+      const plazo = Date.now() + 120_000;
+      while (!llamaEngine.isLoaded && Date.now() < plazo) {
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+    expect(llamaEngine.isLoaded).toBe(true);
+  }, 300_000);
+
+  it("un pegado de unas tres veces la ventana en tokens responde ok y asienta su par con el aviso de desborde, sin marca de fallo", async () => {
+    const id = "r10-desborde";
+    // Acto 0 del paso: la ventana se lee de la escena (el
+    // modelo residente) y el pegado se dimensiona contra
+    // ella: prosa natural repetida hasta unas tres veces la
+    // ventana en tokens (a ~4 caracteres por token, doce
+    // veces la ventana en caracteres).
+    const ventana = llamaEngine.getModelInfo()?.nCtx ?? 4096;
+    const frase =
+      "La fotosíntesis es el proceso por el cual las plantas convierten la luz del sol en energía para crecer. ";
+    const pegado = frase.repeat(Math.ceil((ventana * 12) / frase.length));
+    const r = await call("nido:turn-send", { conversationId: id, text: pegado });
+    expect(r.ok).toBe(true);
+    const conv = await convDe(id);
+    expect(conv?.turns.map((t) => t.role)).toEqual(["user", "assistant"]);
+    expect(conv?.turns[0]?.text).toBe(pegado);
+    expect(conv?.turns[1]?.text).toBe("");
+    expect(conv?.turns[1]?.warnings).toContain("context-overflow");
+    expect(conv?.turns[1]?.failed).toBeFalsy();
+  }, 300_000);
+});
+
+describe.skipIf(SCENE_OFF)("Ronda 10 · cura 6: el reenvío idéntico sobre un turno no servido reutiliza su par", () => {
+  // La escena del bloque, en la forma del bloque de la
+  // cura 4: idempotente en la corrida entera y suficiente
+  // en la filtrada.
+  beforeAll(async () => {
+    if (SCENE_OFF) return;
+    const created = await call("nido:vault-create", { password: PASSWORD });
+    if (!created.ok) {
+      const unlocked = await call("nido:vault-unlock", { password: PASSWORD });
+      expect(unlocked.ok).toBe(true);
+    }
+    if (!llamaEngine.isLoaded) {
+      const load = (await call("nido:model-load", { id: "qwen2.5-1.5b-instruct-q4km" })) as unknown as {
+        ok: boolean;
+      };
+      expect(load.ok).toBe(true);
+      const plazo = Date.now() + 120_000;
+      while (!llamaEngine.isLoaded && Date.now() < plazo) {
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+    expect(llamaEngine.isLoaded).toBe(true);
+  }, 300_000);
+
+  it("el reenvío idéntico sobre el par fallido deja una sola copia y el historial del siguiente lo trae una sola vez", async () => {
+    const id = "r10-reenvio-fallido";
+    falloForzado = true;
+    try {
+      const r1 = await call("nido:turn-send", { conversationId: id, text: ENSAYO });
+      expect(r1).toMatchObject({ ok: false, reason: "error" });
+    } finally {
+      falloForzado = false;
+    }
+    const caida = await convDe(id);
+    expect(caida?.turns.length).toBe(2);
+    expect(caida?.turns[1].failed).toBe(true);
+    // El reenvío del mismo texto, ya con la fachada sana:
+    // el par no servido se reutiliza y la conversación
+    // queda con DOS turnos, no cuatro.
+    const r2 = await call("nido:turn-send", { conversationId: id, text: ENSAYO });
+    expect(r2.ok).toBe(true);
+    const conv = await convDe(id);
+    expect(conv?.turns.length).toBe(2);
+    expect(conv?.turns[0]).toMatchObject({ role: "user", text: ENSAYO });
+    expect(conv?.turns[1].role).toBe("assistant");
+    expect(conv?.turns[1].failed).toBeFalsy();
+    // Y el historial que la fachada recibe en el turno
+    // siguiente trae el texto de la persona una sola vez.
+    const llamadasAntes = genSpy?.mock.calls.length ?? 0;
+    const r3 = await call("nido:turn-send", { conversationId: id, text: ENSAYO2 });
+    expect(r3.ok).toBe(true);
+    const nuevas = (genSpy?.mock.calls ?? []).slice(llamadasAntes) as [GenArgs][];
+    expect(nuevas.length).toBeGreaterThan(0);
+    const mensajes = nuevas[nuevas.length - 1][0].messages as { role: string; content: string }[];
+    expect(mensajes.filter((m) => m.role === "user" && m.content === ENSAYO).length).toBe(1);
+  }, 900_000);
+
+  it("guarda: un texto distinto sobre el par fallido apila su par nuevo y el fallido queda con su marca", async () => {
+    const id = "r10-reenvio-distinto";
+    falloForzado = true;
+    try {
+      const r1 = await call("nido:turn-send", { conversationId: id, text: ENSAYO });
+      expect(r1).toMatchObject({ ok: false, reason: "error" });
+    } finally {
+      falloForzado = false;
+    }
+    const r2 = await call("nido:turn-send", { conversationId: id, text: CORTA });
+    expect(r2.ok).toBe(true);
+    const conv = await convDe(id);
+    expect(conv?.turns.length).toBe(4);
+    expect(conv?.turns[1].failed).toBe(true);
+    expect(conv?.turns[2]).toMatchObject({ role: "user", text: CORTA });
+  }, 900_000);
+
+  it("guarda: el mismo texto sobre un par servido apila un segundo par (preguntar dos veces a propósito sigue siendo posible)", async () => {
+    const id = "r10-reenvio-servido";
+    const r1 = await call("nido:turn-send", { conversationId: id, text: CORTA });
+    expect(r1.ok).toBe(true);
+    const r2 = await call("nido:turn-send", { conversationId: id, text: CORTA });
+    expect(r2.ok).toBe(true);
+    const conv = await convDe(id);
+    expect(conv?.turns.length).toBe(4);
+    expect(conv?.turns.filter((t) => t.role === "user" && t.text === CORTA).length).toBe(2);
+    expect(conv?.turns.some((t) => t.failed)).toBe(false);
+  }, 900_000);
 });

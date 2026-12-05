@@ -38,6 +38,7 @@ import {
 } from "./actionRouter.js";
 import type { ReminderRepeat } from "../memory/reminderRepeat.js";
 import { extractImplicitFact, extractPeople, extractRememberFact } from "./rememberRouter.js";
+import { BUILT_IN_SKILLS } from "../skills/builtIn.js";
 import type { DispatchStatus } from "./contactRouter.js";
 
 export type RouterLang = "es" | "en" | "pt";
@@ -65,7 +66,9 @@ export const TOOL_KINDS = [
   "nidoCode",
   "nidoInbox",
   "nidoSend",
+  "nidoSendNoTransport",
   "nidoTasks",
+  "skillUseUnnamed",
   "noteDelete",
   "noteList",
   "noteRead",
@@ -105,6 +108,8 @@ export type ToolAction =
   | { kind: "calendarList"; from: string; to: string; label: CalendarRange; lang: RouterLang; rangeText?: string }
   | { kind: "calendarCreate"; title: string; start: string | null; end?: string | null; invalidWhen?: boolean; lang: RouterLang }
   | { kind: "nidoSend"; to: string; text: string | null; lang: RouterLang }
+  | { kind: "nidoSendNoTransport"; lang: RouterLang }
+  | { kind: "skillUseUnnamed"; lang: RouterLang }
   | { kind: "nidoInbox"; lang: RouterLang }
   | { kind: "nidoCode"; lang: RouterLang }
   | { kind: "nidoTasks"; lang: RouterLang }
@@ -189,6 +194,16 @@ export function toolForAction(a: ToolAction): string | null {
     case "messageStarter":
     case "messageStarterFill":
       return "nido_send_message";
+    case "nidoSendNoTransport":
+      // 3.T19 (forma A): sin herramienta propia; la ruta responde
+      // la declaración de ausencia desde el enrutador (caso
+      // nidoSendNoTransport de runToolAction), como openLink.
+      return null;
+    case "skillUseUnnamed":
+      // 15-bis (3.T17): sin herramienta propia; la ruta responde
+      // la declaración de habilidades desde el enrutador (caso
+      // skillUseUnnamed de runToolAction), como openLink.
+      return null;
     case "nidoInbox":
       return "nido_read_inbox";
     case "nidoCode":
@@ -237,6 +252,59 @@ function clean(text: string): string {
     .replace(/[?!.¡¿]+$/, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * #115 (cola de adopciones de la casa): la cortesía también se pela
+ * del extremo FINAL, en la cabeza común de la
+ * clasificación. Al abrir la pelan los patrones con su
+ * prefijo POLITE; al cerrar no la pelaba nadie, y un
+ * patrón anclado a `$` («recuérdame, por favor») caía
+ * fuera por la despedida. La cortesía va dirigida a
+ * NIDO, no es contenido: lo que se clasifica es el
+ * texto sin ella en los dos extremos, y el asunto
+ * corre entero (clean ya aplana los saltos de línea),
+ * sin partir en la primera línea.
+ */
+const TRAILING_POLITE_RE =
+  /(?:^|[\s,]+)(?:por favor|porfavor|porfa|thank you|thanks|se faz favor|faz favor|por gentileza|please|pls|plz|gracias|pfv)(?:\s*\p{Extended_Pictographic}\uFE0F?)?\s*$/iu;
+/**
+ * Curas cruzadas (§B-162, X-3): el pictográfico DESNUDO al cerrar,
+ * solo del conjunto cerrado del módulo de la casa (`courtesy.ts`:
+ * 🙏 😊 🙂, con \uFE0F opcional). Sin forma verbal delante, el
+ * patrón de nota capturaba el emoji como cuerpo («crea una nota 🙏»
+ * guardaba una nota «🙏»); el móvil lo pela y esta cabeza no. La
+ * posición desnuda NO hereda el «cualquier pictográfico» del sufijo
+ * tras forma verbal de #115, que no se toca: fuera del conjunto
+ * («crea una nota 👍») se sigue guardando, como en las dos casas.
+ */
+const TRAILING_NAKED_EMOJI_RE = /\s*(?:🙏|😊|🙂)(?:\uFE0F)?\s*$/u;
+function peelTrailingPoliteness(t: string): string {
+  let out = t;
+  // Curas #115 (H-3): tras cada pasada, la puntuación que la pela
+  // destapa («crea una nota. Por favor» dejaba «crea una nota.») se
+  // retira en la misma vuelta, antes del siguiente test: es texto de
+  // clasificación, nunca contenido (el contenido lo sirve la pasada
+  // cruda de la doble pasada de H-2, que no pasa por este bucle).
+  for (;;) {
+    if (TRAILING_POLITE_RE.test(out)) {
+      out = out.replace(TRAILING_POLITE_RE, "").replace(/[\s.,;:]+$/, "").trim();
+      continue;
+    }
+    const e = TRAILING_NAKED_EMOJI_RE.exec(out);
+    if (e) {
+      const before = out.slice(0, e.index).trimEnd();
+      // Tras dos puntos el emoji es todo lo dictado («anota: 🙏» se
+      // sigue guardando), y pelar a cadena vacía («🙏» a secas) no
+      // clasifica nada: la cabeza ya rehúsa el vacío.
+      if (before.length > 0 && !before.endsWith(":")) {
+        out = before.replace(/[\s.,;:]+$/, "").trim();
+        continue;
+      }
+    }
+    break;
+  }
+  return out;
 }
 
 const POLITE = "(?:(?:por favor|please|nido),?\\s+)?";
@@ -298,6 +366,15 @@ export function resetConversationState(): void {
   pendingAsk = null;
   pendingStarter = null;
   emptyReminderList = null;
+  // Curas de la auditoría de #116 (V-1): la elección pendiente
+  // («¿cuál nota?») es el cuarto estado del reinicio. Vivía en
+  // turnPipeline, fuera de esta función, y sobrevivía a los
+  // tres gestos de la carcasa (cambio de conversación, cambio
+  // de idioma y bloqueo): «la primera» la resolvía en la
+  // conversación nueva. El móvil la limpia junto a cada
+  // reinicio desde 0.1.37; aquí muere DENTRO del reinicio, así
+  // la clase no se reabre si nace un cuarto sitio que reinicie.
+  chatChoiceStore.current = null;
 }
 function followupExpired(at: number, turn: number, now: Date): boolean {
   const t = now.getTime();
@@ -347,12 +424,15 @@ const ASK_ACK_RE =
 // Peticiones creativas o de conversación: no son lo que hay que recordar.
 const ASK_NOT_CONTENT_RE =
   /^(?:escr[ií]be(?:me)?|crea(?:me)?|cu[eé]nta(?:me)?|dime|h[aá]blame|expl[ií]ca(?:me)?|traduce|resume|write|tell\s+me|make\s+up|explain|translate|summari[sz]e|escreva|conte|me\s+conta|fale|explique|traduza|resuma)(?![\p{L}])/iu;
-function pendingFillAction(t: string, now: Date): ToolAction | null {
+function pendingFillAction(t: string, now: Date, peek = false): ToolAction | null {
   const p = pendingAsk;
   if (!p || followupExpired(p.at, p.turn, now)) return null;
   const s = t.trim().replace(/[.!]+$/, "");
   if (ASK_CANCEL_RE.test(s)) {
-    pendingAsk = null;
+    // Curas de la auditoría de #116 (V-4): la anulación se
+    // consume donde se ejecuta, no donde se clasifica: en
+    // modo peek (la pasada de plan) se mira sin borrar.
+    if (!peek) pendingAsk = null;
     return null;
   }
   const words = s.split(/\s+/).filter(Boolean);
@@ -452,12 +532,14 @@ function starterAction(t: string): ToolAction | null {
  * parecer una orden de recordatorio. Como en pendingFillAction, el
  * estado no se consume aquí: lo limpia quien ejecuta el relleno.
  */
-function starterFillAction(t: string, now: Date): ToolAction | null {
+function starterFillAction(t: string, now: Date, peek = false): ToolAction | null {
   const p = pendingStarter;
   if (!p || followupExpired(p.at, p.turn, now)) return null;
   const s = t.trim().replace(/[.!]+$/, "");
   if (ASK_CANCEL_RE.test(s)) {
-    pendingStarter = null;
+    // Curas de la auditoría de #116 (V-4): como en
+    // pendingFillAction, ojeando no se consume la anulación.
+    if (!peek) pendingStarter = null;
     return null;
   }
   if (ASK_ACK_RE.test(s) || ASK_NOT_CONTENT_RE.test(s)) return null;
@@ -711,6 +793,40 @@ const NOTE_READ_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
   { re: /^(?:l[eê]|ler|leia|abre|abra|mostra|mostre)\s+(?:a|minha)\s+nota\s+(?:de\s+|do\s+|da\s+|sobre\s+|chamada\s+)?(.+)$/i, lang: "pt" },
 ];
 
+/**
+ * Auditoría final (F-6): el marco de título explícito de
+ * una nota («titulada X con el texto Y» y sus gemelos
+ * en/pt). Sin partirlo, el marco entero caía al cuerpo y
+ * el título derivado salía con el andamiaje dentro
+ * («titulada Compras con el texto…», medido en
+ * superficie). Devuelve {title, body} o null si la nota
+ * no trae el marco.
+ */
+const TITLED_NOTE_RES: RegExp[] = [
+  /^titulada?\s+(.+?)\s+con\s+(?:el\s+)?texto\s+(.+)$/i,
+  /^titled\s+(.+?)\s+with\s+(?:the\s+)?text\s+(.+)$/i,
+  /^intitulada?\s+(.+?)\s+com\s+(?:o\s+)?texto\s+(.+)$/i,
+  // Segunda auditoría (F-6, el resto): el marco con el sustantivo
+  // «título» y «que diga» — la forma de la evidencia original de
+  // af3b y de af21 («con el título «X» que diga: Y»). Sin partirlo,
+  // el título derivado salía «el título «X» que». El título puede
+  // venir entre comillas («», " o ') o a pelo.
+  /^(?:con\s+)?(?:el\s+)?t[íi]tulo\s+(?:«|"|')?(.+?)(?:»|"|')?\s+que\s+diga:?\s+(.+)$/i,
+  /^(?:with\s+)?(?:the\s+)?title\s+(?:«|"|')?(.+?)(?:»|"|')?\s+(?:that\s+says|saying):?\s+(.+)$/i,
+  /^(?:com\s+)?(?:o\s+)?t[íi]tulo\s+(?:«|"|')?(.+?)(?:»|"|')?\s+que\s+diga:?\s+(.+)$/i,
+  // Y la forma adjetiva con «que diga» en vez de «con el texto».
+  /^titulada?\s+(.+?)\s+que\s+diga:?\s+(.+)$/i,
+  /^titled\s+(.+?)\s+(?:that\s+says|saying):?\s+(.+)$/i,
+  /^intitulada?\s+(.+?)\s+que\s+diga:?\s+(.+)$/i,
+];
+export function splitTitledNote(body: string): { title: string; body: string } | null {
+  for (const re of TITLED_NOTE_RES) {
+    const m = re.exec(body.trim());
+    if (m) return { title: m[1].trim(), body: m[2].trim() };
+  }
+  return null;
+}
+
 /** Título corto a partir del texto de la nota: primeras palabras, sin puntuación final. */
 export function noteTitleFrom(body: string): string {
   const words = body.replace(/[\r\n]+/g, " ").trim().split(/\s+/).slice(0, 6).join(" ");
@@ -868,6 +984,40 @@ function rangeLabel(word: string | undefined): CalendarRange {
 }
 
 // ------------------------------------------------------------ mensajería
+
+// 3.T19 (forma A, §B-282): la familia «mensaje a otro
+// aparato/dispositivo…» (y sus gemelas en/pt, incluida la
+// mención del relevo) no nombra un contacto: pide el
+// transporte aparato a aparato, que en PC no existe. La
+// regla sin marca la capturaba como destinatario y la
+// guarda de más de 5 palabras la declinaba, y el turno
+// cerraba en prosa del modelo sin la declaración debida.
+// Esta familia se cobra ANTES de las reglas de envío: el
+// enrutador responde la declaración gobernada de ausencia
+// (la letra del handler de nido_send_message, adelantada)
+// sin despachar herramienta alguna. El envío a un contacto
+// nombrado no pasa por aquí: sigue por NIDO_SEND_RULES.
+const NIDO_OTHER_DEVICE_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
+  { re: new RegExp(`^${POLITE}(?:m[aá]nda(?:le)?|env[ií]a(?:le)?|escr[ií]be(?:le)?)\\s+(?:un\\s+)?mensaje\\s+(?:a|para)\\s+otro\\s+(?:aparato|dispositivo)\\b`, "is"), lang: "es" },
+  { re: new RegExp(`^${POLITE}(?:send|write)\\s+(?:a\\s+)?message\\s+to\\s+another\\s+device\\b`, "is"), lang: "en" },
+  { re: new RegExp(`^${POLITE}(?:manda|mande|envia|envie|escreve|escreva)\\s+(?:uma\\s+)?mensagem\\s+(?:para|pra|pro)\\s+(?:o\\s+)?outro\\s+(?:aparelho|dispositivo)\\b`, "is"), lang: "pt" },
+];
+
+// 15-bis (3.T17, §B-368): la petición GENÉRICA de usar una
+// habilidad («usa una de tus habilidades para ayudarme») no
+// nombra ninguna: la intención solo trae la forma singular
+// («usa la habilidad») y el enrutador no tenía familia, así
+// que el turno caía al modelo y consumía la ventana entera
+// sin responder. Esta familia se cobra con la declaración
+// gobernada: las disponibles por su nombre y la petición
+// del nombre. Si la frase nombra una habilidad disponible,
+// la familia declina y la ruta viva del bucle la carga con
+// use_skill.
+const SKILL_USE_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
+  { re: new RegExp(`^${POLITE}(?:usa|utiliza|quiero usar)\\s+(?:una de tus |una de mis |tus |mis |una |la )?(?:habilidades|habilidad|skills|skill)\\b`, "is"), lang: "es" },
+  { re: new RegExp(`^${POLITE}(?:use|i want to use)\\s+(?:one of your |your |a |the )?(?:skills|skill)\\b`, "is"), lang: "en" },
+  { re: new RegExp(`^${POLITE}(?:usa|utiliza|quero usar)\\s+(?:uma das tuas |uma das suas |as tuas |tuas |suas |uma |a )?(?:habilidades|habilidade|skills|skill)\\b`, "is"), lang: "pt" },
+];
 
 // 0.1.60: «diciendo que llego tarde» dejaba el texto «que llego tarde»: las
 // formas con «que» van antes que las cortas.
@@ -1110,12 +1260,87 @@ const CURRENCY_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
 ];
 
 /**
+ * Curas #115 (auditoría profunda, H-2): los tipos que capturan texto
+ * libre del usuario en un campo. Solo en ellos la pela de la cabeza
+ * puede corromper algo: en los demás (valores derivados o numéricos,
+ * arrancadores sin campos, la URL de openLink) la forma pelada es la
+ * que debe mandar y no hay captura que proteger.
+ */
+const CAPTURE_KINDS: ReadonlySet<ToolAction["kind"]> = new Set([
+  "noteSave",
+  "noteRead",
+  "noteSearch",
+  "memoryForget",
+  "reminderFill",
+  "calendarCreate",
+  "nidoSend",
+  "noteDelete",
+  "reminderDelete",
+  "noteStarterFill",
+  "reminderStarterFill",
+  "messageStarterFill",
+]);
+
+/**
  * Detecta una petición explícita para una de las herramientas cubiertas.
  * null si no hay patrón claro (el flujo normal sigue igual).
+ *
+ * La cabeza trabaja en dos pasadas (H-2): clasifica primero sobre el
+ * texto pelado de la cortesía final (la cura de #115), y si la acción
+ * captura contenido, clasifica también sobre el texto sin pelar; si
+ * las dos coinciden en tipo y lengua, manda la captura íntegra, que
+ * es el contenido que el usuario dictó («anota que hay que decir por
+ * favor» guarda «hay que decir por favor»). Si la pasada pelada es
+ * null, el resultado es null: la doble pasada no resucita nada.
+ * clean, la pela y el tope viven aquí; el clasificador de dentro no
+ * repite ninguno de los tres.
+ *
+ * opts.fills (curas de la auditoría de #116, V-2): con fills:
+ * false, la cola no consulta los rellenos de lo pendiente (la
+ * pregunta de recordatorio ni el arrancador): es la forma de
+ * un turno sin persona (tarea programada), que no puede robar
+ * el relleno que el usuario dejó abierto.
+ *
+ * opts.peek (curas de la auditoría de #116, V-4): ojear sin
+ * ejecutar (la pasada de plan): la extracción responde lo
+ * mismo, pero la anulación no se consume al clasificar; se
+ * consume donde se ejecuta.
  */
-export function extractToolAction(userText: string, now: Date = new Date()): ToolAction | null {
-  const t = clean(userText ?? "");
-  if (!t || t.length > 600) return null;
+export function extractToolAction(
+  userText: string,
+  now: Date = new Date(),
+  opts?: { fills?: boolean; peek?: boolean },
+): ToolAction | null {
+  const raw = clean(userText ?? "");
+  // Curas #115 (H-6): el tope se cobra sobre el texto limpio, ANTES
+  // de pelar. La pela es un bucle sobre la cadena entera, cuadrático
+  // en una cola de cortesías, y ninguna decisión firmada necesita
+  // pelar más allá de 600: el enrutador ya rehúsa lo que pasa de
+  // 600. Único cambio de conducta, declarado en la PREP: un texto de
+  // más de 600 que solo disparaba porque la pela lo bajaba de 600
+  // con una cola de cortesías pasa a null (ningún caso firmado vive
+  // en esa franja, y la doble pasada de H-2 clasifica sobre raw ya
+  // topado, así que ninguna captura legítima de ≤600 se pierde).
+  // Tras la cura, la pela opera solo sobre ≤600 caracteres y su
+  // cuadratura queda acotada a lo despreciable.
+  if (!raw || raw.length > 600) return null;
+  const t = peelTrailingPoliteness(raw);
+  if (!t) return null;
+  const a = classifyToolAction(t, now, opts);
+  if (!a || t === raw || !CAPTURE_KINDS.has(a.kind)) return a;
+  // Curas #115 (H-3, guarda medida en el nacimiento de su batería):
+  // la cortesía que la pela quitó tras una coma es una cláusula
+  // aparte dirigida a NIDO («anota que el tren sale a las seis, por
+  // favor»: su cuerpo es «el tren sale a las seis»), no contenido, y
+  // manda la pasada pelada. La integrada en la cláusula dictada
+  // («hay que decir por favor») sí puede ser el contenido, y de ella
+  // manda la captura íntegra de la pasada cruda.
+  if (/^\s*,/.test(raw.slice(t.length))) return a;
+  const b = classifyToolAction(raw, now, opts);
+  return b !== null && b.kind === a.kind && b.lang === a.lang ? b : a;
+}
+
+function classifyToolAction(t: string, now: Date, opts?: { fills?: boolean; peek?: boolean }): ToolAction | null {
 
   for (const { re, what, lang } of TIME_RULES) if (re.test(t)) return { kind: "time", what, lang };
   const weekday = weekdayAction(t, now);
@@ -1173,6 +1398,10 @@ export function extractToolAction(userText: string, now: Date = new Date()): Too
     const body = m[1].trim();
     // "anota que" sin nada, o una orden de recordatorio/calendario disfrazada: no.
     if (body.length < 2 || /^(?:un recordatorio|a reminder|um lembrete)\b/i.test(body)) return null;
+    // F-6: con marco de título explícito, el título es el
+    // nombrado y el cuerpo es el texto, sin el andamiaje.
+    const titled = splitTitledNote(body);
+    if (titled) return { kind: "noteSave", title: noteTitleFrom(titled.title), body: titled.body, lang };
     return { kind: "noteSave", title: noteTitleFrom(body), body, lang };
   }
   // 0.1.20 (P3-10): buscar DENTRO de las notas. Listar y abrir ya
@@ -1276,6 +1505,21 @@ export function extractToolAction(userText: string, now: Date = new Date()): Too
     const day = formatDay(start, lang);
     const rangeText = lang === "en" ? `on ${day}` : lang === "pt" ? `${wd === 0 || wd === 6 ? "no" : "na"} ${day}` : `el ${day}`;
     return { kind: "calendarList", from: from.toISOString(), to: end.toISOString(), label: "day", lang, rangeText };
+  }
+
+  // 3.T19 (forma A): la familia de otro aparato/dispositivo se
+  // cobra antes que las reglas de envío: no es un contacto.
+  for (const { re, lang } of NIDO_OTHER_DEVICE_RULES) {
+    if (re.test(t)) return { kind: "nidoSendNoTransport", lang };
+  }
+
+  // 15-bis (3.T17): la petición genérica de habilidades se
+  // cobra aquí; la nombrada y disponible declina y sigue su
+  // ruta viva (el bucle la carga con use_skill).
+  for (const { re, lang } of SKILL_USE_RULES) {
+    if (!re.test(t)) continue;
+    const named = BUILT_IN_SKILLS.some((s) => t.toLowerCase().includes(s.name.toLowerCase()));
+    if (!named) return { kind: "skillUseUnnamed", lang };
   }
 
   // Mensajería NIDO antes que calendario: "manda por nido…" nunca es un evento.
@@ -1398,7 +1642,16 @@ export function extractToolAction(userText: string, now: Date = new Date()): Too
   // Al final: solo si nada más casó, el arrancador incompleto
   // (0.1.106, Defecto E), la respuesta a su pregunta, y la respuesta
   // a «¿qué te recuerdo?».
-  return starterAction(t) ?? starterFillAction(t, now) ?? pendingFillAction(t, now);
+  // Curas de la auditoría de #116 (V-2): con fills: false (un
+  // turno sin persona, la vía programada) los dos rellenos no
+  // se consultan: lo pendiente del usuario no es materia de
+  // una tarea. El arrancador pelado (intención nueva del
+  // propio texto) se sigue reconociendo.
+  const starter = starterAction(t);
+  if (starter) return starter;
+  if (opts?.fills === false) return null;
+  const peek = opts?.peek === true;
+  return starterFillAction(t, now, peek) ?? pendingFillAction(t, now, peek);
 }
 
 // ------------------------------------------------------------ respuestas
@@ -1417,6 +1670,7 @@ type Key =
   | "calAskWhen"
   | "calCreated"
   | "nidoAskText"
+  | "nidoNoTransport"
   | "noteStarterAsk"
   | "reminderStarterAsk"
   | "messageStarterAsk"
@@ -1464,6 +1718,7 @@ type Key =
   | "memoryForgot"
   | "memoryForgetNone"
   | "memoryForgetWhich"
+  | "memoryForgetMore"
   | "countdownToday"
   | "countdownOne"
   | "countdownMany"
@@ -1599,6 +1854,14 @@ const MSG: Record<Key, Record<RouterLang, string>> = {
     en: "Several memories match; tell me which one in more detail, or delete it in “My Memory”:",
     pt: "Há várias lembranças que coincidem; diga qual com mais detalhe ou apague em “Minha Memória”:",
   },
+  // Residuo memoryForgetWhich (§10.16 del paquete, juzgado con causa
+  // propia): el corte a 6 se anuncia, como el resumen de memoria
+  // anuncia el suyo desde F-PC61.
+  memoryForgetMore: {
+    es: "…y {{n}} más.",
+    en: "…and {{n}} more.",
+    pt: "…e mais {{n}}.",
+  },
   memoryForgetHelp: {
     es: "No borro recuerdos por mi cuenta. Para olvidar algo, abre el menú → «Mi memoria» y bórralo ahí: verás exactamente qué se elimina.",
     en: "I don't delete memories on my own. To forget something, open the menu → “My Memory” and delete it there: you'll see exactly what gets removed.",
@@ -1677,6 +1940,16 @@ const MSG: Record<Key, Record<RouterLang, string>> = {
     en: "What should I send {{to}}? Say it like: “send a nido message to {{to}} saying …”.",
     pt: "O que escrevo para {{to}}? Diga assim: “manda uma mensagem pelo nido para {{to}} dizendo …”.",
   },
+  // 3.T19 (forma A): la declaración de ausencia del transporte
+  // aparato a aparato, reutilizada de la letra gobernada del
+  // handler de nido_send_message (su cláusula de ausencia y su
+  // resto verdadero, la cola de sesión de los emparejados), sin
+  // afirmar guardado alguno: esta ruta no despacha ni encola.
+  nidoNoTransport: {
+    es: "En PC todavía no hay transporte NIDO a NIDO que entregue un mensaje a otro aparato: no se ha enviado nada. Lo que sí existe es la cola de salida de esta sesión para contactos emparejados: guarda el mensaje sin cifrar mientras la app esté abierta, y se pierde al cerrar la app.",
+    en: "On PC there is no NIDO-to-NIDO transport yet to deliver a message to another device: nothing has been sent. What does exist is this session's outbox for paired contacts: it keeps the message unencrypted while the app is open, and it is lost when the app closes.",
+    pt: "No PC ainda não há transporte NIDO a NIDO que entregue uma mensagem para outro aparelho: nada foi enviado. O que existe é a fila de saída desta sessão para contatos emparelhados: ela guarda a mensagem sem criptografia enquanto o app estiver aberto, e ela se perde ao fechar o app.",
+  },
   // 0.1.106 (Defecto E): la pregunta de cada arrancador incompleto.
   // La de la nota es textual del dueño («¿Qué nota quieres salvar?»).
   noteStarterAsk: {
@@ -1700,9 +1973,9 @@ const MSG: Record<Key, Record<RouterLang, string>> = {
     pt: "Deste computador não consigo abrir links. O endereço é {{url}}: abra no seu navegador.",
   },
   disabled: {
-    es: "La herramienta «{{tool}}» está desactivada. Puedes activarla en Acerca de → Permisos del agente.",
-    en: "The “{{tool}}” tool is turned off. You can turn it on in About → Agent permissions.",
-    pt: "A ferramenta “{{tool}}” está desativada. Você pode ativá-la em Sobre → Permissões do agente.",
+    es: "La herramienta «{{tool}}» está desactivada. Puedes activarla en Ajustes, en los permisos del agente.",
+    en: "The “{{tool}}” tool is turned off. You can turn it on in Settings, in the agent permissions.",
+    pt: "A ferramenta “{{tool}}” está desativada. Você pode ativá-la nos Ajustes, nas permissões do agente.",
   },
   cancelled: { es: "Entendido, no hice nada.", en: "Understood, I did nothing.", pt: "Entendido, não fiz nada." },
   failed: { es: "No pude completar la acción: {{reason}}", en: "I couldn't complete the action: {{reason}}", pt: "Não consegui concluir a ação: {{reason}}" },
@@ -1861,7 +2134,7 @@ export function forgetQueryOf(t: string): string {
     .replace(/^(?:olv[ií]date\s+de|olvida|borra|elimina|quita|apaga|forget(?:\s+about)?|delete|erase|remove|esque[cç]a|esquece|apague|apaga|exclui|exclua|deleta|remove)\s+/i, "")
     .replace(/^(?:de|from|da)\s+(?:la\s+|tu\s+|mi\s+|your\s+|the\s+|sua\s+)?(?:memoria|memory|mem[oó]ria)\s+/i, "")
     .replace(/\s+(?:de|from|da)\s+(?:la\s+|tu\s+|mi\s+|your\s+|the\s+|sua\s+)?(?:memoria|memory|mem[oó]ria)$/i, "")
-    .replace(/^(?:el|ese|este)\s+hecho\s+(?:de\s+(?:que\s+)?)?/i, "")
+    .replace(/^(?:el|ese|este)\s+(?:hecho|dato)\s+(?:de\s+(?:que\s+)?)?/i, "")
     .replace(/^(?:que|that|about)\s+/i, "")
     .trim();
 }
@@ -1885,6 +2158,17 @@ export interface ToolRouterDeps {
    * programadas, tests de un turno) la pregunta queda como hoy.
    */
   choiceStore?: ChoiceStore;
+  /**
+   * Curas de la auditoría de #116 (V-2): turno sin persona
+   * (tarea programada). Con unattended, runToolAction no anota
+   * pendiente alguno (ni arrancadores ni la oferta de lista
+   * vacía ni la elección pendiente, esta última desde el
+   * bucle B-5): lo que una tarea deje abierto lo rellenaría la
+   * siguiente respuesta del usuario, que no lo abrió. La
+   * ejecución misma no cambia: la tarea recibe la pregunta
+   * como resultado, pero nada queda abierto.
+   */
+  unattended?: boolean;
 }
 
 export interface ToolRouterOutcome {
@@ -1965,13 +2249,35 @@ export interface ChoiceStore {
   current: PendingChoice | null;
 }
 
+/**
+ * Curas de la auditoría de #116 (V-1): el almacén de la
+ * elección pendiente, uno por proceso, vive aquí, junto a su
+ * tipo y a su única escritura (stashChoice). Lo pasa siempre
+ * productionTurnDeps y muere con cada reinicio de
+ * conversación (resetConversationState, arriba: la referencia
+ * se resuelve al llamar, no al cargar el módulo). Antes vivía
+ * en turnPipeline y el reinicio no lo conocía.
+ */
+export const chatChoiceStore: ChoiceStore = { current: null };
+
 function stashChoice(
   deps: ToolRouterDeps,
   action: PendingChoice["action"],
   candidates: ChoiceCandidate[],
   lang: RouterLang
 ): void {
-  if (deps.choiceStore) deps.choiceStore.current = { action, candidates, lang, at: Date.now() };
+  // Bucle B-5 (la tercera anotación de las curas de
+  // #116): en un turno sin persona (deps.unattended)
+  // la pregunta se responde igual, pero la elección
+  // NO se siembra: quedaría abierta para la siguiente
+  // respuesta del usuario, que no la abrió. La guarda
+  // vive aquí, en el único punto de escritura del
+  // árbol, y no en las llamadas: cualquier llamada
+  // futura la hereda. Antes de esta cura la única
+  // defensa era que la vía programada no pasa
+  // almacén; ahora la clase queda cerrada por dos
+  // sitios.
+  if (deps.choiceStore && !deps.unattended) deps.choiceStore.current = { action, candidates, lang, at: Date.now() };
 }
 
 const CHOICE_CANCEL_WORDS = new Set([
@@ -2079,8 +2385,15 @@ export function localizeHandlerText(text: string, lang: RouterLang): string {
       (_m, id) => L(`Waiting for your approval — say “pending tasks” (id ${id}).`, `Aguardando sua aprovação — diga “tarefas pendentes” (id ${id}).`),
     )
     .replace(
-      /^Tu código de emparejamiento NIDO \(muéstralo como QR para que el otro teléfono lo escanee\):/m,
-      L("Your NIDO pairing code (show it as a QR so the other phone can scan it):", "Seu código de pareamento NIDO (mostre como QR para o outro telefone escanear):"),
+      /^Tu código de emparejamiento NIDO de esta sesión:/m,
+      L("Your NIDO pairing code for this session:", "Seu código de emparelhamento NIDO desta sessão:"),
+    )
+    .replace(
+      /^En PC todavía no hay transporte NIDO a NIDO: ningún otro dispositivo puede escanear este código, y la identidad que representa vive solo mientras la app esté abierta\.$/m,
+      L(
+        "On PC there is no NIDO-to-NIDO transport yet: no other device can scan this code yet, and the identity it stands for lives only while the app is open.",
+        "No PC ainda não há transporte NIDO a NIDO: nenhum outro dispositivo pode escanear este código ainda, e a identidade que ele representa vive só enquanto o app estiver aberto.",
+      ),
     )
     .replace(/Huella para verificar en persona:/g, L("Fingerprint to check in person:", "Impressão digital para conferir pessoalmente:"))
     .replace(/^No elegiste ningún archivo\.$/m, L("You didn't pick a file.", "Você não escolheu nenhum arquivo."))
@@ -2217,18 +2530,22 @@ export async function runToolAction(action: ToolAction, deps: ToolRouterDeps): P
       // casa lo deja siempre (pedir el texto con la forma enseñada).
       // El relleno del recordatorio NO pasa por aquí: el bucle lo
       // consume por su vía de recordatorios (su cuándo se honra).
+      // Curas de la auditoría de #116 (V-2): en un turno sin
+      // persona (deps.unattended) la pregunta se responde
+      // igual, pero el arrancador NO se anota: quedaría
+      // abierto para la siguiente respuesta del usuario.
       case "noteStarter": {
-        notePendingStarter("note", lang, now);
+        if (!deps.unattended) notePendingStarter("note", lang, now);
         return say(routerMessage("noteStarterAsk", lang));
       }
 
       case "reminderStarter": {
-        notePendingStarter("reminder", lang, now);
+        if (!deps.unattended) notePendingStarter("reminder", lang, now);
         return say(routerMessage("reminderStarterAsk", lang));
       }
 
       case "messageStarter": {
-        notePendingStarter("message", lang, now);
+        if (!deps.unattended) notePendingStarter("message", lang, now);
         return say(routerMessage("messageStarterAsk", lang));
       }
 
@@ -2309,7 +2626,10 @@ export async function runToolAction(action: ToolAction, deps: ToolRouterDeps): P
         if (items.length === 0) {
           // 0.1.34: «Haz uno» justo después buscaba «Uno» (el juego de
           // cartas) en la enciclopedia. Se recuerda la oferta un rato.
-          noteEmptyReminderList(action.range ?? null, lang, now);
+          // Curas de la auditoría de #116 (V-2): sin persona
+          // delante la oferta no se anota (nadie la va a
+          // aceptar en el turno siguiente).
+          if (!deps.unattended) noteEmptyReminderList(action.range ?? null, lang, now);
           return say(
             routerMessage(
               action.range === "today" ? "noRemindersToday" : action.range === "tomorrow" ? "noRemindersTomorrow" : "noReminders",
@@ -2490,7 +2810,9 @@ export async function runToolAction(action: ToolAction, deps: ToolRouterDeps): P
         });
         if (matches.length === 0) return say(routerMessage("memoryForgetNone", lang, { q: action.query }));
         if (matches.length > 1) {
-          return say(`${routerMessage("memoryForgetWhich", lang)}\n${matches.slice(0, 6).map((m) => `• ${m.label}`).join("\n")}`);
+          const rest = matches.length - 6;
+          const more = rest > 0 ? `\n${routerMessage("memoryForgetMore", lang, { n: String(rest) })}` : "";
+          return say(`${routerMessage("memoryForgetWhich", lang)}\n${matches.slice(0, 6).map((m) => `• ${m.label}`).join("\n")}${more}`);
         }
         const chosen = matches[0];
         const out = await run("delete_memory", { id: chosen.id, kind: chosen.kind, content: chosen.label });
@@ -2540,6 +2862,43 @@ export async function runToolAction(action: ToolAction, deps: ToolRouterDeps): P
         const out = await run("nido_send_message", { to: action.to, text: action.text });
         if (out.status !== "executed") return failure(out);
         return say(localizeHandlerText(out.text, lang));
+      }
+
+      case "nidoSendNoTransport":
+        // 3.T19 (forma A): la familia de otro aparato/dispositivo
+        // pide un transporte que en PC no existe. La respuesta
+        // honesta es la declaración gobernada de ausencia, desde
+        // el enrutador, sin despachar herramienta alguna (ningún
+        // uso se registra: atribuirle uno sería atribuirle un
+        // efecto que no tuvo), como openLink en la cura O-1.
+        return say(routerMessage("nidoNoTransport", lang));
+
+      case "skillUseUnnamed": {
+        // 15-bis (3.T17, §B-368): la petición genérica no
+        // nombra habilidad alguna y el turno se colgaba en
+        // vez de declarar. La declaración gobernada nombra
+        // las disponibles y pide el nombre, sin despachar
+        // herramienta alguna. La lista es la de listSkills()
+        // del registro: las built-in, su única fuente
+        // síncrona; si un día estuviera vacía, la ausencia
+        // se declara tal cual.
+        const names = BUILT_IN_SKILLS.map((s) => s.name).join(", ");
+        if (!names) {
+          return say(
+            lang === "en"
+              ? "I don't have any skill available right now."
+              : lang === "pt"
+                ? "Agora não tenho nenhuma habilidade disponível."
+                : "Ahora mismo no tengo ninguna habilidad disponible.",
+          );
+        }
+        return say(
+          lang === "en"
+            ? `To use a skill, tell me its name. Available: ${names}.`
+            : lang === "pt"
+              ? `Para usar uma habilidade, me diga o nome dela. Disponíveis: ${names}.`
+              : `Para usar una habilidad, dime su nombre. Disponibles: ${names}.`,
+        );
       }
 
       case "nidoInbox":

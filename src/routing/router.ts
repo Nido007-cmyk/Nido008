@@ -5,34 +5,35 @@
  */
 
 /**
- * Adaptive routing Phase 3 — deterministic routing policy. Given a task and
- * what's actually available, decides an execution plan (a typed list of
- * steps) — it does NOT execute anything (that's Phase 4's executor.ts) and
- * it does NOT judge whether an eventual answer is correct ("The router
- * should not claim that an answer is correct. It chooses an execution
- * plan.").
+ * La política de enrutado: de una tarea y de lo que hay
+ * disponible sale un plan de ejecución (una lista tipada
+ * de pasos). Este módulo no ejecuta nada — eso es del
+ * ejecutor — y no juzga si una respuesta eventual es
+ * correcta: el enrutador elige un plan, no declara
+ * verdades.
  *
- * Deliberately rule-based, not LLM-driven, per the build plan. Same input
- * always produces the same plan — planRoute has no side effects and calls
- * nothing async.
+ * Es por reglas, no por modelo, a propósito: la misma
+ * entrada produce siempre el mismo plan, planRoute no
+ * tiene efectos laterales y no llama a nada asíncrono.
  */
 import { ModelProfile } from "./profiles.js";
 import { TaskType, ModelRole, RoutingPreset, RoutingStepType } from "./types.js";
 import { isRetrievalIrrelevant } from "./classify.js";
 
-// A greeting/pure-small-talk reply has no substantive content to fill a
-// large budget with — see planRoute's own comment on where this was found
-// (a real-device "whats up?" test running to the full 512-token default
-// and free-associating into an unrelated multi-question ramble). Within
-// the 64-128 token range that's reasonable for a short conversational
-// reply, not a fixed/arbitrary pick — still a cap, not a floor: it only
-// ever lowers effectiveMaxTokens, never raises it above the user's own
-// Max Output Tokens setting.
+// Una respuesta a un saludo no tiene contenido de fondo
+// con el que llenar un presupuesto grande — ver la nota
+// en planRoute sobre dónde se vio (una prueba en aparato
+// real con «whats up?» corriendo hasta el defecto entero
+// de 512 tokens y divagando a preguntas sin relación).
+// 128 queda dentro del rango razonable de una respuesta
+// conversacional corta sin ser una cifra arbitraria, y
+// es techo, nunca suelo: solo baja el presupuesto
+// efectivo, jamás lo sube sobre el ajuste de la persona.
 const GREETING_MAX_TOKENS = 128;
 
 export interface InferenceBudget {
   maxTokens: number;
-  /** Soft ceiling passed through to each generate/verify step's timeoutMs. Advisory, not enforced by the router itself. */
+  /** Techo blando que viaja a cada paso de generar/verificar como su timeoutMs. Es aviso: el enrutador no lo impone. */
   maxTotalLatencyMs?: number;
   allowVerification: boolean;
   allowRetrieval: boolean;
@@ -40,7 +41,7 @@ export interface InferenceBudget {
 
 export interface DeviceState {
   freeRamBytes?: number;
-  /** Not wired to a real battery API yet — reserved for when one exists; treated the same as lowPowerMode if ever set. */
+  /** Sin una API de batería real a la que atarlo todavía: si algún día se fija, se trata como el modo de bajo consumo. */
   batteryLevel?: number;
   lowPowerMode?: boolean;
 }
@@ -49,10 +50,12 @@ export type FallbackPolicy = "skip" | "use-default" | "fail";
 
 export interface CostEstimate {
   /**
-   * How many times the plan needs to swap the resident generation model.
-   * Real cost, not a rounding error — see docs/ADAPTIVE_ROUTING.md §3/§13:
-   * this app can only hold one generation context at a time, so each swap
-   * is an actual unload+reload with a RAM pre-flight check, not free.
+   * Cuántas veces el plan necesita cambiar el modelo de
+   * generación residente. Es un coste real, no un error
+   * de redondeo: la app solo puede tener un contexto de
+   * generación a la vez, así que cada cambio es una
+   * descarga y recarga con su comprobación de memoria,
+   * no algo gratis.
    */
   modelSwitches: number;
 }
@@ -71,7 +74,7 @@ export interface RoutingContext {
   query: string;
   hasLocalKnowledgeBase: boolean;
   retrievalAvailable: boolean;
-  /** Already-resolved profiles for this preset (see profiles.ts's buildModelProfiles) — the router trusts these, it doesn't re-resolve overrides/availability itself. */
+  /** Los perfiles ya resueltos de esta configuración (buildModelProfiles, en profiles.ts): el enrutador se fía de ellos y no re-resuelve asignaciones ni disponibilidad. */
   availableModels: ModelProfile[];
   preset: RoutingPreset;
   deviceState?: DeviceState;
@@ -83,142 +86,187 @@ export interface RoutingPlan {
   selectedModelIds: string[];
   estimatedCost: CostEstimate;
   fallbackPolicy: FallbackPolicy;
-  /** Short machine-readable codes explaining every decision the router made — the debug/UI surface the plan asks for ("explain routing decisions at a useful level") without needing a separate logging system. */
+  /** Códigos cortos y legibles por máquina que explican cada decisión del enrutador: la superficie de depuración que el plan pide, sin un sistema de registro aparte. */
   reasonCodes: string[];
 }
 
-function findProfile(models: ModelProfile[], role: ModelRole): ModelProfile | undefined {
-  return models.find((p) => p.role === role && p.enabled);
+/** El perfil encendido de un papel, si lo hay. */
+function profileFor(models: ModelProfile[], role: ModelRole): ModelProfile | undefined {
+  return models.find((p) => p.enabled && p.role === role);
 }
 
 /**
- * Which generation role a task/preset combination should prefer, before
- * considering what's actually available. "research"/"compare" always want
- * the strongest model regardless of preset — a Simple-preset user asking a
- * genuinely complex question shouldn't get a worse answer just because they
- * picked the low-overhead preset for everyday chat.
+ * Qué papel de generación prefiere una combinación de
+ * tarea y configuración, antes de mirar lo disponible.
+ * Como tabla de decisión, en orden: «research» y
+ * «compare» quieren siempre el modelo más fuerte sea
+ * cual sea la configuración — quien eligió la sencilla
+ * para el chat de cada día no merece una respuesta peor
+ * por hacer una pregunta de verdad compleja.
  */
+const ROLE_PREFERENCE: Array<{
+  when: (taskType: TaskType, preset: RoutingPreset) => boolean;
+  role: ModelRole;
+}> = [
+  { when: (taskType) => taskType === "greeting", role: "fast" },
+  {
+    when: (taskType, preset) =>
+      taskType === "research" || taskType === "compare" || preset === "research",
+    role: "reasoning",
+  },
+  { when: (_taskType, preset) => preset === "simple", role: "general" },
+];
+
 function preferredRole(taskType: TaskType, preset: RoutingPreset): ModelRole {
-  if (taskType === "greeting") return "fast";
-  if (taskType === "research" || taskType === "compare" || preset === "research") {
-    return "reasoning";
+  for (const rule of ROLE_PREFERENCE) {
+    if (rule.when(taskType, preset)) return rule.role;
   }
-  if (preset === "simple") return "general";
   return "fast";
 }
 
+/** El plan en construcción: pasos, modelos y motivos, con el contador de ids. */
+class PlanDraft {
+  readonly steps: RoutingStep[] = [];
+  readonly selectedModelIds: string[] = [];
+  readonly reasonCodes: string[] = [];
+  private counter = 0;
+
+  addStep(step: Omit<RoutingStep, "id">): void {
+    const id = `${step.type}-${this.counter++}`;
+    this.steps.push({ ...step, id });
+  }
+
+  note(code: string): void {
+    this.reasonCodes.push(code);
+  }
+
+  select(modelId: string): void {
+    if (!this.selectedModelIds.includes(modelId)) this.selectedModelIds.push(modelId);
+  }
+
+  finish(): RoutingPlan {
+    return {
+      steps: this.steps,
+      selectedModelIds: this.selectedModelIds,
+      estimatedCost: { modelSwitches: Math.max(0, this.selectedModelIds.length - 1) },
+      fallbackPolicy: "use-default",
+      reasonCodes: this.reasonCodes,
+    };
+  }
+}
+
 export function planRoute(context: RoutingContext): RoutingPlan {
-  const reasonCodes: string[] = [];
-  const steps: RoutingStep[] = [];
-  const selectedModelIds: string[] = [];
-  let stepIndex = 0;
-  const nextId = (type: RoutingStepType) => `${type}-${stepIndex++}`;
+  const plan = new PlanDraft();
+  const { budget, taskType, preset } = context;
 
+  // Los techos de tokens: el modo de bajo consumo y el
+  // saludo recortan el presupuesto; ninguno lo sube.
   const constrained = context.deviceState?.lowPowerMode === true;
-  let effectiveMaxTokens = context.budget.maxTokens;
+  let tokenCap = budget.maxTokens;
   if (constrained) {
-    effectiveMaxTokens = Math.min(effectiveMaxTokens, 256);
-    reasonCodes.push("budget:low-power-mode-caps-tokens-and-role");
+    tokenCap = Math.min(tokenCap, 256);
+    plan.note("budget:low-power-mode-caps-tokens-and-role");
   }
-  if (context.taskType === "greeting") {
-    // A genuine conversational reply to a greeting is naturally a
-    // sentence or two — real-device testing found "whats up?" running all
-    // the way to the full user-configured Max Output Tokens budget (512 by
-    // default) produced a long, free-associated, multi-question ramble,
-    // not a longer *answer* (a greeting has no substantive content to
-    // fill more tokens with). Caps, never raises: someone who's set their
-    // own Max Output Tokens lower than this still gets the smaller value.
-    effectiveMaxTokens = Math.min(effectiveMaxTokens, GREETING_MAX_TOKENS);
-    reasonCodes.push("budget:greeting-caps-tokens");
+  if (taskType === "greeting") {
+    // Una respuesta genuina a un saludo es una frase o
+    // dos: la prueba en aparato real vio «whats up?»
+    // correr hasta el presupuesto entero de la persona
+    // (512 por defecto) y producir una divagación larga
+    // de varias preguntas, no una respuesta más larga (un
+    // saludo no tiene fondo con el que llenar tokens).
+    // Techo, nunca suelo: quien fijó su máximo por debajo
+    // conserva su valor menor.
+    tokenCap = Math.min(tokenCap, GREETING_MAX_TOKENS);
+    plan.note("budget:greeting-caps-tokens");
   }
 
-  // 1. Retrieval — skipped for task types where local documents genuinely
-  // aren't the relevant input (a translation, a calculation, or a pure
-  // greeting doesn't get better by retrieving unrelated knowledge-base
-  // chunks). Shared with the live chat path via classify.ts's
-  // isRetrievalIrrelevant, so this rule lives in exactly one place.
-  const retrievalIrrelevant = isRetrievalIrrelevant(context.taskType);
+  // 1. Recuperación — se salta para las clases de tarea
+  // donde los documentos locales no son la entrada
+  // relevante (una traducción, una cuenta o un saludo no
+  // mejoran trayendo trozos sin relación). La regla vive
+  // en un solo sitio, classify.ts, y la vía viva de chat
+  // la comparte.
+  const retrievalIrrelevant = isRetrievalIrrelevant(taskType);
   const wantsRetrieval =
-    context.budget.allowRetrieval &&
+    budget.allowRetrieval &&
     context.retrievalAvailable &&
     context.hasLocalKnowledgeBase &&
     !retrievalIrrelevant;
   if (wantsRetrieval) {
-    steps.push({ id: nextId("retrieve"), type: "retrieve", required: false });
-    reasonCodes.push("retrieve:relevant-to-task");
+    plan.addStep({ type: "retrieve", required: false });
+    plan.note("retrieve:relevant-to-task");
   } else {
-    reasonCodes.push(retrievalIrrelevant ? "retrieve:skipped-task-not-knowledge-based" : "retrieve:skipped-unavailable-or-disabled");
+    plan.note(
+      retrievalIrrelevant
+        ? "retrieve:skipped-task-not-knowledge-based"
+        : "retrieve:skipped-unavailable-or-disabled",
+    );
   }
 
-  // 2. Generation — the one required step. Role preference degrades to
-  // whatever's actually enabled rather than failing outright, per the plan's
-  // "a user with one suitable model should still have a functional app."
-  const wantRole: ModelRole = constrained ? "fast" : preferredRole(context.taskType, context.preset);
-  let genProfile = findProfile(context.availableModels, wantRole);
-  if (!genProfile) {
+  // 2. Generación — el único paso requerido. La
+  // preferencia de papel se degrada a lo que esté
+  // encendido en vez de fallar: quien tiene un solo
+  // modelo apto sigue teniendo una app que funciona.
+  const wantRole: ModelRole = constrained ? "fast" : preferredRole(taskType, preset);
+  let genProfile = profileFor(context.availableModels, wantRole);
+  if (genProfile) {
+    plan.note(`generate:role-${wantRole}-resolved-to-${genProfile.modelId}`);
+  } else {
+    const fallbackOrder: ModelRole[] = ["general", "reasoning", "fast"];
     genProfile =
-      findProfile(context.availableModels, "general") ??
-      findProfile(context.availableModels, "reasoning") ??
-      findProfile(context.availableModels, "fast") ??
+      fallbackOrder
+        .map((role) => profileFor(context.availableModels, role))
+        .find((p) => p !== undefined) ??
       context.availableModels.find((p) => p.enabled);
     if (genProfile) {
-      reasonCodes.push(`generate:role-${wantRole}-unavailable-fell-back-to-${genProfile.role}`);
+      plan.note(`generate:role-${wantRole}-unavailable-fell-back-to-${genProfile.role}`);
     }
-  } else {
-    reasonCodes.push(`generate:role-${wantRole}-resolved-to-${genProfile.modelId}`);
   }
 
   if (genProfile) {
-    steps.push({
-      id: nextId("generate"),
+    plan.addStep({
       type: "generate",
       modelId: genProfile.modelId,
       required: true,
-      maxTokens: effectiveMaxTokens,
-      timeoutMs: context.budget.maxTotalLatencyMs,
+      maxTokens: tokenCap,
+      timeoutMs: budget.maxTotalLatencyMs,
     });
-    selectedModelIds.push(genProfile.modelId);
+    plan.select(genProfile.modelId);
   } else {
-    reasonCodes.push("generate:no-model-available");
+    plan.note("generate:no-model-available");
   }
 
-  // 3. Verification — optional, and only when it's plausibly worth its
-  // cost: a "research"/"compare" task under the "research" preset, with
-  // both retrieved evidence to check claims against AND a verifier model
-  // that's actually a *different* model from the one that generated the
-  // answer (asking the same model to grade its own work isn't verification).
+  // 3. Verificación — opcional, y solo cuando su coste
+  // merece la pena de verdad: una tarea research/compare
+  // bajo la configuración research, con evidencia
+  // recuperada contra la que comprobar Y un modelo
+  // verificador distinto del que generó (pedir al mismo
+  // modelo que se corrija a sí mismo no es verificar).
   const wantsVerification =
-    context.budget.allowVerification &&
+    budget.allowVerification &&
     !constrained &&
-    context.preset === "research" &&
-    (context.taskType === "research" || context.taskType === "compare") &&
+    preset === "research" &&
+    (taskType === "research" || taskType === "compare") &&
     wantsRetrieval &&
-    !!genProfile;
-  if (wantsVerification) {
-    const verifierProfile = findProfile(context.availableModels, "verifier");
+    genProfile !== undefined;
+  if (!wantsVerification) {
+    plan.note("verify:not-applicable");
+  } else {
+    const verifierProfile = profileFor(context.availableModels, "verifier");
     if (verifierProfile && verifierProfile.modelId !== genProfile!.modelId) {
-      steps.push({
-        id: nextId("verify"),
+      plan.addStep({
         type: "verify",
         modelId: verifierProfile.modelId,
         required: false,
         maxTokens: 200,
-        timeoutMs: context.budget.maxTotalLatencyMs,
+        timeoutMs: budget.maxTotalLatencyMs,
       });
-      if (!selectedModelIds.includes(verifierProfile.modelId)) selectedModelIds.push(verifierProfile.modelId);
-      reasonCodes.push("verify:enabled");
+      plan.select(verifierProfile.modelId);
+      plan.note("verify:enabled");
     } else {
-      reasonCodes.push("verify:skipped-no-distinct-verifier-model");
+      plan.note("verify:skipped-no-distinct-verifier-model");
     }
-  } else {
-    reasonCodes.push("verify:not-applicable");
   }
 
-  return {
-    steps,
-    selectedModelIds,
-    estimatedCost: { modelSwitches: Math.max(0, selectedModelIds.length - 1) },
-    fallbackPolicy: "use-default",
-    reasonCodes,
-  };
+  return plan.finish();
 }

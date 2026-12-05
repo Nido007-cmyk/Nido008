@@ -26,7 +26,7 @@ vi.mock("../rag/embed.js", () => ({
   },
 }));
 
-import { importDocuments, type PickedDocumentFile } from "./documentImporter.js";
+import { importDocuments, listImportWarnings, type PickedDocumentFile } from "./documentImporter.js";
 import {
   getDb,
   listCustomCollections,
@@ -45,6 +45,8 @@ const world = {
   pdfOcrError: null as Error | null,
   imageOcrText: "",
   imageOcrError: null as Error | null,
+  /** Ronda 15 (H-3): cuántas páginas escaneadas declara el nativo falso. */
+  pdfScannedCount: 1,
 };
 
 let dir = "";
@@ -80,7 +82,10 @@ function installDoubles(): void {
       if (world.imageOcrError) throw world.imageOcrError;
       return world.imageOcrText;
     },
-    findScannedPdfPages: async () => (world.pdfOcrText === null ? [] : [0]),
+    findScannedPdfPages: async () =>
+      world.pdfOcrText === null
+        ? []
+        : Array.from({ length: world.pdfScannedCount }, (_, i) => i),
     recognizePdfPageText: async () => {
       if (world.pdfOcrError) throw world.pdfOcrError;
       return world.pdfOcrText ?? "";
@@ -105,6 +110,7 @@ beforeEach(async () => {
   world.pdfOcrError = null;
   world.imageOcrText = "";
   world.imageOcrError = null;
+  world.pdfScannedCount = 1;
   installDoubles();
 });
 afterAll(async () => {
@@ -276,6 +282,74 @@ describe("Adversaria H-01: la vía OCR se nombra por fichero, aporte lo que apor
     const pdf = write("informe.pdf", "%PDF-doble");
     const result = await importDocuments([asset(pdf)], "Informe");
     expect(result.importWarnings).toEqual([{ name: "informe.pdf", reason: "ocrEmpty" }]);
+  });
+});
+
+describe("ronda 15 · H-3: el tope de OCR se nombra con sus dos números", () => {
+  it("el aviso entero: un PDF de 45 escaneadas cuyo OCR sí lee entra con su aviso ocrTruncated (30 de 45), en el resultado y persistido", async () => {
+    world.pdfText = ""; // sin capa de texto
+    world.pdfOcrText = "Página escaneada con el balance del ejercicio.";
+    world.pdfScannedCount = 45;
+    const pdf = write("largo.pdf", "%PDF-doble");
+    const result = await importDocuments([asset(pdf)], "Largo");
+    expect(await created()).toBe(1);
+    expect(await inserted()).toBeGreaterThan(0);
+    expect(result.importWarnings).toEqual([
+      { name: "largo.pdf", reason: "ocrTruncated", pagesRead: 30, pagesTotal: 45 },
+    ]);
+    const persisted = await listImportWarnings([result.id]);
+    expect(persisted[result.id]).toEqual([
+      { name: "largo.pdf", reason: "ocrTruncated", pagesRead: 30, pagesTotal: 45 },
+    ]);
+  });
+
+  it("el PDF mixto: su capa de texto aporta trozos y sus escaneadas pasan de 30: el aviso sale igual, por su propio suelo", async () => {
+    world.pdfText = "Portada del informe anual. Ejercicio 2026.";
+    world.pdfOcrText = "Página escaneada con el balance del ejercicio.";
+    world.pdfScannedCount = 45;
+    const pdf = write("mixto-largo.pdf", "%PDF-doble");
+    const result = await importDocuments([asset(pdf)], "Mixto largo");
+    expect(await created()).toBe(1);
+    expect(await inserted()).toBeGreaterThan(1);
+    expect(result.importWarnings).toEqual([
+      { name: "mixto-largo.pdf", reason: "ocrTruncated", pagesRead: 30, pagesTotal: 45 },
+    ]);
+  });
+
+  it("la frontera exacta: 30 escaneadas, ni una más: ningún aviso ocrTruncated", async () => {
+    world.pdfText = "";
+    world.pdfOcrText = "Página escaneada con el balance del ejercicio.";
+    world.pdfScannedCount = 30;
+    const pdf = write("justo.pdf", "%PDF-doble");
+    const result = await importDocuments([asset(pdf)], "Justo");
+    expect(await created()).toBe(1);
+    expect(result.importWarnings).toEqual([]);
+  });
+
+  it("por debajo: 10 escaneadas: ningún aviso", async () => {
+    world.pdfText = "";
+    world.pdfOcrText = "Página escaneada con el balance del ejercicio.";
+    world.pdfScannedCount = 10;
+    const pdf = write("corto.pdf", "%PDF-doble");
+    const result = await importDocuments([asset(pdf)], "Corto");
+    expect(await created()).toBe(1);
+    expect(result.importWarnings).toEqual([]);
+  });
+});
+
+describe("ronda 15 · H-4: la imagen gigante se nombra por su tope, no como un OCR que falló", () => {
+  it("con el nativo lanzando IMAGE_TOO_MANY_PIXELS, el aviso del fichero es imageTooManyPixels, queda persistido, y el otro fichero del lote entra entero", async () => {
+    world.imageOcrError = Object.assign(new Error("image declares 6000x5000 pixels"), {
+      code: "IMAGE_TOO_MANY_PIXELS",
+    });
+    const foto = write("foto.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]));
+    const notas = write("notas.txt", "palabra ".repeat(50));
+    const result = await importDocuments([asset(foto), asset(notas)], "Mixta");
+    expect(await created()).toBe(1);
+    expect(await inserted()).toBeGreaterThan(0);
+    expect(result.importWarnings).toEqual([{ name: "foto.png", reason: "imageTooManyPixels" }]);
+    const persisted = await listImportWarnings([result.id]);
+    expect(persisted[result.id]).toEqual([{ name: "foto.png", reason: "imageTooManyPixels" }]);
   });
 });
 

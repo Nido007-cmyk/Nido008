@@ -6,10 +6,10 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// Mock resident state actually mutates on load(), same as the real
-// LlamaEngine — needed so getModelInfo() correctly reflects what a
-// *previous* executeRoutingPlan() call (a separate, earlier "message")
-// left loaded, which is exactly what crossMessageModelSwitch depends on.
+// The mock's resident state really does mutate on load(), like the
+// real LlamaEngine: getModelInfo() must reflect what a *previous*
+// executeRoutingPlan() call (a separate, earlier "message") left
+// loaded, which is exactly what crossMessageModelSwitch depends on.
 let mockResidentFilename: string | null = null;
 const loadMock = vi.fn(async (filename: string) => {
   mockResidentFilename = filename;
@@ -76,7 +76,7 @@ beforeEach(() => {
 });
 
 describe("executeRoutingPlan", () => {
-  it("runs a single generate step against the right model", async () => {
+  it("runs one generate step against the right model", async () => {
     const p = plan({
       steps: [{ id: "generate-0", type: "generate", modelId: "qwen-1.5b", required: true, maxTokens: 100 }],
       selectedModelIds: ["qwen-1.5b"],
@@ -117,7 +117,7 @@ describe("executeRoutingPlan", () => {
     expect(generateMock).toHaveBeenCalledWith(expect.objectContaining({ nPredict: 512 }));
   });
 
-  it("calls retrieve for a retrieve step and threads its chunks into the prompt/citations", async () => {
+  it("a retrieve step calls retrieve and threads its chunks into the prompt and citations", async () => {
     const chunks = [{ chunkId: "c1", docId: "d1", title: "T", body: "B", score: 1, matchType: "hybrid" as const }];
     retrieveMock.mockResolvedValue(chunks);
     const p = plan({
@@ -130,7 +130,7 @@ describe("executeRoutingPlan", () => {
     const result = await executeRoutingPlan(p, { query: "what is X" }, resolveModel);
     expect(retrieveMock).toHaveBeenCalledWith("what is X");
     expect(result.citations).toEqual(chunks);
-    // assemblePrompt should have received the retrieved chunk's text
+    // The retrieved chunk's text should have reached assemblePrompt.
     const promptArg = generateMock.mock.calls[0][0].prompt as string;
     expect(promptArg).toContain("B");
   });
@@ -162,7 +162,7 @@ describe("executeRoutingPlan", () => {
     expect(promptArg).not.toContain("No relevant sources were found");
   });
 
-  it("Phi (usesChatTemplate not set) still receives a plain prompt string, unchanged", async () => {
+  it("Phi (usesChatTemplate unset) still gets a plain prompt string, unchanged", async () => {
     const p = plan({
       steps: [{ id: "generate-0", type: "generate", modelId: "phi", required: true }],
       selectedModelIds: ["phi"],
@@ -174,7 +174,7 @@ describe("executeRoutingPlan", () => {
     expect(call.messages).toBeUndefined();
   });
 
-  it("Qwen (usesChatTemplate: true) receives a role-separated messages array instead of a prompt string", async () => {
+  it("Qwen (usesChatTemplate: true) gets a role-separated messages array, not a prompt string", async () => {
     const p = plan({
       steps: [{ id: "generate-0", type: "generate", modelId: "qwen-1.5b", required: true }],
       selectedModelIds: ["qwen-1.5b"],
@@ -188,7 +188,7 @@ describe("executeRoutingPlan", () => {
     expect(call.messages[call.messages.length - 1]).toEqual({ role: "user", content: "hey!" });
   });
 
-  it("only switches models (and counts it) when the step's model differs from what's already loaded", async () => {
+  it("switches models (and counts the switch) only when the step's model differs from the loaded one", async () => {
     const p = plan({
       steps: [
         { id: "verify-setup", type: "generate", modelId: "phi", required: true },
@@ -198,20 +198,20 @@ describe("executeRoutingPlan", () => {
       selectedModelIds: ["phi", "qwen-1.5b"],
     });
     const result = await executeRoutingPlan(p, { query: "hi" }, resolveModel);
-    // ensureModelLoaded skips calling load() at all when the requested model
-    // is already the resident one — the repeated "phi" step costs nothing,
-    // only the switch to "qwen-1.5b" actually calls load().
+    // When the requested model is already resident, ensureModelLoaded
+    // does not call load() at all: the repeated "phi" step costs nothing,
+    // and only the switch to "qwen-1.5b" actually calls load().
     expect(loadMock).toHaveBeenCalledTimes(2);
     expect(result.modelSwitches).toBe(1);
-    // Nothing was resident before this call began (mockResidentFilename
-    // reset to null in beforeEach) — a cold start, not a cross-message
-    // transition, even though this plan's own execution did switch
-    // models internally. modelSwitches and crossMessageModelSwitch are
-    // deliberately answering different questions.
+    // Before this call began, nothing was resident (mockResidentFilename
+    // is reset to null in beforeEach): a cold start, not a cross-message
+    // transition, even though executing this plan did switch models
+    // internally. modelSwitches and crossMessageModelSwitch deliberately
+    // answer two different questions.
     expect(result.crossMessageModelSwitch).toBe(false);
   });
 
-  it("stops immediately and reports stopped:true when shouldStop is already true", async () => {
+  it("stops at once and reports stopped:true when shouldStop is already true", async () => {
     const p = plan({
       steps: [{ id: "generate-0", type: "generate", modelId: "phi", required: true }],
     });
@@ -220,7 +220,7 @@ describe("executeRoutingPlan", () => {
     expect(generateMock).not.toHaveBeenCalled();
   });
 
-  it("aborts with a warning rather than throwing when a required step's model can't be resolved", async () => {
+  it("a required step whose model cannot be resolved aborts with a warning instead of throwing", async () => {
     const p = plan({
       steps: [{ id: "generate-0", type: "generate", modelId: "does-not-exist", required: true }],
     });
@@ -229,7 +229,7 @@ describe("executeRoutingPlan", () => {
     expect(result.answer).toBe("");
   });
 
-  it("skips (doesn't abort) when an optional step's model can't be resolved", async () => {
+  it("skips (does not abort) when an optional step's model cannot be resolved", async () => {
     const p = plan({
       steps: [
         { id: "verify-0", type: "verify", modelId: "does-not-exist", required: false },
@@ -241,7 +241,7 @@ describe("executeRoutingPlan", () => {
     expect(result.verification.status).toBe("not_applicable");
   });
 
-  it("verification is not_applicable when there's no retrieved evidence, even with a valid verifier model", async () => {
+  it("with no retrieved evidence, verification is not_applicable even when a valid verifier model exists", async () => {
     const p = plan({
       steps: [
         { id: "generate-0", type: "generate", modelId: "phi", required: true },
@@ -250,11 +250,11 @@ describe("executeRoutingPlan", () => {
     });
     const result = await executeRoutingPlan(p, { query: "hi" }, resolveModel);
     expect(result.verification.status).toBe("not_applicable");
-    // Only the generate step should have called generate(), not a verify call too.
+    // Only the generate step should have called generate(); no verify call on top of it.
     expect(generateMock).toHaveBeenCalledTimes(1);
   });
 
-  it("parses a SUPPORTED verdict as passed", async () => {
+  it("a SUPPORTED verdict parses as passed", async () => {
     const chunks = [{ chunkId: "c1", docId: "d1", title: "T", body: "B", score: 1, matchType: "hybrid" as const }];
     retrieveMock.mockResolvedValue(chunks);
     generateMock.mockResolvedValueOnce("mock answer").mockResolvedValueOnce("SUPPORTED. The claim matches the evidence.");
@@ -269,7 +269,7 @@ describe("executeRoutingPlan", () => {
     expect(result.verification.status).toBe("passed");
   });
 
-  it("parses an UNSUPPORTED verdict as failed, and an off-format response as uncertain", async () => {
+  it("an UNSUPPORTED verdict parses as failed, and an off-format response as uncertain", async () => {
     const chunks = [{ chunkId: "c1", docId: "d1", title: "T", body: "B", score: 1, matchType: "hybrid" as const }];
     retrieveMock.mockResolvedValue(chunks);
     const p = plan({
@@ -294,12 +294,12 @@ describe("crossMessageModelSwitch", () => {
   const genPlan = (modelId: string) =>
     plan({ steps: [{ id: "generate-0", type: "generate", modelId, required: true }] });
 
-  it("first request with no resident model: cold start, not a cross-message switch", async () => {
+  it("first request, nothing resident: a cold start, not a cross-message switch", async () => {
     const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
     expect(result.crossMessageModelSwitch).toBe(false);
   });
 
-  it("Qwen request followed by a Phi request: true", async () => {
+  it("a Phi request after a Qwen request: true", async () => {
     await executeRoutingPlan(genPlan("qwen-1.5b"), { query: "hi" }, resolveModel);
     const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
     expect(result.crossMessageModelSwitch).toBe(true);
@@ -317,11 +317,11 @@ describe("crossMessageModelSwitch", () => {
     expect(result.crossMessageModelSwitch).toBe(true);
   });
 
-  it("a failed model load leaves residency unchanged — no false-positive cross-message switch", async () => {
-    // Phi is resident from a prior request; this one asks for a model
-    // resolveModel can't find at all — ensureModelLoaded never calls
-    // load(), so the real resident state (read fresh from
-    // getModelInfo(), not assumed) is genuinely unchanged.
+  it("a failed model load leaves residency as it was: no false-positive cross-message switch", async () => {
+    // Phi stays resident from a prior request; this one asks for a model
+    // that resolveModel cannot find at all, so ensureModelLoaded never
+    // calls load() and the real resident state (read fresh from
+    // getModelInfo(), never assumed) is genuinely unchanged.
     await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
     const result = await executeRoutingPlan(genPlan("does-not-exist"), { query: "hi" }, resolveModel);
     expect(result.warnings).toContain("generate-step-failed-no-model");
@@ -353,17 +353,17 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-describe("Phase 7 timing/residency (modelResidency, modelLoadMs, ttftMs, generationLatencyMs)", () => {
+describe("Phase 7 timing and residency (modelResidency, modelLoadMs, ttftMs, generationLatencyMs)", () => {
   const genPlan = (modelId: string) =>
     plan({ steps: [{ id: "generate-0", type: "generate", modelId, required: true }] });
 
-  it("cold model load: nothing resident before this request", async () => {
+  it("cold load: nothing was resident before this request", async () => {
     const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
     expect(result.modelResidency).toBe("cold");
     expect(loadMock).toHaveBeenCalledTimes(1);
   });
 
-  it("warm/resident model: already the resident model, no load() call at all", async () => {
+  it("warm model: already resident, so load() is never called", async () => {
     await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
     loadMock.mockClear();
     const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
@@ -372,25 +372,25 @@ describe("Phase 7 timing/residency (modelResidency, modelLoadMs, ttftMs, generat
     expect(loadMock).not.toHaveBeenCalled();
   });
 
-  it("Qwen -> Phi: switched, with a real load() call", async () => {
+  it("Qwen -> Phi: a switch, with a real load() call", async () => {
     await executeRoutingPlan(genPlan("qwen-1.5b"), { query: "hi" }, resolveModel);
     const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
     expect(result.modelResidency).toBe("switched");
     expect(result.modelLoadMs).toBeGreaterThanOrEqual(0);
   });
 
-  it("Phi -> Qwen: switched, with a real load() call", async () => {
+  it("Phi -> Qwen: a switch, with a real load() call", async () => {
     await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel);
     const result = await executeRoutingPlan(genPlan("qwen-1.5b"), { query: "hi" }, resolveModel);
     expect(result.modelResidency).toBe("switched");
     expect(result.modelLoadMs).toBeGreaterThanOrEqual(0);
   });
 
-  it("ttftMs no longer includes model-load time — a slow load() doesn't inflate it", async () => {
-    // A deliberately slow load (simulating a real multi-GB mmap cold
-    // start) followed by a fast, immediate first token. If ttftMs were
-    // still measured from before load() (the old, conflated behavior),
-    // it would be >= the load delay; measured correctly, it's tiny.
+  it("ttftMs no longer includes the model-load time: a slow load() does not inflate it", async () => {
+    // A load made deliberately slow (standing in for a real multi-GB
+    // mmap cold start), then a fast, immediate first token. Were ttftMs
+    // still measured from before load() (the old behavior, which mixed the two),
+    // it would be >= the load delay; measured correctly, it is tiny.
     loadMock.mockImplementationOnce(async (filename: string) => {
       await delay(60);
       mockResidentFilename = filename;
@@ -406,7 +406,7 @@ describe("Phase 7 timing/residency (modelResidency, modelLoadMs, ttftMs, generat
     expect(result.ttftMs).toBeLessThan(30);
   });
 
-  it("generationLatencyMs is the post-first-token portion of the generate() call, not the whole thing", async () => {
+  it("generationLatencyMs measures the post-first-token part of generate(), not the whole call", async () => {
     generateMock.mockImplementationOnce(async (opts: any) => {
       opts.onToken?.("h");
       await delay(30);
@@ -419,7 +419,7 @@ describe("Phase 7 timing/residency (modelResidency, modelLoadMs, ttftMs, generat
     expect(result.generationLatencyMs).toBeGreaterThanOrEqual(20);
   });
 
-  it("no generate step ran at all: timing fields stay undefined, not zero (an honest 'not measured', not a fabricated fast time)", async () => {
+  it("no generate step ran at all: the timing fields stay undefined, not zero (an honest 'not measured', never a fabricated fast time)", async () => {
     const result = await executeRoutingPlan(genPlan("does-not-exist"), { query: "hi" }, resolveModel);
     expect(result.modelResidency).toBeUndefined();
     expect(result.modelLoadMs).toBeUndefined();
@@ -427,7 +427,7 @@ describe("Phase 7 timing/residency (modelResidency, modelLoadMs, ttftMs, generat
     expect(result.generationLatencyMs).toBeUndefined();
   });
 
-  it("cancellation (shouldStop already true): no timing fields fabricated", async () => {
+  it("cancellation (shouldStop already true): no timing field is fabricated", async () => {
     const result = await executeRoutingPlan(genPlan("phi"), { query: "hi" }, resolveModel, { shouldStop: () => true });
     expect(result.stopped).toBe(true);
     expect(result.modelLoadMs).toBeUndefined();
@@ -444,7 +444,7 @@ describe("prompt format selection", () => {
     hasEmbeddedChatTemplateMock.mockClear();
   });
 
-  it('"if-embedded" uses the model\'s own chat template when its GGUF ships one', async () => {
+  it('"if-embedded" takes the model\'s own chat template when its GGUF ships one', async () => {
     mockEmbeddedTemplate = true;
     const models = { phi: { id: "phi", filename: "models/primary-llm.gguf", usesChatTemplate: "if-embedded" as const } };
     const result = await executeRoutingPlan(generatePlan("phi"), { query: "How do vaccines work?" }, (id) => models[id as "phi"]);
@@ -454,7 +454,7 @@ describe("prompt format selection", () => {
     expect(result.promptFormat).toBe("chat-template");
   });
 
-  it('"if-embedded" falls back to the plain prompt when the GGUF has no template', async () => {
+  it('"if-embedded" falls back to the plain prompt when the GGUF carries no template', async () => {
     mockEmbeddedTemplate = false;
     const models = { x: { id: "x", filename: "models/x.gguf", usesChatTemplate: "if-embedded" as const } };
     const result = await executeRoutingPlan(generatePlan("x"), { query: "How do vaccines work?" }, (id) => models[id as "x"]);
@@ -462,7 +462,7 @@ describe("prompt format selection", () => {
     expect(result.promptFormat).toBe("plain");
   });
 
-  it("explicit flags ignore the GGUF check, so live chat formatting is unchanged", async () => {
+  it("explicit flags skip the GGUF check, so live chat formatting stays unchanged", async () => {
     mockEmbeddedTemplate = true;
     const phiResult = await executeRoutingPlan(generatePlan("phi"), { query: "hi" }, resolveModel);
     expect(generateMock.mock.calls[0][0].prompt).toBeDefined();

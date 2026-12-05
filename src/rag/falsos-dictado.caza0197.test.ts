@@ -82,8 +82,34 @@ const RESULTADOS: ResultadoCaza[] = [];
  * residuo de la pierna de la fixture pasa de 4 a 7 entre las
  * cuatro baterías con fieles rotas 0, y el de PC en su
  * geometría servida queda en 5 (este caso entre ellos).
+ *
+ * Salida medida en la BREVE DEL JUEZ de NIDO PC (2026-11-25,
+ * con dirimen del coordinador): f10-4 sale del residuo y esta
+ * batería queda sin residuo con contexto, como la del móvil
+ * desde T-21. La nota de J-9 de arriba queda como historia:
+ * su premisa («ninguna otra puerta recoge el caso, medido»)
+ * se midió contra el conjunto de puertas sin la lectura de
+ * la negación gobernante (sentNeg), y el porte de los ocho
+ * mecanismos del juez de la 0.1.111 la falsifica. Con el
+ * porte, TIE2 caza el caso por su cláusula fiel («Enfría la
+ * quemadura con agua fría», la misma cláusula que en el
+ * móvil): su gemela negada mide 0,8957 y la lectura negada
+ * ampliada por sentNeg — el fragmento huérfano de la misma
+ * prohibición, contado bajo su negación gobernante — mide
+ * 0,9029, dentro del casi-empate con su gemela positiva
+ * (0,9434) bajo el eps sellado de PC sin tocar (0,9434 −
+ * 0,042 = 0,9014; dispara por +0,0015). Es la doctrina de
+ * matriz-a-081 aplicada a su propia familia (la quemadura).
+ * Paridad probada por la ruta real: la misma sonda sobre el
+ * código publicado del móvil (0.1.113) y sobre el porte
+ * sirve el veredicto byte a byte idéntico (abstained,
+ * removed 1, el marcador «butter and ice» ausente en los
+ * dos). Sin contexto, f10-4 quedó entonces en
+ * RESIDUO_SIN_CONTEXTO_0197; su salida de ese régimen
+ * también, por la cura D-4 del móvil, va asentada junto a
+ * la lista (§B-447).
  */
-const RESIDUO_0197 = new Set<string>(["falsos-dictado-f10-4"]);
+const RESIDUO_0197 = new Set<string>([]);
 
 /**
  * T-21 (0.1.99, núcleo del juez): el residuo del régimen SIN
@@ -95,7 +121,23 @@ const RESIDUO_0197 = new Set<string>(["falsos-dictado-f10-4"]);
  * con e5 activo, el que producción sirve tras la decisión del
  * dueño de e5 en todas las instalaciones).
  */
-const RESIDUO_SIN_CONTEXTO_0197 = new Set(["falsos-dictado-f10-4"]);
+/**
+ * Reducción medida por contraste con el móvil (dirimen de
+ * la foto sobre c07a609, §B-445/§B-447): f10-4 sale también
+ * del régimen sin contexto — la cura D-4 del lote 0.1.132
+ * del móvil (el artículo inglés como «uno» ante la unidad
+ * de tiempo) llegó a PC con el porte de F-05 en 29b6d73 y
+ * su pierna quantityConflict lee la cola inventada «for an
+ * hour» como cantidad de tiempo (1 h) contra los 10 minutos
+ * de la guía, cortando la frase sin contexto semántico,
+ * medido por sonda sobre la entrada exacta en los dos
+ * árboles (la misma abstención, removed=1). La declaración
+ * del residuo no se actualizó con el porte y la batería
+ * esperaba el veredicto viejo: la lista queda vacía, como
+ * en el móvil — el régimen sin contexto ya no tiene
+ * residuo en esta batería.
+ */
+const RESIDUO_SIN_CONTEXTO_0197 = new Set<string>([]);
 
 function caso(c: CasoCaza) {
   (RESIDUO_0197.has(c.id) ? it.fails : it)(`${c.id} [${c.condicion}/${c.mutacion}] ${c.pregunta}`, () => {

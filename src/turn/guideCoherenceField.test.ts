@@ -171,13 +171,13 @@ function cluster(...ids: number[]): RealChunk[] {
   return ids.map((id) => realChunk(id, rows));
 }
 
-/** La composición real de la pasada desde el fragmento 233 (dolor de pecho). */
+/** La composición real de la pasada desde el fragmento 232 (dolor de pecho). */
 const CHEST_COMPOSITION =
   "Llama de inmediato al número de emergencias. Que la persona deje de hacer esfuerzo. Siéntala semirrecostada, en la posición más cómoda. " +
   "Si es un adulto despierto, no es alérgico a la aspirina, no está sangrando y su médico no se lo ha prohibido: que mastique una aspirina para adultos (entre 162 y 325 mg, o 2 a 4 aspirinas infantiles de 81 mg) y la trague. " +
   "Si tiene medicación recetada para la angina (nitroglicerina), ayúdala a tomarla. Afloja la ropa, tranquilízala y no la dejes sola.";
 
-/** La composición real de la pasada desde el fragmento 261 (sangrado de nariz). */
+/** La composición real de la pasada desde el fragmento 260 (sangrado de nariz). */
 const NOSE_COMPOSITION =
   "Siéntate y echa la cabeza un poco hacia delante (no hacia atrás: la sangre iría a la garganta). " +
   "Aprieta la parte blanda de la nariz con los dedos, sin soltar, durante 15 minutos seguidos. Respira por la boca. " +
@@ -186,7 +186,7 @@ const NOSE_COMPOSITION =
 describe("la puerta de coherencia de guía, sobre el clúster real", () => {
   it("la composición desde la vecina sale sustituida por la guía de la pregunta, en las dos escenas de la pasada", async () => {
     // Escena 1: RCP preguntada, dolor de pecho compuesto.
-    retrieval.chunks = cluster(191, 194, 233, 232, 207, 261);
+    retrieval.chunks = cluster(190, 193, 232, 231, 206, 260);
     facade.answer = CHEST_COMPOSITION;
     const rcp = await runTurn({ ...baseInput, query: "¿Cómo se hace la RCP en un adulto?" }, await deps());
     expect(rcp.route).toBe("guide-coherence");
@@ -197,7 +197,7 @@ describe("la puerta de coherencia de guía, sobre el clúster real", () => {
     expect(rcp.sources.every((c) => guideTitleOf(c.title) === "RCP (reanimación) en adultos y niños mayores")).toBe(true);
 
     // Escena 2: sangrado preguntado, nariz compuesta.
-    retrieval.chunks = cluster(261, 207, 191, 233, 232, 194);
+    retrieval.chunks = cluster(260, 206, 190, 232, 231, 193);
     facade.answer = NOSE_COMPOSITION;
     const sangre = await runTurn({ ...baseInput, query: "¿Cómo detengo un sangrado fuerte?" }, await deps());
     expect(sangre.route).toBe("guide-coherence");
@@ -209,7 +209,7 @@ describe("la puerta de coherencia de guía, sobre el clúster real", () => {
   });
 
   it("la guarda de la ganadora: si la composición descansa en la guía de la pregunta, no se toca", async () => {
-    retrieval.chunks = cluster(191, 194, 233, 232, 207, 261);
+    retrieval.chunks = cluster(190, 193, 232, 231, 206, 260);
     facade.answer = CHEST_COMPOSITION;
     const r = await runTurn({ ...baseInput, query: "¿Qué hago si me duele mucho el pecho?" }, await deps());
     expect(r.route).toBe("model");
@@ -218,7 +218,7 @@ describe("la puerta de coherencia de guía, sobre el clúster real", () => {
   });
 
   it("la guarda sin ganadora: una pregunta sin guía en el clúster no se toca", async () => {
-    retrieval.chunks = cluster(191, 194, 233, 232, 207, 261);
+    retrieval.chunks = cluster(190, 193, 232, 231, 206, 260);
     facade.answer = "La capital de Francia es París.";
     const r = await runTurn({ ...baseInput, query: "¿Cuál es la capital de Francia?" }, await deps());
     expect(r.route).toBe("model");

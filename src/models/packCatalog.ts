@@ -23,10 +23,68 @@ import type { CatalogModel } from "./manifest.js";
 
 /** Una entrada de paquete del catálogo: la forma del manifiesto móvil. */
 export interface PackCatalogEntry extends CatalogModel {
-  format: "sqlite-pack";
+  /**
+   * La descripción gobernada del paquete, la que su ficha
+   * enseña: vive en este catálogo firmado y es superficie
+   * propia de los paquetes. Hasta F-22 la heredaba del
+   * manifiesto de modelos; al salir `description` de
+   * CatalogModel (la junta por la que viajaba la nota
+   * interna de los modelos) se declara aquí, que es su casa.
+   */
+  description: string;
+  // E14: la familia de lugares entra con su propio formato al
+  // lado de "sqlite-pack" (los dos nombres casados en la
+  // apertura: la entrada dice "places-pack" y el `meta` del
+  // paquete dice "nido-places-pack"). Los consumidores del
+  // conocimiento filtran por su formato y no ven esta familia.
+  format: "sqlite-pack" | "places-pack";
 }
 
 export const PACK_CATALOG: PackCatalogEntry[] = [
+  {
+      // Lo construye la herramienta de packs de la casa
+      // (scripts/lib/knowledge-pack-lib.mjs) y se publica como
+      // activo de una release de GitHub: no cabe en el repositorio.
+      id: "wiki-vital5",
+      kind: "corpus",
+      format: "sqlite-pack",
+      label: "Wikipedia Vital Articles (+50,000 articles)",
+      filename: "corpus/wiki-vital5.sqlite",
+      sizeBytes: 164466688,
+      sha256: "b87873c183aae7004a6a016491e90b3321c2af6eacc955538509dd979f34a967",
+      sourceUrl: "https://github.com/Nido007-cmyk/Nido/releases/download/knowledge-packs-v19/wiki-vital5.sqlite",
+      // NIDO-hosted: CC BY-SA 4.0 Wikipedia content, redistributed with
+      // attribution. This pin is the knowledge-packs-v19 edition: the
+      // pack rebuilt as NIDO's own edition from the Wikipedia source
+      // (49,734 articles, 115,976 chunks), charged in the F-02 cure of
+      // Claude's second PC audit after the served assets were verified
+      // byte-for-byte against the built files.
+      license: "CC BY-SA 4.0 (Wikipedia)",
+      description: "Introductions of Wikipedia's ~50,000 Vital Articles (level 5), searchable offline. ~164MB.",
+      required: false,
+    },
+  {
+      // Multilingual search (docs/design/BUSQUEDA_MULTILINGUE.md): the same
+      // text as wiki-vital5, with vectors from multilingual-e5-small, built by
+      // .github/workflows/multilingual-e5.yml. Offered instead of wiki-vital5
+      // when multilingual search is on (src/rag/embeddingSwitch.ts).
+      id: "wiki-vital5-e5",
+      kind: "corpus",
+      format: "sqlite-pack",
+      label: "Wikipedia Vital Articles (+50,000 articles, multilingual search)",
+      filename: "corpus/wiki-vital5-e5.sqlite",
+      sizeBytes: 164466688,
+      sha256: "64e44b6991b1b2ac35b8c14c5f0fdc37fb4847fe52cbefd299446484de87bb46",
+      sourceUrl: "https://github.com/Nido007-cmyk/Nido/releases/download/knowledge-packs-v19/wiki-vital5-e5.sqlite",
+      // Compiled by NIDO from Wikipedia: CC BY-SA 4.0 (ShareAlike, so not
+      // MIT). This pin is the knowledge-packs-v19 edition, the same
+      // NIDO-built re-edition as the bge pack above, with
+      // multilingual-e5-small vectors.
+      license: "CC BY-SA 4.0 (Wikipedia; compiled by NIDO)",
+      description:
+        "Introductions of Wikipedia's ~50,000 Vital Articles, searchable offline in Spanish, Portuguese and English. ~164MB.",
+      required: false,
+    },
   {
       // NIDO Esencial: 58 guides in each of Spanish, English and Portuguese
       // (first aid, health
@@ -39,9 +97,9 @@ export const PACK_CATALOG: PackCatalogEntry[] = [
       format: "sqlite-pack",
       label: "NIDO Essentials: first aid, health, disasters, survival",
       filename: "corpus/nido-esencial.sqlite",
-      sizeBytes: 1286144,
-      sha256: "b57fa32a3849a0edda89c84b96f2eab526489df195a168e59f8536fc78fd5d60",
-      sourceUrl: "https://github.com/Nido007-cmyk/Nido/releases/download/knowledge-packs-v16/nido-esencial.sqlite",
+      sizeBytes: 1257472,
+      sha256: "61bc7849968089caa8a0404970878cb23bfd3f9033aee47699f4483f8669b3f9",
+      sourceUrl: "https://github.com/Nido007-cmyk/Nido/releases/download/knowledge-packs-v18/nido-esencial.sqlite",
       license: "CC BY 4.0 (NIDO)",
       description: "174 offline guides (58 each in Spanish, English and Portuguese) on first aid, health at home, disasters and survival. ~1.25MB.",
       required: false,
@@ -54,9 +112,9 @@ export const PACK_CATALOG: PackCatalogEntry[] = [
       format: "sqlite-pack",
       label: "NIDO Essentials (multilingual search)",
       filename: "corpus/nido-esencial-e5.sqlite",
-      sizeBytes: 1286144,
-      sha256: "c4d49aa945199520af9273cf5fd02f52d26eda7f82b1c41c65f121a635706c92",
-      sourceUrl: "https://github.com/Nido007-cmyk/Nido/releases/download/knowledge-packs-v16/nido-esencial-e5.sqlite",
+      sizeBytes: 1257472,
+      sha256: "b92856391635dfa6b5aba87e3087447549bfb066f1b591eee8d3b2f792491d98",
+      sourceUrl: "https://github.com/Nido007-cmyk/Nido/releases/download/knowledge-packs-v18/nido-esencial-e5.sqlite",
       license: "CC BY 4.0 (NIDO)",
       description:
         "174 offline guides on first aid, health at home, disasters and survival, searchable in Spanish, Portuguese and English. ~1.25MB.",
@@ -331,6 +389,49 @@ export const PACK_CATALOG: PackCatalogEntry[] = [
       license: "CC BY 4.0 (NIDO)",
       description: "18 offline guides for the road and car travel, searchable in Spanish, Portuguese and English. ~0.2MB.",
       required: false,
+    },
+  {
+      // E14 (capa de lugares, primera emisión): la excepción
+      // sellada a «solo paquetes del móvil» — la familia de
+      // lugares nace en PC, por la misma puerta E5. Datos de
+      // OpenStreetMap del extracto de Arizona del 2026-11-26,
+      // compilados por el constructor de la casa: 4.107 lugares
+      // honestos en ocho categorías y 1.858 asentamientos. El
+      // activo vive en la release places-packs-v1 del repo de
+      // Nido; su subida se cobra con la publicación de la
+      // familia junto a la alpha de PC (la subida de activos
+      // por API está cerrada en esta casa), declarado en el
+      // cierre de la etapa.
+      id: "places-arizona",
+      kind: "corpus",
+      format: "places-pack",
+      label: "Lugares de Arizona: ayuda cercana (OpenStreetMap)",
+      filename: "corpus/places-arizona.sqlite",
+      sizeBytes: 860160,
+      sha256: "b64ea7b7dd4e89e6ef423f54960baba93add825577893eebcf3aa6a49e6f67ce",
+      sourceUrl: "https://github.com/Nido007-cmyk/Nido/releases/download/places-packs-v1/places-arizona.sqlite",
+      license: "ODbL 1.0 (OpenStreetMap; compiled by NIDO)",
+      description: "4,107 places in Arizona (water, hospitals, clinics, pharmacies, fire stations, police and shelters) with 1,858 settlements, for help-nearby search by distance. OpenStreetMap data of 2026-11-26. ~0.9MB.",
+      required: false,
     }];
 
 export const CORPUS_CATALOG = PACK_CATALOG;
+
+/**
+ * Pins of corpus-pack generations already issued to users before the
+ * current catalog entries: the Esencial generation shipped in the
+ * factory bundled asset and in the SALVORA store edition 2026-11,
+ * superseded as a download by knowledge-packs-v18. These are NOT
+ * catalog entries (nothing downloads them any more); they are the
+ * memory of what was issued, the same discipline as the mobile
+ * release ledger (a released file is never un-issued). A pack file
+ * already in a user's hands must stay importable through the origin
+ * door, so isCatalogCorpusPin consults this list alongside the
+ * catalog. New downloads always use the PACK_CATALOG entries above.
+ */
+export const ISSUED_CORPUS_PINS: readonly { id: string; sha256: string }[] = [
+  // nido-esencial, generation before knowledge-packs-v18 (store edition 2026-11).
+  { id: "nido-esencial", sha256: "b57fa32a3849a0edda89c84b96f2eab526489df195a168e59f8536fc78fd5d60" },
+  // nido-esencial-e5, generation before knowledge-packs-v18 (store edition 2026-11).
+  { id: "nido-esencial-e5", sha256: "c4d49aa945199520af9273cf5fd02f52d26eda7f82b1c41c65f121a635706c92" },
+];

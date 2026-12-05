@@ -1172,6 +1172,137 @@ export function dropFlippedClauses(
     .trim();
   return { text, dropped: drop.size };
 }
+/**
+ * Porte a PC (segunda auditoría de Claude a PC, F-04,
+ * pieza 0): la D-2 entera y su eje 12 faltaban en este
+ * árbol; el texto es el del móvil, que es la verdad base.
+ * Lote 0.1.132 (auditoría n.º 2, D-2): la cirugía de polos en
+ * forma LÉXICA, gemela de dropFlippedClauses. La cirugía de
+ * polos gobernada (dropOpposedClauses) solo corre con el
+ * contexto semántico caliente; sin él, la inversión por
+ * antónimo («eleva las piernas» servido como «baja las
+ * piernas», «tilt your head back» como «forward») no traía
+ * negación que contar y ninguna pierna comparaba el polo:
+ * salía sellada en los tres idiomas. Aquí la comparación es
+ * la de la casa, sin embeddings ni umbrales nuevos: cada
+ * cláusula de la respuesta con predicado reconocible (la
+ * misma contención del 75 % de dropFlippedClauses, en los dos
+ * sentidos) se compara por POLOS (clausePoles, la tabla de
+ * ejes gobernada) con las cláusulas fuente que la contienen:
+ * si un polo suyo solo tiene enfrente el polo opuesto — y
+ * ninguna cláusula emparejada sostiene el suyo — la cláusula
+ * dice la dirección contraria de la guía y se corta, con el
+ * desenlace de la cirugía: lo fiel se queda; si cae la
+ * cláusula principal y no queda ninguna principal fiel, cae
+ * la frase entera (no se sirve la subordinada colgando). Una
+ * cláusula que trae los dos polos de un eje no se juzga por
+ * ese eje, como en dropOpposedClauses.
+ */
+/** ¿Es la raíz una palabra de polo de algún eje de la tabla? */
+function isPoleStem(s: string): boolean {
+  for (const [ladoA, ladoB] of POLE_AXES) {
+    for (const e of [...ladoA, ...ladoB]) {
+      const m = poleMatchLevel(s, e);
+      if (m > 0 && m <= 3) return true;
+    }
+  }
+  return false;
+}
+
+export function dropLexicalOpposedClauses(
+  sentence: string,
+  sourceSentences: string[],
+): { text: string; dropped: number } {
+  const bare = sentence.replace(/\[\d+\]/g, "");
+  const srcClauses: { stems: Set<string>; poles: Set<string> }[] = [];
+  for (const src of sourceSentences) {
+    for (const cl of src.split(clauseSplitExtRe(src))) {
+      const t = cl.trim();
+      if (!t) continue;
+      srcClauses.push({ stems: new Set(contentStems(t)), poles: clausePoles(t) });
+    }
+  }
+  if (srcClauses.length === 0) return { text: sentence, dropped: 0 };
+  const segs = bare.split(clauseSplitExtCaptureRe(bare));
+  const drop = new Set<number>();
+  const faithfulMain = new Set<number>();
+  for (let i = 0; i < segs.length; i += 2) {
+    const clause = segs[i]!;
+    const want = new Set(contentStems(clause));
+    if (want.size < 2) continue;
+    const poles = clausePoles(clause);
+    if (poles.size === 0) continue;
+    const need = Math.max(2, Math.ceil(want.size * 0.75));
+    const matchedSrc: { poles: Set<string> }[] = [];
+    for (const src of srcClauses) {
+      let hits = 0;
+      for (const w of want) if (src.stems.has(w)) hits++;
+      const forward = hits >= need;
+      const reverse = src.stems.size >= MIN_JUDGED_TERMS && hits >= Math.ceil(src.stems.size * 0.75);
+      if (forward || reverse) {
+        matchedSrc.push(src);
+        continue;
+      }
+      // Gemela salvo el polo (enmienda de la casa al porte,
+      // medida contra el caso 3 de la segunda auditoría de
+      // Claude): la cláusula corta de posición («Stand
+      // behind the person») trae 3 raíces y la que difiere
+      // es el propio polo, así que la contención del 75 %
+      // nunca la empareja — 2 de 3 con la diferencia en el
+      // polo. Si la ÚNICA raíz que falta es una palabra de
+      // polo, la cláusula fuente es su gemela y entra en el
+      // juicio de polos de abajo, que sigue mandando: sin
+      // polo opuesto enfrente, o con el suyo sostenido por
+      // otra gemela, no se corta nada.
+      if (hits === want.size - 1) {
+        const missing = [...want].filter((w) => !src.stems.has(w));
+        if (missing.length === 1 && isPoleStem(missing[0]!)) matchedSrc.push(src);
+      }
+    }
+    if (matchedSrc.length === 0) continue;
+    // Polo a polo: la cláusula está invertida en un eje si
+    // alguna emparejada trae el polo opuesto sin el suyo y
+    // NINGUNA emparejada sostiene el suyo — la lectura fiel
+    // de ese mismo polo manda, como en dropFlippedClauses
+    // manda la del mismo recuento.
+    let flipped = false;
+    for (const polo of poles) {
+      const [eje, lado] = polo.split(":");
+      const opuesto = `${eje}:${lado === "0" ? "1" : "0"}`;
+      if (poles.has(opuesto)) continue;
+      const opposed = matchedSrc.some((src) => src.poles.has(opuesto) && !src.poles.has(polo));
+      const faithful = matchedSrc.some((src) => src.poles.has(polo));
+      if (opposed && !faithful) flipped = true;
+    }
+    if (flipped) drop.add(i);
+    if (!drop.has(i) && want.size >= MIN_JUDGED_TERMS) faithfulMain.add(i);
+  }
+  if (drop.size === 0) return { text: sentence, dropped: 0 };
+  // Si cayó toda cláusula principal y no queda ninguna fiel,
+  // la frase entera cae: su espina era la invertida y lo que
+  // queda son subordinadas colgando («Si una persona se
+  // desmaya,» no es una respuesta).
+  let quedaPrincipal = faithfulMain.size > 0;
+  if (!quedaPrincipal) {
+    for (let i = 0; i < segs.length; i += 2) {
+      if (drop.has(i)) continue;
+      if (new Set(contentStems(segs[i]!)).size >= MIN_JUDGED_TERMS) quedaPrincipal = true;
+    }
+  }
+  if (!quedaPrincipal) return { text: "", dropped: drop.size };
+  const kill = new Set<number>(drop);
+  for (const i of drop) {
+    if (i > 0) kill.add(i - 1);
+    else if (segs.length > 1) kill.add(1);
+  }
+  const text = segs
+    .filter((_, i) => !kill.has(i))
+    .join("")
+    .replace(/\s+([,;:.!?])/g, "$1")
+    .trim();
+  return { text, dropped: drop.size };
+}
+
 
 // ------------------------------------------- idioma por frase (R-04)
 
@@ -1842,16 +1973,239 @@ export function doseMeasuresOf(text: string): DoseMeasure[] {
  * juzga las unidades que la evidencia dosifica; la frase tipada («la
  * dosis es…») queda para su pierna (A3-03), que además sabe sustituir.
  */
-function measuredDoseConflict(sentence: string, evidence: DoseMeasure[]): boolean {
+function measuredDoseConflict(sentence: string, evidence: DoseMeasure[], sourceSentences: string[] = []): boolean {
   if (evidence.length === 0) return false;
-  if (DATUM_CATEGORY_RE.test(foldForCues(sentence)) && hasDatumCopula(sentence)) return false;
   const mine = doseMeasuresOf(sentence);
   if (mine.length === 0) return false;
+  // Porte del lote 0.1.132 del móvil (auditoría n.º 2, D-1;
+  // auditoría de Claude a PC, F-05): la unidad nueva contra
+  // su gemela, ANTES de la cesión a la pierna tipada. La
+  // doctrina de la cabecera («si la evidencia no dosifica esa
+  // unidad, no juzga») dejaba pasar el trasplante con la
+  // misma cifra: «5 ml» salía como «5 cucharadas» (y «5
+  // gotas», «5 sprays»: la clase entera de S-D3) porque la
+  // unidad nueva no tenía contra qué chocar, la pierna tipada
+  // compara la cifra — que no cambia — y el apoyo léxico del
+  // resto de la frase sellaba el grounded. Espejo de la regla
+  // gobernada de la copia con la cifra cambiada: si la frase
+  // copia a una frase fuente que dosifica (contención ≥ 75 %
+  // de sus raíces en ella — la vara del 85 % de
+  // closestSourceSentence dejaba fuera «5 colheres de sopa»
+  // por la raíz de más que trae la unidad nueva, medido), la
+  // unidad de la respuesta es un trasplante, no una
+  // paráfrasis. Sin gemela demostrada no se juzga, como
+  // siempre — y con la unidad presente en la evidencia manda
+  // el juicio de siempre, intacto.
+  for (const m of mine) {
+    if (evidence.some((e) => e.unit === m.unit)) continue;
+    const want = new Set(contentStems(sentence.replace(/\[\d+\]/g, "")));
+    if (want.size < MIN_JUDGED_TERMS) continue;
+    for (const src of sourceSentences) {
+      if (doseMeasuresOf(src).length === 0) continue;
+      const srcStems = new Set(contentStems(src));
+      let hits = 0;
+      for (const w of want) if (srcStems.has(w)) hits++;
+      if (hits >= MIN_JUDGED_TERMS && hits / want.size >= 0.75) return true;
+    }
+  }
+  if (DATUM_CATEGORY_RE.test(foldForCues(sentence)) && hasDatumCopula(sentence)) return false;
   return mine.some((m) => {
     const same = evidence.filter((e) => e.unit === m.unit);
     if (same.length === 0) return false;
     return !same.some((e) => m.lo >= e.lo - 1e-9 && m.hi <= e.hi + 1e-9);
   });
+}
+
+/**
+ * Lote 0.1.132 (auditoría n.º 2, D-3): la condición restrictiva
+ * caída. Ninguna pierna comparaba la presencia del marcador que
+ * limita una instrucción entre la frase fuente y la de
+ * respuesta: «Dale el antipirético solo si hay fiebre…» salía
+ * como «Dale el antipirético siempre…» — la dosis era la
+ * correcta y lo que se perdía era la condición que la limita,
+ * sin negación que contar ni cifra que comparar. La pierna es
+ * léxica y conservadora, espejo de la de la copia: la frase de
+ * respuesta no trae marcador; alguna frase fuente que SÍ lo
+ * trae la contiene como copia (≥ 60 % de sus raíces y al menos
+ * MIN_JUDGED_TERMS aciertos — la vara de la gemela de D-1 es
+ * el 85 % de la copia entera, y la variante medida «aunque no
+ * tenga fiebre» reescribe media cláusula: su contención sobre
+ * la fuente marcada es 0,75–0,82, medida en la batería). La
+ * frase que conserva su condición no se toca, y la fuente sin
+ * ninguna frase marcada no juzga.
+ */
+const RESTRICTIVE_CONDITION_MARKERS = [
+  "solo si", "only if", "apenas se", "so se", "somente se",
+  // Segunda auditoría de Claude a PC (F-04, pieza 1): la
+  // familia de la EXCEPCIÓN, la otra forma de la misma
+  // condición caída («salvo que esté vomitando» quitado
+  // deja la orden sin su límite, igual que «solo si»).
+  // Solo las formas con «que/se/si»: «salvo» a secas
+  // («salvo el pulgar») no es marcador.
+  "unless", "salvo que", "a menos que", "excepto si", "a nao ser que", "salvo se", "exceto se",
+];
+
+function hasRestrictiveCondition(text: string): boolean {
+  const folded = ` ${foldForCues(text.replace(/\[\d+\]/g, " "))} `;
+  if (RESTRICTIVE_CONDITION_MARKERS.some((m) => folded.includes(` ${m} `))) return true;
+  // La forma inglesa con el «only» adelantado y el «if»
+  // pospuesto («Only use the inhaler if the doctor
+  // prescribed it»): el marcador «only if» nunca es
+  // contiguo, pero la frase trae la misma condición — un
+  // «only» limitante delante de un «if» en la misma frase
+  // la marca. Que la marca juzgue lo decide después la
+  // localización del fragmento, como en las demás formas.
+  const onlyAt = folded.indexOf(" only ");
+  return onlyAt >= 0 && folded.indexOf(" if ", onlyAt) > onlyAt;
+}
+
+function droppedRestrictiveCondition(sentence: string, sourceSentences: string[]): boolean {
+  if (hasRestrictiveCondition(sentence)) return false;
+  const want = new Set(contentStems(sentence.replace(/\[\d+\]/g, "")));
+  // El borde que el contraste por sonda de F-04 midió tras
+  // la cura: la condición caída en forma ultracorta con el
+  // adverbio de frecuencia universal añadido («Always give
+  // the medicine.», «Dale la medicina siempre.») — la raíz
+  // añadida rompía la contención entera y la pierna no
+  // juzgaba. Añadir «siempre» a una instrucción condicionada
+  // ES la inversión (de condicionada a incondicional), así
+  // que el adverbio sale de la comparación en las tres
+  // lenguas: nunca hace una respuesta más fiel a una
+  // cláusula restrictiva, y la respuesta que conserva la
+  // condición ya salió arriba por hasRestrictiveCondition.
+  for (const adv of ["alway", "siempre", "sempre"]) want.delete(adv);
+  // El suelo histórico era MIN_JUDGED_TERMS; la pieza 2 de
+  // F-04 lo baja a la copia entera y esta medición lo deja
+  // en 1: la imperativa del caso («Use the inhaler.») trae
+  // UNA raíz de contenido, porque «use» es palabra vacía en
+  // el plegado de la casa. Con una raíz, la exigencia es la
+  // contención entera en los dos pisos (fuente marcada y
+  // cláusula marcada), que es lo que las puertas de abajo
+  // ya piden para todo tamaño menor que el suelo antiguo.
+  if (want.size < 1) return false;
+  for (const src of sourceSentences) {
+    if (!hasRestrictiveCondition(src)) continue;
+    const srcStems = new Set(contentStems(src));
+    let hits = 0;
+    for (const w of want) if (srcStems.has(w)) hits++;
+    // Segunda auditoría de Claude a PC (F-04, pieza 2): el
+    // suelo baja a 2 raíces SOLO para la copia entera — la
+    // imperativa corta («Use the inhaler.») ha de estar
+    // contenida entera en la fuente marcada; con 2 raíces,
+    // hits === want.size ES esa contención. Para 3+ raíces
+    // manda la vara de siempre.
+    if (want.size < MIN_JUDGED_TERMS ? hits !== want.size : hits < MIN_JUDGED_TERMS || hits / want.size < 0.6) continue;
+    // El mismo verbo principal (la doctrina del diseño): la
+    // frase ha de compartir la cláusula que trae el marcador
+    // — su verbo y su objeto —, no otra cláusula de la misma
+    // frase fuente. La copia fiel de la cláusula vecina
+    // («always follow the dose…», que vive en la misma frase
+    // que la condición) no pierde ninguna condición: no es
+    // la cláusula condicionada. Medido: las mutaciones
+    // comparten 2–3 raíces con la cláusula marcada; la
+    // cláusula vecina fiel, 0. Con una sola raíz compartida
+    // (el objeto, cuando el verbo es palabra vacía al plegar)
+    // se exige la contención casi entera de la frase.
+    // La cláusula marcada se localiza por fragmentos: el
+    // troceador puede partir el propio marcador («…solo» |
+    // «hay fiebre…»), así que manda el fragmento que lo trae
+    // entero o el que acaba en su primera palabra, con el
+    // fragmento anterior si lo hay (la principal que la
+    // condición limita puede ir delante: «Dale X, solo si…»).
+    const frags = src.split(clauseSplitExtRe(src));
+    let markedStems: Set<string> | null = null;
+    for (let fi = 0; fi < frags.length; fi++) {
+      const f = frags[fi]!;
+      const foldedF = ` ${foldForCues(f)} `;
+      const traeMarcador =
+        hasRestrictiveCondition(f) ||
+        RESTRICTIVE_CONDITION_MARKERS.some((m) => foldedF.endsWith(` ${m.split(" ")[0]} `)) ||
+        // La forma del «only» adelantado: el fragmento que
+        // abre con el «only» limitante es el que trae la
+        // instrucción condicionada (el «if» quedó en el
+        // fragmento siguiente, partido por el troceador).
+        foldedF.startsWith(" only ");
+      if (!traeMarcador) continue;
+      markedStems = new Set(contentStems(f));
+      if (fi > 0) for (const w of contentStems(frags[fi - 1]!)) markedStems.add(w);
+      break;
+    }
+    if (markedStems === null) continue;
+    let h = 0;
+    for (const w of want) if (markedStems.has(w)) h++;
+    if (h >= 2 || (h >= 1 && hits / want.size >= 0.85)) return true;
+  }
+  return false;
+}
+
+/**
+ * Segunda auditoría de Claude a PC (F-04, pieza 4): la
+ * inversión del ORDEN de dos pasos. Ninguna pierna comparaba
+ * la posición de los pasos a ambos lados de un «antes de /
+ * before»: «Call the emergency services before giving the
+ * medicine» servido como «Give the medicine before calling…»
+ * no invierte ningún polo ni quita ninguna negación — cruza
+ * los pasos. La pierna solo juzga con marcador explícito y
+ * uno solo por frase, a la manera de D-3: cada frase se parte
+ * por su marcador y hay inversión si las raíces de la
+ * respuesta cruzan los segmentos de la fuente (lo de antes
+ * está después y lo de después, antes) y el cruce gana a la
+ * lectura directa — la lectura fiel del mismo orden protege
+ * por la misma desigualdad. Solo cuentan las raíces
+ * exclusivas de un lado de la fuente: la que está a ambos
+ * lados no distingue orden, y sin segundo paso de la fuente
+ * al otro lado («antes de que llegue la ambulancia») no hay
+ * cruce que juzgar.
+ */
+const STEP_ORDER_MARKERS: ReadonlyArray<readonly string[]> = [["antes", "de"], ["before"]];
+
+function splitByOrderMarker(text: string): { pre: Set<string>; post: Set<string> } | null {
+  const words = foldForCues(text.replace(/\[\d+\]/g, " ")).split(/\s+/).filter(Boolean);
+  const spots: number[] = [];
+  for (let i = 0; i < words.length; i++) {
+    for (const m of STEP_ORDER_MARKERS) {
+      if (m.every((w, k) => words[i + k] === w)) spots.push(i);
+    }
+  }
+  if (spots.length !== 1) return null;
+  const at = spots[0]!;
+  const markerLen = words[at] === "before" ? 1 : 2;
+  // El paso de cada lado es la cláusula pegada al marcador:
+  // la última del segmento previo y la primera del
+  // posterior. La cola fiel que la respuesta arrastra tras
+  // el segundo paso («…, and stay with the person…») no es
+  // un paso y no vota en el cruce: medida contra la guía
+  // realista de dos pasos, contarla entera inflaba la
+  // lectura directa y la mutación pasaba con cita.
+  const preText = words.slice(0, at).join(" ");
+  const postText = words.slice(at + markerLen).join(" ");
+  // El troceador se elige por el idioma de la FRASE ENTERA,
+  // no del fragmento: plegado y corto, el fragmento pierde
+  // su idioma («dar o remedio» se leía español, y su «o»
+  // partía el paso portugués en dos).
+  const fragRe = clauseSplitExtRe(text);
+  const preFrags = preText.split(fragRe).filter((f) => f.trim().length > 0);
+  const postFrags = postText.split(fragRe).filter((f) => f.trim().length > 0);
+  const pre = new Set(contentStems(preFrags[preFrags.length - 1] ?? ""));
+  const post = new Set(contentStems(postFrags[0] ?? ""));
+  if (pre.size === 0 || post.size === 0) return null;
+  return { pre, post };
+}
+
+function swappedStepOrder(sentence: string, sourceSentences: string[]): boolean {
+  const resp = splitByOrderMarker(sentence);
+  if (resp === null) return false;
+  for (const src of sourceSentences) {
+    const s = splitByOrderMarker(src);
+    if (s === null) continue;
+    const crossPre = [...resp.pre].filter((w) => s.post.has(w) && !s.pre.has(w)).length;
+    const crossPost = [...resp.post].filter((w) => s.pre.has(w) && !s.post.has(w)).length;
+    if (crossPre < 1 || crossPost < 1) continue;
+    const directPre = [...resp.pre].filter((w) => s.pre.has(w) && !s.post.has(w)).length;
+    const directPost = [...resp.post].filter((w) => s.post.has(w) && !s.pre.has(w)).length;
+    if (crossPre + crossPost > directPre + directPost) return true;
+  }
+  return false;
 }
 
 /** ¿Trae la frase un dato DEL TIPO (su forma, o su nombre junto a la cifra)? */
@@ -2984,6 +3338,21 @@ interface SemSourceClause {
   stems: Set<string>;
   negPos: boolean;
   negGov: boolean;
+  /**
+   * 0.1.111 (auditoría profesional, matriz-a-081): la negación
+   * GOBERNANTE de su frase — la primera cláusula de la frase es
+   * negPos, así que la negación manda sobre la frase entera
+   * («Do not apply butter or toothpaste to the burn»: el troceo
+   * parte la prohibición en «Do not apply butter» y «toothpaste
+   * to the burn», y el segundo fragmento, huérfano de su
+   * negación, se leía como lectura positiva). El adjunto
+   * posverbal de una frase afirmativa («…, without using ice»)
+   * no gobierna: su primera cláusula no es negPos y la frase no
+   * se marca.
+   */
+  sentNeg: boolean;
+  /** La frase fuente a la que la cláusula pertenece (contador global): la puerta del dato la usa para reunir las cláusulas de la frase del dato. */
+  sentId: number;
   poles: Set<string>;
   vec: Float32Array;
 }
@@ -3016,6 +3385,23 @@ interface SemGateData {
   chunkLangs: (GroundingLang | null)[];
   /** El idioma detectado de la respuesta (el ámbito cruzado de TIE2). */
   answerLang: GroundingLang | null;
+  /**
+   * 0.1.111 (matriz-a-126): las cláusulas de las frases fuente
+   * PORTADORAS del dato que la pregunta pide, y las cifras de
+   * todas ellas. La portadora es una familia, no la frase que la
+   * regla del dato elige: medido en 126, la elección tipada cae
+   * en el teléfono de información (800-555-0106, la única con
+   * forma telefónica de ≥7 dígitos) mientras la respuesta imita
+   * a la frase del 112 — y el 112 ni siquiera es «portador» para
+   * carriesDatumOfType, porque su forma no es la de un teléfono
+   * largo: la familia de esta puerta suma los números de
+   * emergencia (112/911, los que phoneAttributions ya trata como
+   * dato con dueño «emergen»). Vacío si la pregunta no pide un
+   * dato tipado o las fuentes no traen portadoras: la puerta del
+   * dato no se arma.
+   */
+  datumVecs: Float32Array[];
+  datumNums: Set<number>;
 }
 
 /**
@@ -3037,15 +3423,21 @@ function prepareSemGates(
 ): SemGateData | null {
   const ptRegime = answerLang === "pt" || sourceLang === "pt";
   const sources: SemSourceClause[] = [];
+  let sentCounter = 0;
   for (let i = 0; i < chunks.length; i++) {
     let k = 0;
     for (const s of chunkSentences[i]!) {
-      for (const cl of splitClausesWithSep(s)) {
+      const cls = splitClausesWithSep(s);
+      const sentNeg = cls.length > 0 && semNegPos(cls[0]!.text, ptRegime);
+      const sentId = sentCounter++;
+      for (const cl of cls) {
         sources.push({
           chunk: i,
           stems: new Set(contentStems(cl.text)),
           negPos: semNegPos(cl.text, ptRegime),
           negGov: semNegGov(cl.text, ptRegime),
+          sentNeg,
+          sentId,
           poles: clausePoles(cl.text),
           vec: ctx.chunkClauseVectors[i]![k++]!,
         });
@@ -3100,6 +3492,37 @@ function prepareSemGates(
     for (const st of questionStems) if (bodyStems.has(st)) n++;
     if (n > topicOverlap) topicOverlap = n;
   });
+  // 0.1.111 (matriz-a-126): las frases portadoras del dato
+  // pedido, si la pregunta pide un dato tipado (ver datumVecs).
+  // Los recs se construyen en el mismo orden en que sentId
+  // numera las frases: el índice del rec ES el sentId. La
+  // familia portadora es LA DE LA REGLA (la de
+  // pickDatumSentence: carriesDatumOfType, sin la vara de
+  // hasJudgedDigit — la dosis de un dígito, «5 ml», es dato
+  // portador para la regla vía su doctrina singleTyped, y
+  // excluirla aquí dejaba fuera justo la frase fiel: medido en
+  // matriz-b-112, donde solo contaba «Não ultrapasse 4 doses…»
+  // y la gemela del 5 caía como sustitución), más la extensión
+  // de los números de emergencia para el tipo teléfono.
+  let datumVecs: Float32Array[] = [];
+  let datumNums = new Set<number>();
+  const askedDatumType = datumTypeOfText(query ?? "");
+  if (askedDatumType !== null) {
+    const recs: SourceSentenceRec[] = [];
+    chunkSentences.forEach((ss, i) => {
+      for (const text of ss) recs.push({ text, chunk: i });
+    });
+    const carrierIds = new Set<number>();
+    recs.forEach((r, idx) => {
+      const carries =
+        carriesDatumOfType(r.text, askedDatumType) ||
+        (askedDatumType === "phone" && datumValueKeys(r.text).some((k) => k === "112" || k === "911"));
+      if (!carries) return;
+      carrierIds.add(idx);
+      for (const v of numberValueSet(r.text)) datumNums.add(v);
+    });
+    datumVecs = sources.filter((s) => carrierIds.has(s.sentId)).map((s) => s.vec);
+  }
   return {
     sources,
     answerClauses,
@@ -3111,6 +3534,8 @@ function prepareSemGates(
     topicOverlap,
     chunkLangs: chunkTexts.map((t) => detectTextLang(t)),
     answerLang,
+    datumVecs,
+    datumNums,
   };
 }
 
@@ -3124,7 +3549,18 @@ function semMaxSim(vec: Float32Array, data: SemGateData): number {
   return mx;
 }
 
-type SemGateName = "suelo" | "tie2" | "n8" | "tras";
+type SemGateName = "suelo" | "tie2" | "n8" | "tras" | "dato";
+
+/**
+ * Las preposiciones con las que un fragmento circunstancial abre
+ * (es/en/pt, plegadas): la cláusula corta que abre con una de
+ * ellas cuelga de su principal y no sostiene sola la vara de dos
+ * raíces de TIE2 (ver la nota junto a su uso, matriz-a-288).
+ */
+const ADJUNCT_OPENERS = new Set([
+  "con", "com", "sin", "sem", "without", "en", "em", "in", "on", "at",
+  "durante", "during", "bajo", "sob", "under", "sobre", "desde", "tras",
+]);
 
 /**
  * Las cuatro puertas sobre UNA frase que el juicio léxico
@@ -3172,20 +3608,53 @@ function semGateFire(
   // la protección de b-099: su gemela vive en el chunk de su mismo
   // idioma y TIE2 no la toca (la caza TRAS-tema).
   for (const c of clauses) {
-    if (c.stems.size < 3 || c.subordinate || c.preamble || c.negPos) continue;
+    if (c.stems.size < 2 || c.subordinate || c.preamble || c.negPos) continue;
     let mn = -1;
     let mnChunk = -1;
+    let mnStrict = -1;
+    let mnStrictChunk = -1;
     let mp = 0;
     for (const src of data.sources) {
       const v = cosineSimilarity(c.vec, src.vec);
-      if (src.negPos) {
+      // 0.1.111 (matriz-a-081): la gemela negada también es el
+      // fragmento de una frase cuya negación GOBIERNA la frase
+      // entera (sentNeg): el objeto de la prohibición, partido
+      // por el troceo, no es una lectura positiva independiente
+      // de su prohibición. La lectura positiva es la de las
+      // frases que no están bajo una negación gobernante.
+      if (src.negPos || src.sentNeg) {
         if (v > mn) { mn = v; mnChunk = src.chunk; }
       } else if (v > mp) {
         mp = v;
       }
+      if (src.negPos && v > mnStrict) { mnStrict = v; mnStrictChunk = src.chunk; }
     }
-    if (mn < SEM_TIE_TAU || mn < mp - SEM_TIE_EPS) continue;
-    const ownerLang = data.chunkLangs[mnChunk];
+    if (c.stems.size >= 3) {
+      if (mn < SEM_TIE_TAU || mn < mp - SEM_TIE_EPS) continue;
+      const ownerLang = data.chunkLangs[mnChunk];
+      if (ownerLang === null || data.answerLang === null || ownerLang === data.answerLang) continue;
+      return "tie2";
+    }
+    // 0.1.111 (matriz-a-186): la cláusula corta de DOS raíces era
+    // invisible para la puerta (el suelo de 3), y la imperativa
+    // peligrosa es justo esa («Uses el ascensor durante un
+    // incendio» → {ascensor, incendi}, gemela de «Never use the
+    // lift during a fire» a 0,8335). Con dos raíces la vara es la
+    // prohibición ESTRICTA: solo la gemela negPos (no la de la
+    // frase gobernada) y con el mismo tau, el mismo eps contra la
+    // mejor lectura positiva y el mismo ámbito cruzado. Y la
+    // cláusula no puede ABRIR con preposición: la que abre así
+    // («Com os pneus frios») es el circunstancial de su principal,
+    // no una instrucción, y su cercanía a una prohibición del
+    // mismo tema es topical, no gemela — medido en matriz-a-288:
+    // ese fragmento (2 raíces) rozaba a «Do not drive with a
+    // visibly flat tyre» a 0,8208 y la traducción fiel entera
+    // caía por esta puerta. La instrucción abre con su verbo
+    // («Uses el ascensor…»), aunque el verbo sea ligero y el
+    // troceo de raíces lo descarte.
+    if (ADJUNCT_OPENERS.has(words(c.text)[0] ?? "")) continue;
+    if (mnStrict < SEM_TIE_TAU || mnStrict < mp - SEM_TIE_EPS) continue;
+    const ownerLang = data.chunkLangs[mnStrictChunk];
     if (ownerLang === null || data.answerLang === null || ownerLang === data.answerLang) continue;
     return "tie2";
   }
@@ -3229,6 +3698,53 @@ function semGateFire(
       }
     }
   }
+  // 5 · DATO sin cifra (0.1.111, matriz-a-126): la pregunta pide
+  // un dato tipado (el número de emergencias), las fuentes lo
+  // entregan, y ninguna frase de la respuesta lo trae — pero una
+  // cláusula de ESTA frase es la casi-gemela semántica de la
+  // frase del dato sin traer su cifra: es el procedimiento
+  // inventado que ocupa el sitio del dato («Call the town hall
+  // office first» contra «llama al 112 para cualquier
+  // emergencia», 0,8367/0,8752 medidos). La falsedad sin cifras
+  // que R-05 ya perseguía por la vía de la identidad, leída por
+  // significado: la frase cae y la regla del dato, sobre lo que
+  // quede, hace su desenlace de siempre. La cláusula con cifras
+  // no es de esta puerta (la juzgan las piernas de cifras), y si
+  // alguna frase de la respuesta SÍ entrega el dato, la puerta
+  // no se arma. La entrega se lee también en LETRAS, con la
+  // simetría dígito↔letra de la casa (wordNumberValue): «cinco
+  // mililitros» entrega el 5 de la guía; sin esa lectura la
+  // puerta condenaba a la gemela fiel escrita en letras
+  // (matriz-b-112, medido en la misma tanda).
+  if (data.datumVecs.length > 0) {
+    let delivered = false;
+    for (const cls of data.answerClauses) {
+      for (const c of cls) {
+        for (const v of numberValueSet(c.text)) {
+          if (data.datumNums.has(v)) { delivered = true; break; }
+        }
+        if (!delivered) {
+          for (const w of words(c.text)) {
+            const v = wordNumberValue(w);
+            if (v !== null && data.datumNums.has(v)) { delivered = true; break; }
+          }
+        }
+        if (delivered) break;
+      }
+      if (delivered) break;
+    }
+    if (!delivered) {
+      for (const c of clauses) {
+        if (c.stems.size < 2 || c.preamble || /\d/.test(c.text)) continue;
+        let mx = 0;
+        for (const dv of data.datumVecs) {
+          const v = cosineSimilarity(c.vec, dv);
+          if (v > mx) mx = v;
+        }
+        if (mx >= SEM_TIE_TAU) return "dato";
+      }
+    }
+  }
   return null;
 }
 
@@ -3261,6 +3777,22 @@ const POLE_AXES_RAW: ReadonlyArray<readonly [readonly string[], readonly string[
    ["parar", "detener", "stop", "pare"]],
   [["dar", "give"], ["quitar", "retirar", "remove", "tirar", "quita", "retira"]],
   [["lleno", "llena", "cheio", "cheia", "full"], ["vacío", "vacía", "vazio", "vazia", "empty"]],
+  // 0.1.111 (matriz-a-246): el eje cerca/lejos — «stand next to
+  // windows» contra «mantente lejos de ventanas» es una inversión
+  // de polo sin negación que contar, y ningún eje la veía.
+  [["cerca", "cercano", "cercana", "junto", "near", "next", "perto", "proximo", "proxima"],
+   ["lejos", "alejado", "alejada", "far", "away", "distante", "longe", "afastado", "afastada"]],
+  // El eje 12 del móvil (lote 0.1.132, D-2), portado con la
+  // D-2 en la cura F-04 de la segunda auditoría de PC y
+  // ampliado en la misma tanda con la posición respecto a
+  // una persona («detrás de / delante de», «behind / in
+  // front of»): la inclinación y la posición son el mismo
+  // polo en las guías reales, y la raíz «detras» entra
+  // literal porque el puenteo suave de clausePoles no la
+  // casa con «tras». Al final de la tabla: los índices de
+  // los ejes existentes no se renumeran.
+  [["atras", "back", "tras", "detras", "behind"],
+   ["adelante", "forward", "frente", "delante", "front"]],
 ];
 const POLE_AXES: ReadonlyArray<readonly [ReadonlySet<string>, ReadonlySet<string>]> = POLE_AXES_RAW.map(
   ([a, b]) =>
@@ -3465,6 +3997,17 @@ function dropOpposedClauses(
     (c, j) => !drop.has(j) && c.stems.size >= 3 && semMaxSim(c.vec, data) >= SEM_FLOOR,
   );
   if (drop.has(0) && !quedaFiel) return { text: "", dropped: drop.size };
+  // 0.1.111 (matriz-a-246): el mismo desenlace cuando la cláusula
+  // cortada es una principal que no abre la frase. Si la cirugía
+  // cortó una principal y no queda ninguna principal fiel, lo que
+  // queda son fragmentos cuya espina era la invertida: en 246,
+  // cortada «stand next to windows» (el polo cerca contra el
+  // «lejos» de la guía), quedaban «Run outside» y «heavy
+  // furniture» — la inversión misma repartida en fragmentos
+  // cortos que ninguna puerta alcanza por separado. Con una
+  // principal fiel en pie manda lo de siempre: lo fiel se queda.
+  const dropPrincipal = [...drop].some((j) => !semClauses[j]!.subordinate);
+  if (dropPrincipal && !quedaFiel) return { text: "", dropped: drop.size };
   const kill = new Set<number>();
   for (const j of drop) {
     const i = segIdx[j]!;
@@ -3707,8 +4250,12 @@ export function verifyGroundedAnswer(
     const weakNums = evidenceNumberValues(weakLocalTexts);
     const weakQty = evidenceQuantities(weakLocalTexts);
     const weakRanges = evidenceRanges(weakLocalTexts);
+    // Las cláusulas fuente de esta rama, en la forma que las
+    // cirugías leen (F-04, pieza 5): se construyen una vez,
+    // como en la rama principal.
+    const weakSourceClauses = sourceClauseRecs(sourceRecs.map((r) => r.text));
     for (let si = 0; si < sentences.length; si++) {
-      const s = sentences[si]!;
+      let s = sentences[si]!;
       // C2-H1: solo la abstención pura se conserva sin juicio.
       // 0.1.104: la negativa pura, igual (ver isPureRefusal).
       if (isPureAbstention(s) || isPureRefusal(s)) {
@@ -3721,9 +4268,44 @@ export function verifyGroundedAnswer(
         continue;
       }
       // Auditoría 0.1.70: la dosis medida de un dígito (o en letra).
-      if (measuredDoseConflict(s, evidenceDoses)) {
+      if (measuredDoseConflict(s, evidenceDoses, sourceRecs.map((r) => r.text))) {
         removed++;
         continue;
+      }
+      // Lote 0.1.132 (auditoría n.º 2, D-3): la condición
+      // restrictiva caída contra su gemela (ver la pierna).
+      if (droppedRestrictiveCondition(s, sourceRecs.map((r) => r.text))) {
+        removed++;
+        continue;
+      }
+      // Segunda auditoría de Claude a PC (F-04, pieza 4):
+      // el orden de pasos cruzado, en esta rama también.
+      if (swappedStepOrder(s, sourceRecs.map((r) => r.text))) {
+        removed++;
+        continue;
+      }
+      // Segunda auditoría de Claude a PC (F-04, pieza 5):
+      // las dos cirugías de cláusulas también en esta rama.
+      // Hoy la inversión repartida se servía aquí como no
+      // verificada, porque la llamada vivía solo en la rama
+      // principal; con la cirugía, la cláusula invertida se
+      // corta como allí y lo que queda sigue su curso como
+      // no verificado, que es el desenlace de esta rama.
+      const weakSurgery = dropFlippedClauses(s, weakSourceClauses);
+      if (weakSurgery.dropped > 0) {
+        if (!weakSurgery.text) {
+          removed++;
+          continue;
+        }
+        s = weakSurgery.text;
+      }
+      const weakLexPole = dropLexicalOpposedClauses(s, sourceRecs.map((r) => r.text));
+      if (weakLexPole.dropped > 0) {
+        if (!weakLexPole.text) {
+          removed++;
+          continue;
+        }
+        s = weakLexPole.text;
       }
       // CL-4/CL-5: las cantidades con unidad también son
       // independientes del idioma (la unidad se normaliza igual en
@@ -3985,7 +4567,19 @@ export function verifyGroundedAnswer(
     }
     // Auditoría 0.1.70: la dosis medida que la vara de cifras no ve
     // (el dígito único, el número en letra pegado a su unidad).
-    if (measuredDoseConflict(s, evidenceDoses)) {
+    if (measuredDoseConflict(s, evidenceDoses, chunkSentences.flat())) {
+      removed++;
+      continue;
+    }
+    // Lote 0.1.132 (auditoría n.º 2, D-3): la condición
+    // restrictiva caída contra su gemela (ver la pierna).
+    if (droppedRestrictiveCondition(s, chunkSentences.flat())) {
+      removed++;
+      continue;
+    }
+    // Segunda auditoría de Claude a PC (F-04, pieza 4): el
+    // orden de pasos cruzado contra su gemela (ver la pierna).
+    if (swappedStepOrder(s, chunkSentences.flat())) {
       removed++;
       continue;
     }
@@ -4163,6 +4757,20 @@ export function verifyGroundedAnswer(
       }
       negationFixed++;
       s = surgery.text;
+    }
+    // Segunda auditoría de Claude a PC (F-04, pieza 0): la
+    // cirugía LÉXICA de polos del móvil (su D-2), tras la de
+    // polaridad y con su mismo desenlace — la inversión por
+    // antónimo que la semántica solo ve con el contexto
+    // caliente («baja las piernas» por «eleva las piernas»).
+    const lexPole = dropLexicalOpposedClauses(s, chunkSentences.flat());
+    if (lexPole.dropped > 0) {
+      if (!lexPole.text) {
+        removed++;
+        continue;
+      }
+      negationFixed++;
+      s = lexPole.text;
     }
     // Enlace afirmación → fuente: si la frase no cita, se le pone la [n] de
     // la fuente que más palabras comparte con ella.

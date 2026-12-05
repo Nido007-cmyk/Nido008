@@ -11,17 +11,23 @@
  *
  * - A · la base fresca, abierta por el camino de producción (la
  *   apertura cifrada de E2 con la DEK de fixture, en un directorio
- *   temporal): las 12 tablas + `chunks_fts`, su SQL fts5 sin
- *   `content=`, las 5 tablas sombra, cero disparadores, los 3
- *   índices con nombre, las columnas de cada tabla (incluidas las
+ *   temporal): las 6 tablas + `chunks_fts`, su SQL fts5 sin
+ *   `content=`, las 5 tablas sombra, cero disparadores, el
+ *   índice con nombre, las columnas de cada tabla (incluidas las
  *   que llegan por ALTER), el stamp `schema_version = '1'`, el
  *   sello de embeddings del modelo activo y el `journal_mode` WAL.
- * - B · el fixture v1 abierto llega al MISMO censo: sobre una copia
- *   temporal de `knowledge.v1.db` (por el conductor de test con
- *   handle node:sqlite, el camino de la longevidad), el censo tras
- *   `getDb()` es idéntico al de la base fresca — las 4 tablas y el
- *   índice que le faltan existen tras abrir, y los dos ALTER
- *   históricos dispararon — con `schema_version` intacta en '1'.
+ * - B · el fixture v1 abierto llega al MISMO censo sobre las
+ *   tablas no retiradas: sobre una copia temporal de
+ *   `knowledge.v1.db` (por el conductor de test con handle
+ *   node:sqlite, el camino de la longevidad), el censo tras
+ *   `getDb()`, estrechado a las tablas que el DDL vivo crea, es
+ *   idéntico al de la base fresca, y el ALTER histórico vivo
+ *   disparó — con `schema_version` intacta en '1'. El fixture se
+ *   conserva como artefacto histórico: físicamente lleva dentro
+ *   la familia retirada por la herencia (las seis tablas de
+ *   chat, telemetría y router), que la apertura ni crea en una
+ *   base fresca ni borra en una existente (opción A, sin DROP):
+ *   queda presente e inerte, fuera de este censo.
  *   Este describe es el que caza la divergencia que las réplicas ya
  *   mostraron una vez (la de `retrieve.lexical` creaba su
  *   `chunks_fts` sin `doc_id`).
@@ -56,50 +62,35 @@ import {
 } from "./db.js";
 
 const EXPECTED_TABLES = [
-  "answer_feedback",
-  "chat_messages",
-  "chat_sessions",
   "chunk_embeddings",
   "chunks",
   "chunks_fts",
   "custom_collection_docs",
   "custom_collection_warnings",
   "custom_collections",
-  "execution_telemetry",
   "meta",
+];
+
+/** La familia retirada por la herencia (C-2, opción A): el DDL
+ * vivo ya no la crea; en una base existente queda física e
+ * inerte, sin DROP. El describe B la excluye de su censo por
+ * esta lista, con nombre. */
+const RETIRED_TABLES = [
+  "answer_feedback",
+  "chat_messages",
+  "chat_sessions",
+  "execution_telemetry",
   "router_missed",
   "router_samples",
 ];
 
+/** Los dos índices de la familia retirada, en la misma
+ * condición: físicos en la base existente, fuera del censo. */
+const RETIRED_INDEXES = ["idx_chat_messages_session", "idx_execution_telemetry_created"];
+
 const EXPECTED_COLUMNS: Record<string, string[]> = {
   chunks: ["chunk_id", "doc_id", "title", "body", "source", "collection_id", "page", "origen"],
   chunk_embeddings: ["chunk_id", "embedding", "dim"],
-  chat_sessions: ["id", "title", "summary", "created_at", "updated_at"],
-  chat_messages: ["id", "session_id", "role", "text", "created_at", "interrupted"],
-  answer_feedback: ["message_id", "rating", "created_at"],
-  execution_telemetry: [
-    "id",
-    "created_at",
-    "model_id",
-    "task_type",
-    "adaptive_routing_used",
-    "reason_codes",
-    "retrieval_used",
-    "model_switches",
-    "cross_message_model_switch",
-    "model_residency",
-    "model_load_ms",
-    "ttft_ms",
-    "generation_latency_ms",
-    "total_latency_ms",
-    "tokens_generated",
-    "tok_per_sec",
-    "peak_rss_bytes",
-    "outcome",
-    "error_message",
-  ],
-  router_samples: ["id", "ts", "classify_ms", "outcome", "route", "model_tool", "retry"],
-  router_missed: ["id", "ts", "text", "route", "model_tool", "retry", "fallback"],
   custom_collections: [
     "id",
     "name",
@@ -111,6 +102,7 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
     "created_at",
     "last_accessed",
     "page_count",
+    "import_complete",
   ],
   custom_collection_docs: ["collection_id", "doc_id", "fingerprint", "file_name", "kind"],
   custom_collection_warnings: [
@@ -126,11 +118,7 @@ const EXPECTED_COLUMNS: Record<string, string[]> = {
   meta: ["key", "value"],
 };
 
-const EXPECTED_INDEXES = [
-  "idx_chat_messages_session",
-  "idx_custom_collection_docs_fp",
-  "idx_execution_telemetry_created",
-];
+const EXPECTED_INDEXES = ["idx_custom_collection_docs_fp"];
 
 interface Census {
   tables: string[];
@@ -177,7 +165,7 @@ describe("A — base fresca por el camino de producción", () => {
     censusA = await readCensus(db);
   });
 
-  it("las 12 tablas + chunks_fts existen con su nombre (y ninguna otra salvo sqlite_sequence)", async () => {
+  it("las 6 tablas + chunks_fts existen con su nombre (y ninguna otra salvo sqlite_sequence)", async () => {
     expect(censusA).not.toBeNull();
     const extra = censusA!.tables.filter(
       (t) => !EXPECTED_TABLES.includes(t) && !t.startsWith("chunks_fts_") && t !== "sqlite_sequence",
@@ -212,7 +200,7 @@ describe("A — base fresca por el camino de producción", () => {
     expect(row?.n).toBe(0);
   });
 
-  it("los 3 índices con nombre existen", async () => {
+  it("el índice con nombre existe", async () => {
     expect(censusA!.indexes).toEqual(EXPECTED_INDEXES);
   });
 
@@ -266,19 +254,22 @@ describe("B — el fixture v1 abierto llega al mismo censo", () => {
     setKnowledgeDbTestDriver(null);
   });
 
-  it("el censo tras abrir el v1 es idéntico al de la base fresca", async () => {
+  it("el censo tras abrir el v1, estrechado a las tablas no retiradas, es idéntico al de la base fresca", async () => {
     const db = await getDb();
     const censusB = await readCensus(db);
     expect(censusA).not.toBeNull();
-    expect(censusB.tables).toEqual(censusA!.tables);
-    expect(censusB.indexes).toEqual(censusA!.indexes);
+    // El fixture lleva la familia retirada físicamente dentro
+    // (artefacto histórico); la apertura no la borra (sin DROP)
+    // y este censo la excluye por su lista nombrada.
+    const surviving = censusB.tables.filter((t) => !RETIRED_TABLES.includes(t));
+    expect(surviving).toEqual(censusA!.tables);
+    const survivingIndexes = censusB.indexes.filter((i) => !RETIRED_INDEXES.includes(i));
+    expect(survivingIndexes).toEqual(censusA!.indexes);
     expect(censusB.columns).toEqual(censusA!.columns);
   });
 
-  it("los dos ALTER históricos dispararon y schema_version sigue en '1'", async () => {
+  it("el ALTER histórico vivo disparó y schema_version sigue en '1'", async () => {
     const db = await getDb();
-    const msgs = await db.getAllAsync<{ name: string }>("PRAGMA table_info(chat_messages)");
-    expect(msgs.map((c) => c.name)).toContain("interrupted");
     const colls = await db.getAllAsync<{ name: string }>("PRAGMA table_info(custom_collections)");
     expect(colls.map((c) => c.name)).toContain("last_accessed");
     const check = new DatabaseSync(copyPath);

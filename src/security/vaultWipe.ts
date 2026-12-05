@@ -91,6 +91,20 @@ export function wipeInterrupted(baseDir: string): boolean {
 }
 
 /**
+ * Los ganchos del borrado (#116, cola de adopciones de la casa:
+ * «borrar todo olvida también lo no ejecutado»). El estado del censo vive en disco; el
+ * pendiente del enrutador vive en memoria del proceso y
+ * ningún fichero lo alcanza: el llamador lo olvida por
+ * este gancho, inyectado porque el sentido de
+ * dependencias manda (esta capa, la de seguridad, no
+ * importa la del agente).
+ */
+export interface WipeHooks {
+  /** Olvida el estado en memoria que el borrado arrastra (lo pendiente del enrutador). */
+  forgetInMemoryState?: () => void;
+}
+
+/**
  * Borra el estado entero bajo la base dada y devuelve
  * los nombres del censo que NO se pudieron borrar
  * (vacío = limpio). El marcador se escribe antes de la
@@ -100,7 +114,16 @@ export function wipeInterrupted(baseDir: string): boolean {
  * arranque (o la siguiente llamada) completa el
  * borrado. Lo que no está en el censo no se toca.
  */
-export function wipeAllState(baseDir: string, remove: WipeRemover = defaultRemove): string[] {
+export function wipeAllState(baseDir: string, remove: WipeRemover = defaultRemove, hooks?: WipeHooks): string[] {
+  // El olvido en memoria va primero y no puede tumbar el
+  // borrado: si el gancho fallara, el censo se borra
+  // igual (la forma del sumidero del registro de
+  // acciones: guardar nunca rompe lo registrado).
+  try {
+    hooks?.forgetInMemoryState?.();
+  } catch {
+    /* el borrado manda: el olvido es su compañero, no su condición */
+  }
   if (!existsSync(baseDir)) return [];
   writeFileDurable(path.join(baseDir, WIPE_MARKER), new Date().toISOString());
   for (const entry of WIPE_CENSUS) {

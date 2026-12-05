@@ -450,6 +450,75 @@ describe("F1 S-1: la línea de crisis cruzada entre packs (chat frente a pestañ
   });
 });
 
+describe("AJ-1: la gemela por región elegida (composeFactsAnswerForRegion)", () => {
+  it("compone para el país elegido cuando la pregunta no nombra ninguno", async () => {
+    const { composeFactsAnswerForRegion } = await import("./packFacts.js");
+    const q = "¿cuál es el número de emergencias?";
+    // La vía de siempre no responde sin país nombrado (su batería
+    // viva ya lo cobra; aquí queda el par del contraste).
+    expect(composeFactsAnswer(q, "es", regions, facts)).toBeNull();
+    const a = composeFactsAnswerForRegion(q, "es", regions, facts, "CL")!;
+    expect(a).not.toBeNull();
+    expect(a.region).toBe("CL");
+    expect(a.text.split("\n")[0]).toBe("Números de emergencia en Chile:");
+    expect(a.text).toContain("• 131 — emergencias médicas");
+    expect(a.text).toMatch(/Fuente: .* \(comprobado el \d{4}-\d{2}-\d{2}\)\./);
+    expect(a.title).toBe("Emergencias en Chile");
+  });
+
+  it("RC-AJ1: el país nombrado manda sobre el elegido, también por alias de ciudad", async () => {
+    const { composeFactsAnswerForRegion } = await import("./packFacts.js");
+    const qEs = "¿a qué número llamo para una ambulancia en España?";
+    const named = composeFactsAnswer(qEs, "es", regions, facts)!;
+    const twin = composeFactsAnswerForRegion(qEs, "es", regions, facts, "CL")!;
+    expect(twin.region).toBe("ES");
+    expect(twin.text).toBe(named.text);
+    const city = composeFactsAnswerForRegion("número de ambulancia en Lima", "es", regions, facts, "CL")!;
+    expect(city.region).toBe("PE");
+    expect(city.text).toBe(composeFactsAnswer("número de ambulancia en Lima", "es", regions, facts)!.text);
+  });
+
+  it("la caída honesta: sin hechos para la elegida, fuera de la clase o región desconocida, no responde", async () => {
+    const { composeFactsAnswerForRegion } = await import("./packFacts.js");
+    const q = "¿cuál es el número de emergencias?";
+    // La región existe pero sus hechos no están en la mano.
+    const sinCL = facts.filter((f) => f.region !== "CL");
+    expect(composeFactsAnswerForRegion(q, "es", regions, sinCL, "CL")).toBeNull();
+    // Región que no está en `regions`.
+    expect(composeFactsAnswerForRegion(q, "es", regions, facts, "MN")).toBeNull();
+    // Preguntas fuera de la clase de emergencias, con región válida:
+    // una de crisis y una cualquiera.
+    expect(composeFactsAnswerForRegion("¿cuál es la línea de crisis de España?", "es", regions, facts, "ES")).toBeNull();
+    expect(composeFactsAnswerForRegion("qué tiempo hace en Chile", "es", regions, facts, "CL")).toBeNull();
+    // Sin elección no hay respuesta para la pregunta sin país.
+    expect(composeFactsAnswerForRegion(q, "es", regions, facts, null)).toBeNull();
+  });
+
+  it("sin elección es idéntica a composeFactsAnswer, y la tabla por código sirve la misma letra que por nombre", async () => {
+    const { composeFactsAnswerForRegion } = await import("./packFacts.js");
+    const { emergencyTableTextForRegion, matchSafetyAnswer } = await import("../agent/loop/safetyAnswers.js");
+    for (const q of [
+      "¿a qué número llamo para una ambulancia en Chile?",
+      "which number do I call for the police in Spain?",
+      "número de ambulancia en Lima",
+      "número de emergencias",
+      "qué tiempo hace en Chile",
+    ]) {
+      expect(composeFactsAnswerForRegion(q, "es", regions, facts, null)).toEqual(composeFactsAnswer(q, "es", regions, facts));
+    }
+    // El armado compartido de la tabla (§3.3 de la prep): la entrada
+    // servida por código y la servida por nombre son la misma letra.
+    const byCode = emergencyTableTextForRegion("es", "ES")!;
+    expect(byCode).not.toBeNull();
+    const byName = matchSafetyAnswer("¿cuál es el número de emergencias de España?", "es")!;
+    expect(byName.kind).toBe("emergency-number");
+    expect(byCode.text).toBe(byName.text);
+    expect(byCode.country).toBe(byName.country);
+    // Un código sin entrada en la tabla no inventa respuesta.
+    expect(emergencyTableTextForRegion("es", "CL")).toBeNull();
+  });
+});
+
 describe("recetas de plegado (B-resto B-07): caracterización, sin fusionar", () => {
   it("foldText: la puntuación se vuelve espacio, el blanco se normaliza y el resultado va envuelto en espacios", () => {
     // Corpus compartido con las caracterizaciones de foldSearch

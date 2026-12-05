@@ -294,5 +294,12 @@ describe("M-35/P-39: topes de filas al abrir", () => {
     db.chunkCount = 2_000_000;
     const answer = await packs.answerFromPackFacts(CL_QUESTION, "es");
     expect(answer).toBeNull();
-  });
+    // Ventana propia (2026-12-02, dirimen de la foto del
+    // reindexado): montar el mundo de este fichero cuesta
+    // ~7,4 s en esta máquina y la ventana por defecto de
+    // 5 s mataba el caso por tiempo con la conducta ya
+    // probada en su stderr; con la ventana ampliada por
+    // CLI el caso pasó entero (6/6). El caso declara su
+    // ventana como los demás casos pesados de la casa.
+  }, 60_000);
 });

@@ -248,3 +248,206 @@ describe("E7 paso 3 · .ics por la mano", () => {
     expect(await TODO()).toHaveLength(4);
   });
 });
+
+describe("Cura 3 de la ronda 4 · la puerta de agenda consolidada", () => {
+  const icsOne = (lines: string[]): string =>
+    ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", ...lines, "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+
+  it("BYDAY se descarta y se nombra: la recurrencia no entra y el evento entra como único", () => {
+    const summary = previewIcsImport(
+      icsOne(["UID:r4-byday@x", "DTSTART:20270308T080000Z", "SUMMARY:Guardia", "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"]),
+      new Set(),
+    );
+    const named = summary.discarded.find((d) => d.reason.includes("BYDAY"));
+    expect(named).toBeDefined();
+    expect(summary.enter).toHaveLength(1);
+    expect(summary.enter[0].rrule).toBeNull();
+  });
+
+  it("INTERVAL=2 se descarta y se nombra: el intervalo que no se interpreta no entra en silencio", () => {
+    const summary = previewIcsImport(
+      icsOne(["UID:r4-int2@x", "DTSTART:20270308T080000Z", "SUMMARY:Quincenal", "RRULE:FREQ=WEEKLY;INTERVAL=2"]),
+      new Set(),
+    );
+    const named = summary.discarded.find((d) => d.reason.includes("INTERVAL"));
+    expect(named).toBeDefined();
+    expect(summary.enter).toHaveLength(1);
+    expect(summary.enter[0].rrule).toBeNull();
+  });
+
+  it("BYMONTHDAY se descarta y se nombra: la recurrencia mensual por días no entra aproximada", () => {
+    const summary = previewIcsImport(
+      icsOne(["UID:r4-bmd@x", "DTSTART:20270301T080000Z", "SUMMARY:Mensual", "RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15"]),
+      new Set(),
+    );
+    const named = summary.discarded.find((d) => d.reason.includes("BYMONTHDAY"));
+    expect(named).toBeDefined();
+    expect(summary.enter).toHaveLength(1);
+    expect(summary.enter[0].rrule).toBeNull();
+  });
+
+  it("guarda · INTERVAL=1 no descarta: el intervalo inerte entra como serie intacta", () => {
+    const summary = previewIcsImport(
+      icsOne(["UID:r4-int1@x", "DTSTART:20270308T080000Z", "SUMMARY:Semanal", "RRULE:FREQ=WEEKLY;INTERVAL=1;COUNT=4"]),
+      new Set(),
+    );
+    expect(summary.discarded).toHaveLength(0);
+    expect(summary.enter).toHaveLength(1);
+    expect(summary.enter[0].rrule).toContain("FREQ=WEEKLY");
+  });
+
+  it("el 30 de febrero se descarta: la fecha imposible no entra rodada a marzo", () => {
+    const summary = previewIcsImport(
+      icsOne(["UID:r4-feb30@x", "DTSTART:20260230", "SUMMARY:Imposible"]),
+      new Set(),
+    );
+    expect(summary.enter).toHaveLength(0);
+    expect(summary.discarded.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("el 29 de febrero no bisiesto se descarta: no entra como 1 de marzo", () => {
+    const summary = previewIcsImport(
+      icsOne(["UID:r4-feb29@x", "DTSTART:20230229", "SUMMARY:Imposible"]),
+      new Set(),
+    );
+    expect(summary.enter).toHaveLength(0);
+    expect(summary.discarded.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("guarda · el 29 de febrero bisiesto entra con su fecha exacta", () => {
+    const summary = previewIcsImport(
+      icsOne(["UID:r4-feb29ok@x", "DTSTART:20240229", "SUMMARY:Bisiesto"]),
+      new Set(),
+    );
+    expect(summary.enter).toHaveLength(1);
+    expect(summary.enter[0].startsAt).toBe(new Date(2024, 1, 29).getTime());
+  });
+
+  it("el lote es atómico: dos borradores con el mismo uid lanzan y no entra ninguno", async () => {
+    const { createEventsBatch, listAllUids } = await import("./calendarStore.js");
+    const draft = {
+      title: "Duplicado",
+      startsAt: Date.UTC(2027, 4, 10, 10),
+      endsAt: Date.UTC(2027, 4, 10, 11),
+      uid: "r4-dup@x",
+      origin: "ics" as const,
+    };
+    await expect(createEventsBatch([draft, { ...draft }])).rejects.toThrow();
+    expect(await listAllUids()).not.toContain("r4-dup@x");
+    expect((await TODO()).filter((e) => e.uid === "r4-dup@x")).toHaveLength(0);
+  });
+
+  it("una sincronización por commit: importar 3 eventos escribe la agenda una sola vez", async () => {
+    const { configureNoticeAgenda } = await import("./noticeAgenda.js");
+    let seals = 0;
+    configureNoticeAgenda({
+      filePath: join(dir, "agenda-r4.bin"),
+      cipher: {
+        seal: (plain) => {
+          seals++;
+          return Buffer.from(plain, "utf8").toString("base64");
+        },
+        unseal: (sealed) => Buffer.from(sealed, "base64").toString("utf8"),
+      },
+    });
+    const text = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "BEGIN:VEVENT",
+      "UID:r4-lote-1@x",
+      "DTSTART:20270510T100000Z",
+      "SUMMARY:Uno",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:r4-lote-2@x",
+      "DTSTART:20270511T100000Z",
+      "SUMMARY:Dos",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:r4-lote-3@x",
+      "DTSTART:20270512T100000Z",
+      "SUMMARY:Tres",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    seals = 0;
+    const r = await importIcs(text, { confirmed: true });
+    expect(r.inserted).toBe(3);
+    expect(seals).toBe(1);
+    configureNoticeAgenda(null);
+  });
+
+  it("guarda · el commit guarda lo anunciado: los uid guardados son exactamente los de summary.enter", async () => {
+    const text = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "BEGIN:VEVENT",
+      "UID:r4-r4a@x",
+      "DTSTART:20270601T100000Z",
+      "SUMMARY:Primero",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:r4-r4b@x",
+      "DTSTART:20270602T100000Z",
+      "SUMMARY:Segundo",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    const r = await importIcs(text, { confirmed: true });
+    const announced = r.summary.enter.map((e) => e.uid).sort();
+    const stored = (await TODO()).map((e) => e.uid).sort();
+    expect(stored).toEqual(announced);
+  });
+});
+
+describe("Cura 9 de la ronda 5 · el bloque sin cerrar cuenta (la mitad .ics)", () => {
+  it("el VEVENT cortado cuenta en el total y se nombra en lo descartado, sin entrar a medias", () => {
+    const text = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "BEGIN:VEVENT",
+      "UID:r5-ok@x",
+      "DTSTART:20270601T100000Z",
+      "SUMMARY:Entero",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:r5-cortado@x",
+      "DTSTART:20270602T100000Z",
+      "SUMMARY:Cortado",
+    ].join("\r\n");
+    const summary = previewIcsImport(text, new Set());
+    expect(summary.totalEvents).toBe(2);
+    expect(summary.enter).toHaveLength(1);
+    expect(summary.enter[0].uid).toBe("r5-ok@x");
+    expect(
+      summary.discarded.some(
+        (d) => d.what === "un evento sin cerrar" && d.reason === "el fichero termina a mitad de bloque",
+      ),
+    ).toBe(true);
+  });
+
+  it("la apertura en minúsculas abre su evento y el evento entra", () => {
+    const text = [
+      "begin:vcalendar",
+      "version:2.0",
+      "begin:vevent",
+      "UID:r5-minusculas@x",
+      "DTSTART:20270601T100000Z",
+      "SUMMARY:En minúsculas",
+      "end:vevent",
+      "end:vcalendar",
+    ].join("\r\n");
+    const summary = previewIcsImport(text, new Set());
+    expect(summary.totalEvents).toBe(1);
+    expect(summary.enter).toHaveLength(1);
+    expect(summary.enter[0].uid).toBe("r5-minusculas@x");
+  });
+
+  it("guarda · el fichero bien cerrado no gana ningún descarte nuevo", () => {
+    const summary = previewIcsImport(FIXTURE_MIXTA, new Set());
+    expect(summary.totalEvents).toBe(4);
+    expect(summary.discarded.some((d) => d.reason === "el fichero termina a mitad de bloque")).toBe(
+      false,
+    );
+  });
+});

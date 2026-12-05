@@ -240,9 +240,3 @@ export async function vectorIndexBytes(): Promise<number> {
   return total;
 }
 
-// La raíz de datos también se usa al resolver rutas reales del índice
-// en producción (sin URI): queda referenciada para la etapa que la
-// consuma sin volver a importar la costura por otro camino.
-export function vectorIndexDataDir(): string {
-  return join(getPacksDataDir(), "corpus");
-}

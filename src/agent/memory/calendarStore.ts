@@ -170,9 +170,10 @@ async function armEventNoticeWithin(
   await insertNoticeWithin(db, notice);
 }
 
-export async function createEvent(input: CreateEventInput): Promise<CalendarEvent> {
+/** La fila del evento a partir del borrador, sin tocar la base. */
+function buildEvent(input: CreateEventInput): CalendarEvent {
   const now = input.now ?? Date.now();
-  const ev: CalendarEvent = {
+  return {
     id: randomUUID(),
     uid: input.uid ?? randomUUID(),
     title: input.title,
@@ -188,30 +189,39 @@ export async function createEvent(input: CreateEventInput): Promise<CalendarEven
     createdAt: now,
     updatedAt: now,
   };
+}
+
+/** Inserta el evento y materializa su aviso, dentro de la transacción del llamante. */
+async function insertEventWithin(db: NoticeDb, ev: CalendarEvent): Promise<void> {
+  await db.runAsync(
+    `INSERT INTO calendar_events (id, uid, title, notes, location,
+       starts_at, ends_at, all_day, rrule, rrule_until,
+       alert_offset_min, origin, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      ev.id,
+      ev.uid,
+      ev.title,
+      ev.notes,
+      ev.location,
+      ev.startsAt,
+      ev.endsAt,
+      ev.allDay ? 1 : 0,
+      ev.rrule,
+      ev.rruleUntil,
+      ev.alertOffsetMin,
+      ev.origin,
+      ev.createdAt,
+      ev.updatedAt,
+    ],
+  );
+  await armEventNoticeWithin(db, ev, ev.createdAt);
+}
+
+export async function createEvent(input: CreateEventInput): Promise<CalendarEvent> {
+  const ev = buildEvent(input);
   await writeTransaction(async (db) => {
-    await db.runAsync(
-      `INSERT INTO calendar_events (id, uid, title, notes, location,
-         starts_at, ends_at, all_day, rrule, rrule_until,
-         alert_offset_min, origin, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        ev.id,
-        ev.uid,
-        ev.title,
-        ev.notes,
-        ev.location,
-        ev.startsAt,
-        ev.endsAt,
-        ev.allDay ? 1 : 0,
-        ev.rrule,
-        ev.rruleUntil,
-        ev.alertOffsetMin,
-        ev.origin,
-        ev.createdAt,
-        ev.updatedAt,
-      ],
-    );
-    await armEventNoticeWithin(db, ev, now);
+    await insertEventWithin(db, ev);
   });
   // El aviso entra en la agenda de disparo al escribir, como
   // los de la propia cola: sin esto solo lo reponía la
@@ -220,20 +230,32 @@ export async function createEvent(input: CreateEventInput): Promise<CalendarEven
   return ev;
 }
 
+/**
+ * Cura 3c de la ronda 4 (hallazgo 6 de la ronda 5, su
+ * pierna .ics): el commit en lote. Una sola
+ * transacción inserta cada evento y materializa su
+ * aviso dentro, y la agenda se sincroniza UNA vez al
+ * final: si el lote falla no entra nada, y la promesa
+ * R4 de guardar exactamente lo anunciado se cumple
+ * también bajo muerte del proceso, porque no hay
+ * estado intermedio que marcar.
+ */
+export async function createEventsBatch(inputs: CreateEventInput[]): Promise<CalendarEvent[]> {
+  const evs = inputs.map(buildEvent);
+  await writeTransaction(async (db) => {
+    for (const ev of evs) {
+      await insertEventWithin(db, ev);
+    }
+  });
+  await syncAgendaAfterWrite();
+  return evs;
+}
+
 export async function getEvent(id: string): Promise<CalendarEvent | null> {
   const db = await getDatabase();
   const row = await db.getFirstAsync<CalendarEventRow>(
     "SELECT * FROM calendar_events WHERE id = ?",
     [id],
-  );
-  return row ? rowToEvent(row) : null;
-}
-
-export async function getEventByUid(uid: string): Promise<CalendarEvent | null> {
-  const db = await getDatabase();
-  const row = await db.getFirstAsync<CalendarEventRow>(
-    "SELECT * FROM calendar_events WHERE uid = ?",
-    [uid],
   );
   return row ? rowToEvent(row) : null;
 }

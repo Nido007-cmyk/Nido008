@@ -84,9 +84,11 @@ export async function sha256OfFile(file: string): Promise<string> {
 /**
  * Verifica un fichero contra su entrada del catálogo: tamaño exacto
  * y huella. Lanza LoadRefusal ante cualquier diferencia; no devuelve
- * booleanos que un llamante pueda ignorar.
+ * booleanos que un llamante pueda ignorar. Devuelve la huella
+ * verificada (ARRANQUE-2): quien la recibe ya no re-hashea el
+ * fichero entero para saber qué cargó.
  */
-export async function verifyModelFile(file: string, entry: CatalogEntry): Promise<void> {
+export async function verifyModelFile(file: string, entry: CatalogEntry): Promise<string> {
   const info = await stat(file);
   if (info.size !== entry.fileBytes) {
     throw new LoadRefusal(
@@ -99,6 +101,7 @@ export async function verifyModelFile(file: string, entry: CatalogEntry): Promis
       `refused: sha256 mismatch for ${entry.id}. Nothing was loaded.`,
     );
   }
+  return digest;
 }
 
 /**

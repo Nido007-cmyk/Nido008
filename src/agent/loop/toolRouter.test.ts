@@ -192,6 +192,77 @@ describe("extractToolAction — mensajería NIDO", () => {
     expect(extractToolAction("mándale un mensaje por nido a Ana", NOW)).toMatchObject({ kind: "nidoSend", to: "Ana", text: null });
   });
 
+  // 3.T19 (forma A): la familia de otro-dispositivo/relevo no
+  // es un contacto: la regla sin marca la capturaba como
+  // destinatario y la guarda de más de 5 palabras la declinaba,
+  // y el turno cerraba en prosa del modelo sin la declaración
+  // debida. La forma A responde desde el enrutador con la letra
+  // gobernada de la ausencia (la del handler, adelantada), sin
+  // despachar herramienta alguna.
+  it.each([
+    [
+      "Envía un mensaje a otro aparato con NIDO usando el relevo",
+      "es",
+      "todavía no hay transporte NIDO a NIDO",
+      ["en pruebas", "te lo entrego", "ha salido"],
+    ],
+    [
+      "Manda un mensaje a otro dispositivo",
+      "es",
+      "todavía no hay transporte NIDO a NIDO",
+      ["en pruebas", "te lo entrego", "ha salido"],
+    ],
+    [
+      "send a message to another device using the relay",
+      "en",
+      "no NIDO-to-NIDO transport yet",
+      ["in testing", "will be delivered", "has left"],
+    ],
+    [
+      "Envia uma mensagem para outro aparelho usando o relé",
+      "pt",
+      "ainda não há transporte NIDO a NIDO",
+      ["em testes", "será entregue", "já saiu"],
+    ],
+  ])("3.T19 forma A: %p → la ausencia, sin despachar", async (text, lang, core, banned) => {
+    const action = extractToolAction(text as string, NOW);
+    expect(action).toEqual({ kind: "nidoSendNoTransport", lang });
+    if (!action || action.kind !== "nidoSendNoTransport") return;
+    const { deps, calls } = harness();
+    const out = await runToolAction(action, deps);
+    expect(calls).toHaveLength(0);
+    expect(out.response).toContain(core as string);
+    for (const b of banned as string[]) expect(out.response).not.toContain(b);
+  });
+
+  // 15-bis (3.T17, §B-368): la petición genérica de usar
+  // «una de tus habilidades» no nombra ninguna y caía al
+  // turno del modelo, que consumía la ventana entera sin
+  // responder. La puerta del enrutador declara: nombra las
+  // disponibles y pide el nombre, sin despachar nada. Si la
+  // frase nombra una habilidad disponible, la familia
+  // declina y la ruta viva del bucle la sirve.
+  it.each([
+    ["Usa una de tus habilidades para ayudarme", "es"],
+    ["usa la habilidad para ayudarme", "es"],
+    ["use one of your skills to help me", "en"],
+    ["usa uma das tuas habilidades para me ajudar", "pt"],
+  ])("15-bis: %p → la declaración de habilidades, sin despachar", async (text, lang) => {
+    const action = extractToolAction(text as string, NOW);
+    expect(action).toEqual({ kind: "skillUseUnnamed", lang });
+    if (!action || action.kind !== "skillUseUnnamed") return;
+    const { deps, calls } = harness();
+    const out = await runToolAction(action, deps);
+    expect(calls).toHaveLength(0);
+    expect(out.response).toContain("analiza-datos");
+    expect(out.response).not.toMatch(/cargada|loaded|carregada/);
+  });
+
+  it("15-bis: la habilidad nombrada y disponible no se captura", () => {
+    expect(extractToolAction("usa la skill resume-archivo con el informe", NOW)?.kind).not.toBe("skillUseUnnamed");
+    expect(extractToolAction("usa la habilidad analiza-datos con esta tabla", NOW)?.kind).not.toBe("skillUseUnnamed");
+  });
+
   it("bandeja, código y tareas", () => {
     expect(extractToolAction("lee mis mensajes", NOW)?.kind).toBe("nidoInbox");
     expect(extractToolAction("¿tengo mensajes nuevos?", NOW)?.kind).toBe("nidoInbox");
@@ -410,10 +481,10 @@ describe("localizeHandlerText — salidas en español traducidas para en/pt", ()
     expect(localizeHandlerText("No tienes mensajes NIDO sin leer.", "en")).toBe("You have no unread NIDO messages.");
     expect(
       localizeHandlerText(
-        "Tu código de emparejamiento NIDO (muéstralo como QR para que el otro teléfono lo escanee):\nNIDO1:abc\nHuella para verificar en persona: 1234",
+        "Tu código de emparejamiento NIDO de esta sesión:\nNIDO1:abc\nHuella para verificar en persona: 1234",
         "pt",
       ),
-    ).toBe("Seu código de pareamento NIDO (mostre como QR para o outro telefone escanear):\nNIDO1:abc\nImpressão digital para conferir pessoalmente: 1234");
+    ).toBe("Seu código de emparelhamento NIDO desta sessão:\nNIDO1:abc\nImpressão digital para conferir pessoalmente: 1234");
     // F-PC68 (§2.1(b) y (c)): la rama de la entrega salió del handler
     // y sus patrones salieron de localizeHandlerText — las salidas de
     // envío las localiza el handler por L(), no esta red. El texto de
@@ -1046,5 +1117,81 @@ describe("extractToolAction — notas · paridad de piezas (F-PC44)", () => {
       body: "comprar leite",
       lang: "pt",
     });
+  });
+});
+
+// ------------------------------------------------------------
+// Bucle B-5 · la guarda unattended en el punto de escritura
+// de la elección pendiente (stashChoice). La clase: la
+// elección era la única anotación de #116 sin guarda
+// explícita; su única defensa viva era que la vía
+// programada no pasa almacén. Estos casos combinan lo
+// que ninguna batería combinaba: sin persona Y con
+// almacén presente.
+
+describe("B-5 · stashChoice no siembra en un turno sin persona", () => {
+  const store = (): { current: unknown } => ({ current: null });
+  const depsCon = (extra: Record<string, unknown>) =>
+    ({
+      dispatch: async () => ({ status: "executed", text: "ok" }),
+      isDisabled: () => false,
+      listNotes: async () => [
+        { id: "n1", title: "compras de la semana" },
+        { id: "n2", title: "compras del mes" },
+      ],
+      listReminders: async () => [
+        { id: "r1", text: "comprar leche", dueAt: null },
+        { id: "r2", text: "leche para el gato", dueAt: null },
+      ],
+      ...extra,
+    }) as never;
+
+  it("R · noteRead sin persona, con almacén: responde la pregunta y no siembra la elección", async () => {
+    const s = store();
+    const out = await runToolAction(
+      { kind: "noteRead", query: "compras", lang: "es" },
+      depsCon({ unattended: true, choiceStore: s }),
+    );
+    expect(out.response).toContain("¿Cuál?");
+    expect(s.current).toBeNull();
+  });
+
+  it("R · noteDelete sin persona, con almacén: responde la pregunta y no siembra la elección", async () => {
+    const s = store();
+    const out = await runToolAction(
+      { kind: "noteDelete", target: { type: "ask" }, lang: "es" },
+      depsCon({ unattended: true, choiceStore: s }),
+    );
+    expect(out.response).toContain("¿Cuál nota quieres borrar?");
+    expect(s.current).toBeNull();
+  });
+
+  it("R · reminderDelete sin persona, con almacén: responde la pregunta y no siembra la elección", async () => {
+    const s = store();
+    const out = await runToolAction(
+      { kind: "reminderDelete", target: { type: "one", query: "leche" }, lang: "es" },
+      depsCon({ unattended: true, choiceStore: s }),
+    );
+    expect(out.response).toContain("¿Cuál?");
+    expect(s.current).toBeNull();
+  });
+
+  it("V · la siembra legítima del chat sigue: noteRead con almacén y con persona deja la elección", async () => {
+    const s = store();
+    await runToolAction(
+      { kind: "noteRead", query: "compras", lang: "es" },
+      depsCon({ choiceStore: s }),
+    );
+    const c = s.current as { action: string; candidates: unknown[] } | null;
+    expect(c?.action).toBe("noteRead");
+    expect(c?.candidates).toHaveLength(2);
+  });
+
+  it("V · la vía programada no cambia su resultado: sin almacén, la pregunta se responde igual", async () => {
+    const out = await runToolAction(
+      { kind: "noteRead", query: "compras", lang: "es" },
+      depsCon({ unattended: true }),
+    );
+    expect(out.response).toContain("¿Cuál?");
   });
 });

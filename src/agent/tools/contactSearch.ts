@@ -55,6 +55,27 @@ export function normalizeForContactSearch(s: string): string {
 }
 
 /**
+ * ¿El mismo teléfono con y sin prefijo de país? (cura 4 de
+ * la ronda 5). Dos números casan si sus dígitos son
+ * iguales, o si uno es sufijo del otro y el más corto
+ * tiene al menos 7 dígitos (la longitud de un número
+ * local: por debajo de eso, un sufijo compartido no
+ * prueba nada). Es la casa única de la comparación de
+ * teléfonos: la usan la deduplicación y la fusión de la
+ * importación .vcf, el apéndice de teléfonos de
+ * save_person y su desempate de gemelas.
+ */
+export function phoneNumbersMatch(a: string, b: string): boolean {
+  const da = a.replace(/\D/g, "");
+  const db = b.replace(/\D/g, "");
+  if (!da || !db) return false;
+  if (da === db) return true;
+  const short = da.length <= db.length ? da : db;
+  const long = da.length <= db.length ? db : da;
+  return short.length >= 7 && long.endsWith(short);
+}
+
+/**
  * Filtro puro de la agenda (exportado para tests): coincide por nombre
  * (sin mayúsculas ni acentos) o por número. Nunca devuelve la agenda
  * completa. Acepta el registro de la API nueva de expo-contacts

@@ -122,4 +122,25 @@ describe("SEC-04: el barrido de exportaciones huérfanas", () => {
     expect(await sweepOrphanedCollectionExports()).toBe(0);
     setImportCacheDirProvider(() => `${cacheDir}/`);
   });
+
+  it("F-12 (auditoría final): exporta aunque el directorio de caché aún no exista", async () => {
+    // La escena real de la auditoría: store/import-cache/ no
+    // existe hasta que algo lo crea, y exportCollection
+    // escribía en él sin asegurarlo (ENOENT en superficie).
+    const src = join(dir, "manual-f12.txt");
+    writeFileSync(src, "La sopa lleva tres litros de agua. ".repeat(10));
+    const file: PickedDocumentFile = { uri: src, name: "manual-f12.txt", size: null };
+    await importDocuments([file], "ManualF12");
+    const [collection] = await listCustomCollections();
+    const freshCache = join(dir, "cache-f12");
+    setImportCacheDirProvider(() => `${freshCache}/`);
+    let deliveredPath = "";
+    setCollectionShareHandler(async (path) => {
+      deliveredPath = path;
+      expect(existsSync(path)).toBe(true);
+    });
+    await exportCollection(collection);
+    expect(deliveredPath).toContain("nido-export-");
+    setImportCacheDirProvider(() => `${cacheDir}/`);
+  });
 });

@@ -62,21 +62,6 @@ export function loadSkill(name: string): Skill | null {
   return byName.get((name ?? "").trim().toLowerCase()) ?? null;
 }
 
-/**
- * Carga una skill por nombre, buscando también en aprendidas.
- * Para la herramienta `use_skill` cuando se puede hacer async.
- */
-export async function loadSkillAsync(name: string): Promise<Skill | null> {
-  const builtIn = loadSkill(name);
-  if (builtIn) return builtIn;
-  try {
-    const { getLearnedSkill } = await import("./learnedSkillStore.js");
-    return (await getLearnedSkill(name)) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /** Nombres de skills en una línea, para el prompt con dieta (P1.3). */
 export function listSkillNamesForPrompt(): string {
   const skills = listSkills();
@@ -93,15 +78,3 @@ export function describeSkillsForPrompt(): string {
   );
 }
 
-/**
- * Bloque para el prompt del sistema incluyendo aprendidas.
- * Para usar cuando el loop puede hacer async antes de construir el prompt.
- */
-export async function describeAllSkillsForPrompt(): Promise<string> {
-  const skills = await listAllSkills();
-  if (skills.length === 0) return "(sin skills registradas)";
-  return (
-    "Puedes cargar instrucciones detalladas con la herramienta `use_skill`:\n" +
-    skills.map((s) => `- ${s.name}: ${s.description}`).join("\n")
-  );
-}

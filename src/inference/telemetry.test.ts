@@ -4,13 +4,22 @@
  * See LICENSE file for details.
  */
 
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { setAppStoreDekProvider, setAppStoreDir } from "../security/appStore.js";
+import { closeDatabase } from "../security/databaseManager.js";
 import {
   clearTelemetry,
   getRecentTelemetry,
+  listModelLoadMeasurements,
+  modelSpeedSummaries,
   parseStoredRamRejection,
   ramRejectionEvent,
   recordInferenceEvent,
+  recordModelLoadMeasurement,
   recordRamRejection,
   type InferenceTelemetryEvent,
 } from "./telemetry.js";
@@ -231,5 +240,184 @@ describe("telemetry: el lector de rechazos persistidos (0.1.84)", () => {
     expect(
       parseStoredRamRejection({ ...row, detail: JSON.stringify({ ...detail, neededBytes: "mucho" }) }),
     ).toBeNull();
+  });
+});
+
+describe("telemetry: la medición por modelo de G-1 (agregación y almacén de cargas)", () => {
+  const KEY = randomBytes(32);
+  let dir: string;
+
+  beforeEach(async () => {
+    await closeDatabase();
+    dir = mkdtempSync(join(tmpdir(), "nido-g1-telemetry-"));
+    setAppStoreDir(dir);
+    setAppStoreDekProvider(() => Buffer.from(KEY));
+    clearTelemetry();
+  });
+
+  afterEach(async () => {
+    await closeDatabase();
+    setAppStoreDekProvider(null);
+    setAppStoreDir(null);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const ev = (modelId: string, over: Partial<InferenceTelemetryEvent>): InferenceTelemetryEvent => ({
+    ...base,
+    modelId,
+    completionTokens: 100,
+    ...over,
+  });
+
+  it("la mediana sale de los eventos que califican: ni la media ni el último", async () => {
+    const M = "qwen3-0.6b-q4km.gguf";
+    const speeds = [10, 20, 30, 40, 100];
+    speeds.forEach((tps, i) => {
+      recordInferenceEvent(
+        ev(M, {
+          ts: 1_000 + i,
+          tokensPerSec: tps,
+          // La frontera también califica: 32 tokens exactos y
+          // una parada a mitad («stopped») cuentan como
+          // generación medida.
+          ...(i === 0 ? { completionTokens: 32 } : {}),
+          ...(i === 4 ? { stopReason: "stopped" as const } : {}),
+        }),
+      );
+    });
+    await vi.waitFor(
+      async () => {
+        const s = (await modelSpeedSummaries()).find((x) => x.modelId === M);
+        expect(s).toBeDefined();
+        expect(s!.generations).toBe(5);
+      },
+      { timeout: 30_000, interval: 50 },
+    );
+    const s = (await modelSpeedSummaries()).find((x) => x.modelId === M)!;
+    expect(s.speedTokPerSec).toBe(30);
+    expect(s.lastTs).toBe(1_004);
+  });
+
+  it("los deterministas, los de velocidad nula o cero, los de menos de 32 tokens y los de error no entran", async () => {
+    const M = "modelo-solo-ruido.gguf";
+    recordInferenceEvent(ev(M, { ts: 1, deterministic: true, tokensPerSec: 999 }));
+    recordInferenceEvent(ev(M, { ts: 2, tokensPerSec: null }));
+    recordInferenceEvent(ev(M, { ts: 3, tokensPerSec: 0 }));
+    recordInferenceEvent(ev(M, { ts: 4, tokensPerSec: 500, completionTokens: 10 }));
+    recordInferenceEvent(ev(M, { ts: 5, tokensPerSec: 500, stopReason: "error" }));
+    recordInferenceEvent(ev(M, { ts: 6, tokensPerSec: 500, stopReason: "timeout" }));
+    // Un modelo testigo que sí califica: cuando su resumen
+    // aterriza, los asientos del ruidoso ya aterrizaron.
+    const W = "modelo-testigo.gguf";
+    recordInferenceEvent(ev(W, { ts: 7, tokensPerSec: 42 }));
+    recordInferenceEvent(ev(W, { ts: 8, tokensPerSec: 42 }));
+    await vi.waitFor(
+      async () => {
+        const all = await modelSpeedSummaries();
+        expect(all.find((x) => x.modelId === W)).toBeDefined();
+      },
+      { timeout: 30_000, interval: 50 },
+    );
+    const all = await modelSpeedSummaries();
+    expect(all.find((x) => x.modelId === M)).toBeUndefined();
+  });
+
+  it("con un solo evento que califica no hay velocidad: el resumen trae el conteo y la velocidad nula", async () => {
+    const M = "modelo-una-muestra.gguf";
+    recordInferenceEvent(ev(M, { ts: 10, tokensPerSec: 77 }));
+    await vi.waitFor(
+      async () => {
+        const s = (await modelSpeedSummaries()).find((x) => x.modelId === M);
+        expect(s).toBeDefined();
+      },
+      { timeout: 30_000, interval: 50 },
+    );
+    const s = (await modelSpeedSummaries()).find((x) => x.modelId === M)!;
+    expect(s.generations).toBe(1);
+    expect(s.speedTokPerSec).toBeNull();
+    expect(s.lastTs).toBe(10);
+  });
+
+  it("el resumen ignora las pasadas del banco: la mediana sale solo del uso de chat (V, curas #118-B E-5)", async () => {
+    const M = "modelo-con-banco.gguf";
+    recordInferenceEvent(ev(M, { ts: 1, taskType: "chat", tokensPerSec: 20 }));
+    recordInferenceEvent(ev(M, { ts: 2, taskType: "chat", tokensPerSec: 40 }));
+    recordInferenceEvent(ev(M, { ts: 3, taskType: "speed-bench", tokensPerSec: 999 }));
+    recordInferenceEvent(ev(M, { ts: 4, taskType: "speed-bench", tokensPerSec: 999 }));
+    // El testigo de siempre: cuando su resumen aterriza,
+    // los asientos del modelo medido ya aterrizaron.
+    const W = "modelo-testigo-banco.gguf";
+    recordInferenceEvent(ev(W, { ts: 5, taskType: "chat", tokensPerSec: 42 }));
+    recordInferenceEvent(ev(W, { ts: 6, taskType: "chat", tokensPerSec: 42 }));
+    await vi.waitFor(
+      async () => {
+        const all = await modelSpeedSummaries();
+        expect(all.find((x) => x.modelId === W)).toBeDefined();
+      },
+      { timeout: 30_000, interval: 50 },
+    );
+    const s = (await modelSpeedSummaries()).find((x) => x.modelId === M)!;
+    expect(s).toBeDefined();
+    expect(s.generations).toBe(2);
+    expect(s.speedTokPerSec).toBe(30);
+  });
+
+  it("la medición de carga se guarda y se lee de vuelta: la última por modelo manda y las columnas de aceleración vuelven a null", async () => {
+    recordModelLoadMeasurement({
+      modelId: "qwen3-0.6b-q4km",
+      ts: 100,
+      rssDeltaBytes: 111_000,
+      contextSize: 8192,
+      gpuLayers: null,
+      flashAttention: null,
+    });
+    recordModelLoadMeasurement({
+      modelId: "qwen3-0.6b-q4km",
+      ts: 200,
+      rssDeltaBytes: 222_000,
+      contextSize: 4096,
+      gpuLayers: null,
+      flashAttention: null,
+    });
+    recordModelLoadMeasurement({
+      modelId: "qwen3-1.7b-q4km",
+      ts: 150,
+      rssDeltaBytes: 333_000,
+      contextSize: 8192,
+      gpuLayers: null,
+      flashAttention: null,
+    });
+    await vi.waitFor(
+      async () => {
+        const all = await listModelLoadMeasurements();
+        expect(all).toHaveLength(2);
+      },
+      { timeout: 30_000, interval: 50 },
+    );
+    const all = await listModelLoadMeasurements();
+    const m = all.find((x) => x.modelId === "qwen3-0.6b-q4km")!;
+    expect(m.rssDeltaBytes).toBe(222_000);
+    expect(m.contextSize).toBe(4096);
+    expect(m.ts).toBe(200);
+    expect(m.gpuLayers).toBeNull();
+    expect(m.flashAttention).toBeNull();
+  });
+
+  it("sin base, ambos lectores devuelven vacío y el registro no lanza", async () => {
+    await closeDatabase();
+    setAppStoreDekProvider(null);
+    setAppStoreDir(null);
+    await expect(modelSpeedSummaries()).resolves.toEqual([]);
+    await expect(listModelLoadMeasurements()).resolves.toEqual([]);
+    expect(() =>
+      recordModelLoadMeasurement({
+        modelId: "qwen3-0.6b-q4km",
+        ts: 1,
+        rssDeltaBytes: 1,
+        contextSize: 1,
+        gpuLayers: null,
+        flashAttention: null,
+      }),
+    ).not.toThrow();
   });
 });

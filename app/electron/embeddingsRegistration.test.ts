@@ -26,7 +26,8 @@
  * no en esta batería.
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
-import { linkSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createReadStream, linkSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { Readable } from "node:stream";
 import path from "node:path";
 
 const harness = vi.hoisted(() => ({
@@ -34,11 +35,31 @@ const harness = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, args: unknown) => Promise<unknown>>(),
 }));
 
+// A-U4 (pieza 5): la observación del re-embedido. El módulo
+// real corre entero (importOriginal); solo se cuenta cada
+// invocación de reembedMissing, la forma del precedente de
+// vaultWipeWiring.test.ts. La cura hace que services.ts
+// importe este módulo; antes de ella, nadie lo invoca tras
+// una descarga y el contador queda en cero.
+const reembedProbe = vi.hoisted(() => ({ calls: 0 }));
+
+vi.mock("../../src/rag/reembed.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../src/rag/reembed.ts")>();
+  return {
+    ...real,
+    reembedMissing: () => {
+      reembedProbe.calls += 1;
+      return real.reembedMissing();
+    },
+  };
+});
+
 vi.mock("electron", () => ({
   app: {
     getPath: (_name: string) => harness.userData,
     getAppPath: () => harness.userData,
     getVersion: () => "0.1.0",
+    getLocale: () => "es",
     on: () => undefined,
   },
   BrowserWindow: {
@@ -63,6 +84,7 @@ vi.mock("./shell.ts", async () => {
 import { installServices } from "./services.ts";
 import { embeddingEngine } from "../../src/rag/embed.js";
 import { sceneSkipped } from "../../src/test/sceneGate.js";
+import { DESKTOP_CATALOG } from "../../src/core/catalog.js";
 
 const E5_SHA256 = "802c868f57ccddd2e0c80645c3db1cb96a1aa50986a057cbaee2526f6e474cde";
 const E5_GENUINE = process.env.NIDO_E5_GENUINE ?? "multilingual-e5-small-q8_0.gguf";
@@ -108,4 +130,75 @@ describe.skipIf(SCENE_OFF)("Pieza 3 de la carcasa: el registro del proveedor de 
     expect(embeddingEngine.isLoaded).toBe(true);
     expect(embeddingEngine.loadedModelSha256).toBe(E5_SHA256);
   }, 180_000);
+
+  it("caso 8 (A-U4, pieza 5) · la descarga lograda de una entrada de embeddings por el canal dispara la residencia y el re-embedido de fondo; la de un LLM, no", async () => {
+    // La escena cobra la horquilla dirimida (rama A de
+    // CHECKPOINT-AU4 §A0.5): la descarga corre de verdad por
+    // el canal con el fetch global en doble sirviendo los
+    // bytes genuinos desde disco (la forma de
+    // modelDownloadLock.test.ts), la residencia se observa
+    // espiando el singleton real y el re-embedido por el
+    // contador del módulo envuelto arriba.
+    const modelsDir = path.join(harness.userData, "models");
+    const entryOf = (id: string) => DESKTOP_CATALOG.find((e) => e.id === id)!;
+    const genuineOf = (id: string) =>
+      id === "multilingual-e5-small-q8"
+        ? E5_GENUINE
+        : path.join(process.cwd(), "models", `${id}.gguf`);
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: unknown, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => {
+      const url = String(input);
+      const entry = DESKTOP_CATALOG.find((e) => e.sourceUrl === url);
+      if (!entry) throw new Error(`el doble de red no conoce ${url}`);
+      const file = genuineOf(entry.id);
+      const total = statSync(file).size;
+      const range = /bytes=(\d+)-/.exec(init?.headers?.range ?? init?.headers?.Range ?? "");
+      const start = range ? Number(range[1]) : 0;
+      const stream = createReadStream(file, range ? { start } : undefined);
+      init?.signal?.addEventListener("abort", () => stream.destroy(new Error("aborted")));
+      const headers = new Headers();
+      headers.set("content-length", String(total - start));
+      if (range) headers.set("content-range", `bytes ${start}-${total - 1}/${total}`);
+      return new Response(Readable.toWeb(stream) as unknown as BodyInit, {
+        status: range ? 206 : 200,
+        headers,
+      });
+    }) as typeof fetch;
+    const ensureSpy = vi.spyOn(embeddingEngine, "ensureLoaded");
+    try {
+      // Se retira el sembrado: con el fichero verificado en
+      // disco, downloadModel devuelve en el acto sin recorrer
+      // el transporte y no habría descarga real que dispare.
+      rmSync(path.join(modelsDir, "multilingual-e5-small-q8.gguf"), { force: true });
+      rmSync(path.join(modelsDir, "multilingual-e5-small-q8.gguf.part"), { force: true });
+      const down = await call("nido:model-download", { id: "multilingual-e5-small-q8" });
+      expect(down.ok).toBe(true);
+      expect(statSync(path.join(modelsDir, "multilingual-e5-small-q8.gguf")).size).toBe(
+        entryOf("multilingual-e5-small-q8").fileBytes,
+      );
+      // El disparo es de fondo y no bloquea la respuesta: la
+      // observación espera acotada a que ambos efectos se
+      // cobren. Antes de la cura, el manejador no dispara
+      // nada y esta espera vence: el rojo de nacimiento.
+      await vi.waitFor(
+        () => {
+          expect(ensureSpy.mock.calls.length).toBeGreaterThan(0);
+          expect(reembedProbe.calls).toBeGreaterThan(0);
+        },
+        { timeout: 60_000, interval: 100 },
+      );
+      // La mitad negativa: la descarga de un LLM por el mismo
+      // canal no dispara ni la residencia ni el re-embedido.
+      const ensureCalls = ensureSpy.mock.calls.length;
+      const reembedCalls = reembedProbe.calls;
+      const downLlm = await call("nido:model-download", { id: "qwen3-0.6b-q4km" });
+      expect(downLlm.ok).toBe(true);
+      await new Promise((r) => setTimeout(r, 3_000));
+      expect(ensureSpy.mock.calls.length).toBe(ensureCalls);
+      expect(reembedProbe.calls).toBe(reembedCalls);
+    } finally {
+      globalThis.fetch = realFetch;
+      ensureSpy.mockRestore();
+    }
+  }, 300_000);
 });

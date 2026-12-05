@@ -543,6 +543,8 @@ describe("R-06 P2 (ronda 0.1.68): la red a la salida del agente", () => {
     response: "texto del turno",
     intent: "actuar",
     toolUses: [],
+    stopped: false,
+    timedOut: false,
     routing: { route: "model", modelTools: [], retry: null, fallback: null },
     ...over,
   });
@@ -616,6 +618,8 @@ describe("Adversaria H-06 (2026-11-01): la red no descarta la memoria servida en
     response: "Le compraste una pulsera a tu esposa el año pasado.",
     intent: "conversar",
     toolUses: [],
+    stopped: false,
+    timedOut: false,
     routing: { route: "model", modelTools: [], retry: null, fallback: null },
     ...over,
   });
@@ -901,5 +905,88 @@ describe("runAgentLoop — contactos deterministas y respaldos honestos", () => 
       loadMemory: async () => null,
     });
     expect(result.response).toBe("Son las 10:30.");
+  });
+});
+
+describe("Cura 12 de la ronda 2 · el vivo no enseña los bloques ```tool (H-3, mitad)", () => {
+  /** Motor guionizado que EMITE tokens por onToken, como el real. */
+  function streamingEngine(script: string[][]): AgentEngine & { calls: unknown[][] } {
+    const calls: unknown[][] = [];
+    let i = 0;
+    return {
+      calls,
+      generate: vi.fn(async (args: { onToken?: (t: string) => void }) => {
+        calls.push([args]);
+        const tokens = script[Math.min(i++, script.length - 1)];
+        for (const t of tokens) args.onToken?.(t);
+        return tokens.join("");
+      }),
+    };
+  }
+
+  const toolTokens = [
+    "Voy a guardar eso.\n",
+    "```tool\n",
+    "{\"name\": \"remember_fact\", \"arguments\": {\"content\": \"llueve\"}}\n",
+    "```\n",
+    "Hecho.",
+  ];
+
+  it("el bloque no sale: el vivo recibe la narración y nunca los bytes del bloque ni sus argumentos", async () => {
+    const received: string[] = [];
+    const engine = streamingEngine([toolTokens, ["Ya está."]]);
+    const result = await runAgentLoop("guarda esto en tu memoria por favor", {
+      engine,
+      handlers: {
+        remember_fact: async (args) => `guardado: ${String(args.content)}`,
+      },
+      loadMemory: async () => null,
+      onToken: (t) => received.push(t),
+    });
+    expect(result.toolUses).toHaveLength(1);
+    const live = received.join("");
+    expect(live).toContain("Voy a guardar eso.");
+    expect(live).toContain("Hecho.");
+    expect(live).not.toContain("```tool");
+    expect(live).not.toContain("remember_fact");
+    expect(live).not.toContain("llueve");
+  });
+
+  it("la valla partida entre tokens se retiene igual", async () => {
+    const received: string[] = [];
+    const splitTokens = [
+      "Voy a guardar eso.\n",
+      "``",
+      "`tool\n",
+      "{\"name\": \"remember_fact\", \"arguments\": {\"content\": \"llueve\"}}\n",
+      "```\n",
+      "Hecho.",
+    ];
+    const engine = streamingEngine([splitTokens, ["Ya está."]]);
+    await runAgentLoop("guarda esto en tu memoria por favor", {
+      engine,
+      handlers: {
+        remember_fact: async (args) => `guardado: ${String(args.content)}`,
+      },
+      loadMemory: async () => null,
+      onToken: (t) => received.push(t),
+    });
+    const live = received.join("");
+    expect(live).toContain("Voy a guardar eso.");
+    expect(live).toContain("Hecho.");
+    expect(live).not.toContain("tool");
+    expect(live).not.toContain("llueve");
+  });
+
+  it("guarda · sin vallas, el texto llano sale byte a byte idéntico al emitido", async () => {
+    const received: string[] = [];
+    const engine = streamingEngine([["Hola, ", "¿en qué ", "te ayudo?"]]);
+    await runAgentLoop("dime algo interesante", {
+      engine,
+      handlers: {},
+      loadMemory: async () => null,
+      onToken: (t) => received.push(t),
+    });
+    expect(received.join("")).toBe("Hola, ¿en qué te ayudo?");
   });
 });

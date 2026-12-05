@@ -153,7 +153,13 @@ describe("D-cluster Phase B — Design 1 + Design 2 gates (frozen corpus)", () =
 
   it("prints the Phase B measurement report", () => {
     // Human/audit artifact: captured into a local audits folder.
+    // Cobertura AC (barrido de sondas, carril AO): el caso
+    // afirma que el artefacto se construye con su cabecera y
+    // su matriz; las puertas mismas viven en los casos hermanos.
+    const report = buildPhaseBReport();
+    expect(report).toContain("# D-CLUSTER PHASE B — Design 1 + Design 2 measurement");
+    expect(report).toContain("## Confusion matrix");
     // eslint-disable-next-line no-console
-    console.log(buildPhaseBReport());
+    console.log(report);
   });
 });

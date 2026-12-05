@@ -43,10 +43,9 @@ Out of scope:
 
 ## Supported versions
 
-NIDO PC is in development and no public release has been published
-yet. When releases exist, the supported version is the latest one,
-and security fixes land there. On an old version, the fix is to
-update.
+The supported version is the latest published release: today
+that is the first alpha, v0.1.0-alpha. Security fixes land in
+the latest release. On an old version, the fix is to update.
 
 ## What to include in a report
 
@@ -92,10 +91,10 @@ will not pursue legal action over the research itself.
 
 ## The trust chain for downloads and packs
 
-Releases will be published with a `.sha256` file so you can verify the
-installer before you run it. Knowledge packs are verified the same
-way inside the app, and a pack whose hash or signature does not
-match is refused, never opened.
+Every release is published with a `.sha256` file so you can verify
+the installer before you run it. Knowledge packs are verified the
+same way inside the app, and a pack whose hash or signature does
+not match is refused, never opened.
 
 ## Ground rules
 

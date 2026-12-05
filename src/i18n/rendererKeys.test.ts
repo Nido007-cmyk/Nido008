@@ -127,6 +127,21 @@ describe("renderer key census (tanda 14)", () => {
     expect(iconRegistry.size).toBeGreaterThanOrEqual(41);
   });
 
+  it("Press · las tres claves de la superficie existen en los tres idiomas, ninguna vacía ni igual a su clave", () => {
+    // Pieza 4 de la tanda de Press (PREP-SUPERFICIE-PRESS §8):
+    // exportAsPdf, exportPdfFailed y pressFaceLabel nacen con
+    // la superficie; este caso las nombra una a una para que
+    // ninguna se pierda en el censo derivado.
+    for (const key of ["exportAsPdf", "exportPdfFailed", "pressFaceLabel"]) {
+      for (const [name, locale] of Object.entries(locales)) {
+        const v = get(locale, `pcSurface.${key}`);
+        expect(typeof v, `${name}:${key}`).toBe("string");
+        expect((v as string).trim().length, `${name}:${key}`).toBeGreaterThan(0);
+        expect(v, `${name}:${key}`).not.toBe(key);
+      }
+    }
+  });
+
   it("the ideas carousel keeps its cast shape in every locale (H-R8)", () => {
     // App.tsx consume promptIdeasCarousel.items por cast directo:
     // si la forma cambiara en un idioma, el carrusel de la

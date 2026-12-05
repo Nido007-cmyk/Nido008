@@ -25,6 +25,10 @@ vi.mock("../inference/LlamaEngine.js", () => ({
   llamaEngine: {
     generate: (opts: any) => generateMock(opts),
     hasEmbeddedChatTemplate: () => mockHasTemplate,
+    // El contador del motor, con la misma regla de los
+    // arneses hermanos (la cura 11 cobra los tokens de las
+    // etapas contra él).
+    countTokens: (text: string) => Math.max(1, Math.round(text.length / 4)),
   },
 }));
 
@@ -51,7 +55,7 @@ function scriptPipeline(chunkPlan: Chunk[][]) {
   const prompts: string[] = [];
   generateMock.mockImplementation(async (opts: { prompt: string }) => {
     prompts.push(opts.prompt);
-    if (opts.prompt.startsWith("Break this research question")) {
+    if (opts.prompt.startsWith("Split this research question")) {
       return "What are the benefits?\nWhat are the risks?\nWhat are the costs?";
     }
     return "mock answer";
@@ -82,7 +86,7 @@ describe("D/F5 — zero evidence", () => {
   it("attempted unsupported synthesis: even a fabricating model cannot surface invented citations", async () => {
     // Adversarial: the model WOULD have fabricated "[7]" had it been asked.
     generateMock.mockImplementation(async (opts: { prompt: string }) => {
-      if (opts.prompt.startsWith("Break this research question")) {
+      if (opts.prompt.startsWith("Split this research question")) {
         return "What are the benefits?\nWhat are the risks?\nWhat are the costs?";
       }
       return "According to [7], the answer is definitely X.";
@@ -134,7 +138,7 @@ describe("D/F5 — legitimate synthesis preserved", () => {
 
   it("conflicting evidence: perspectives are kept and conflicts reconciled", async () => {
     generateMock.mockImplementation(async (opts: { prompt: string }) => {
-      if (opts.prompt.startsWith("Break this research question")) {
+      if (opts.prompt.startsWith("Split this research question")) {
         return "Is it good?\nIs it bad?";
       }
       // E10, paso 2: la síntesis guionada es una respuesta
@@ -156,7 +160,7 @@ describe("D/F5 — legitimate synthesis preserved", () => {
 
   it("empty perspective answers do not break synthesis", async () => {
     generateMock.mockImplementation(async (opts: { prompt: string }) => {
-      if (opts.prompt.startsWith("Break this research question")) {
+      if (opts.prompt.startsWith("Split this research question")) {
         return "Q1?\nQ2?\nQ3?";
       }
       return "";
@@ -165,6 +169,44 @@ describe("D/F5 — legitimate synthesis preserved", () => {
     const result = await runDeepResearch("query", undefined, undefined, 200);
     expect(result.noSourcesFound).toBe(false);
     expect(typeof result.answer).toBe("string");
+  });
+});
+
+describe("los tokens de los reparos (cura 11 de la ronda 8)", () => {
+  const count = (t: string) => Math.max(1, Math.round(t.length / 4));
+
+  it("el reparo de la descomposición cuenta: la etapa cobra el intento más el reparo", async () => {
+    const ATTEMPT = "short";
+    const REPAIR = "What are the benefits?\nWhat are the risks?\nWhat are the costs?";
+    let decomposeCalls = 0;
+    generateMock.mockImplementation(async (opts: { prompt: string }) => {
+      if (opts.prompt.startsWith("Split this research question")) {
+        decomposeCalls += 1;
+        // El primer texto no valida (ninguna línea pasa el
+        // corte) y el reparo acotado trae las subpreguntas.
+        return decomposeCalls === 1 ? ATTEMPT : REPAIR;
+      }
+      return "mock answer";
+    });
+    retrieveMock.mockResolvedValue([chunk(1)]);
+    const result = await runDeepResearch("query", undefined, undefined, 200);
+    const stage = result.stats?.stages.find((s) => s.stage === "decompose");
+    expect(stage?.tokens).toBe(count(ATTEMPT) + count(REPAIR));
+  });
+
+  it("guarda: sin reparo, cada etapa cobra los tokens de su único texto, como hoy", async () => {
+    scriptPipeline([[chunk(1)], [chunk(2)], [chunk(3)]]);
+    const result = await runDeepResearch("query", undefined, undefined, 200);
+    const decompose = result.stats?.stages.find((s) => s.stage === "decompose");
+    expect(decompose?.tokens).toBe(
+      count("What are the benefits?\nWhat are the risks?\nWhat are the costs?"),
+    );
+    const passes = result.stats?.stages.filter((s) => s.stage === "pass") ?? [];
+    expect(passes.map((s) => s.tokens)).toEqual([
+      count("mock answer"),
+      count("mock answer"),
+      count("mock answer"),
+    ]);
   });
 });
 
@@ -211,7 +253,7 @@ describe("P1.4 chat template on all paths", () => {
     generateMock.mockImplementation(async (opts: unknown) => {
       calls.push(opts);
       const p = (opts as { prompt?: string }).prompt ?? "";
-      if (p.startsWith("Break this research question")) {
+      if (p.startsWith("Split this research question")) {
         return "What are the benefits?\nWhat are the risks?";
       }
       return "mock answer";
@@ -232,7 +274,7 @@ describe("P1.4 chat template on all paths", () => {
       calls.push(opts);
       const m = (opts as { messages?: { content: string }[] }).messages;
       const text = m ? m.map((x) => x.content).join("\n") : "";
-      if (text.includes("Break this research question")) {
+      if (text.includes("Split this research question")) {
         return "What are the benefits?\nWhat are the risks?";
       }
       return "mock answer";
@@ -433,7 +475,7 @@ describe("P1.5 decompose bounded repair", () => {
     generateMock.mockImplementation(async (opts: { prompt?: string }) => {
       calls.push(opts.prompt ?? "");
       const p = opts.prompt ?? "";
-      if (p.startsWith("Break this research question")) {
+      if (p.startsWith("Split this research question")) {
         // Primer intento: basura sin líneas útiles. Reparo: 2 sub-preguntas.
         return calls.length === 1 ? "ok" : "What are the benefits?\nWhat are the risks?";
       }
@@ -441,7 +483,7 @@ describe("P1.5 decompose bounded repair", () => {
     });
     retrieveMock.mockResolvedValue([chunk(1)]);
     await runDeepResearch("query", undefined, undefined, 200);
-    const decomposeCalls = calls.filter((c) => c.startsWith("Break this research question"));
+    const decomposeCalls = calls.filter((c) => c.startsWith("Split this research question"));
     expect(decomposeCalls).toHaveLength(2);
     expect(decomposeCalls[1]).toMatch(/failed validation/i);
   });
@@ -449,7 +491,7 @@ describe("P1.5 decompose bounded repair", () => {
   it("fail closed: tras dos parses vacíos usa la query original", async () => {
     generateMock.mockImplementation(async (opts: { prompt?: string }) => {
       const p = opts.prompt ?? "";
-      if (p.startsWith("Break this research question")) {
+      if (p.startsWith("Split this research question")) {
         return "ok"; // siempre vacío
       }
       return "mock answer";
@@ -465,7 +507,7 @@ describe("Núcleo 3 · N-08 — QC de la descomposición y citas honestas", () =
   function scriptDecompose(lines: string, synthesisAnswer: string) {
     generateMock.mockImplementation(async (opts: { prompt: string }) => {
       const p = opts.prompt ?? "";
-      if (p.startsWith("Break this research question")) return lines;
+      if (p.startsWith("Split this research question")) return lines;
       if (p.includes(SYNTH_MARKER)) return synthesisAnswer;
       return "mock answer";
     });

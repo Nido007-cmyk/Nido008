@@ -5,14 +5,19 @@
  */
 
 /**
- * Knowledge packs: SQLite files built on a computer by
- * scripts/build-knowledge-pack.mjs (docs/KNOWLEDGE_PACKS.md), each with its
- * own FTS5 index and int8 embeddings made with the app's embedding model.
- * They're opened read-only and searched alongside the built-in knowledge base.
+ * Los paquetes de conocimiento: ficheros SQLite que se
+ * construyen en un ordenador con
+ * scripts/build-knowledge-pack.mjs (docs/KNOWLEDGE_PACKS.md),
+ * cada uno con su índice FTS5 propio y sus embeddings
+ * int8 hechos con el modelo de embeddings de la app. Se
+ * abren en solo lectura y se buscan junto a la base de
+ * conocimiento que la app trae.
  *
- * Search is keyword-first: FTS5 picks up to PACK_CANDIDATES chunks, and only
- * those are compared with the question's embedding. Scanning every embedding
- * of a large pack on each question would take seconds on the phone's JS engine.
+ * La búsqueda va por palabras primero: FTS5 elige hasta
+ * PACK_CANDIDATES trozos y solo esos se comparan con el
+ * embedding de la pregunta. Recorrer todos los embeddings
+ * de un paquete grande en cada pregunta costaría
+ * segundos en el motor JS del aparato.
  *
  * Recreación de PC (E3, tanda 4 · J-3), por la vía A de
  * estudios/E5-PACKS-FRONTERA.md §3.1 firmada en la apertura de la
@@ -53,11 +58,12 @@ import { packFileState } from "../models/packTrust.js";
 import { readImportedPacks } from "../models/importedPacksRegistry.js";
 import { PACK_MAX_CHUNKS, PACK_MAX_FACTS, PACK_MAX_GUIDES, PACK_MAX_REGIONS } from "../models/packImport.js";
 import { packsDataPath } from "../models/dataDir.js";
-import { buildLexicalQuery, cosineSimilarityInt8, countMatchedTerms, distinctFloor, DISTINCT_BG_TO, EXACT_SEARCH_MAX_ROWS, exactVectorSearch, dropUnfoundedCorpus, filterByMinScore, filterByTermCoverage, MIN_SEMANTIC_SIMILARITY, MIN_SEMANTIC_SIMILARITY_SINGLE_TERM, normalizeCorpusScores, pruneSemanticByMargin, pruneVectorHits } from "./pure.js";
+import { buildLexicalQuery, cosineSimilarityInt8, countMatchedTerms, distinctFloor, DISTINCT_BG_TO, EXACT_SEARCH_MAX_ROWS, exactVectorSearchFlat, exactVectorSearchDistinctFlat, dropUnfoundedCorpus, filterByMinScore, filterByTermCoverage, MIN_SEMANTIC_SIMILARITY, MIN_SEMANTIC_SIMILARITY_SINGLE_TERM, normalizeCorpusScores, pruneSemanticByMargin, pruneVectorHits, type FlatExactRows } from "./pure.js";
 import type { RetrievedChunk } from "./retrieve.types.js";
 import { guideTitleOf, markUsedPart, MAX_SOURCE_PARTS, parsePackChunkId, sectionLikePattern, type PackSourceDoc } from "./packSource.js";
+import { isLiteralGuidePack } from "./guideAnswer.js";
 import { BGE_SMALL_EN_PROFILE, MULTILINGUAL_E5_SMALL_PROFILE, packSemanticFloor, type EmbeddingProfile } from "./embeddingProfile.js";
-import { packIndexIfReady, releaseAllIndexes, searchPackIndex } from "./vectorIndex.js";
+import { packIndexIfReady, releaseAllIndexes, searchPackIndex, type PackVectorHits } from "./vectorIndex.js";
 import { composeCrisisAnswer, composeFactsAnswer, composeMergedCrisisAnswer, emergencyRegions, markOutdated, mergePackFacts, type FactLang, type FactsAnswer, type PackFact, type PackRegion } from "./packFacts.js";
 
 /**
@@ -103,8 +109,14 @@ interface OpenPack {
    * index is (re)built: loaded on demand for small packs, and by the
    * background preparation for big ones (PC generalization, step 6
    * of E5); null when a big pack has not been prepared yet.
+   *
+   * OPT-7: la forma residente es la plana de `pure.ts`
+   * (`FlatExactRows`): los vectores concatenados en un solo
+   * `Int8Array` con sus desplazamientos, longitudes e ids — la
+   * misma residencia (vive y muere con este mango), sin un objeto
+   * por fila.
    */
-  exactRows?: Array<{ id: number; vec: Uint8Array }> | null;
+  exactRows?: FlatExactRows | null;
   /**
    * 0.1.57: an older verified version of a catalog pack (the app was updated
    * and the new pack isn't downloaded yet). Still used — offline it may be the
@@ -130,12 +142,27 @@ const CORPUS_DIR = "corpus/";
  * file name is not an import: the file presents as the catalog entry
  * (and the door only lets the catalog's own bytes take that name).
  */
+/** La identidad de un trozo de paquete, en un solo sitio: `pack:<pack>:<id>`. */
+function packChunkId(packId: string, rowId: number): string {
+  return `pack:${packId}:${rowId}`;
+}
+
+/** La identidad del documento de un trozo de paquete: `pack:<pack>:<título>`. */
+function packDocId(packId: string, title: string): string {
+  return `pack:${packId}:${title}`;
+}
+
 export async function knowledgePacks(): Promise<CatalogModel[]> {
   const catalog = CORPUS_CATALOG.filter((m) => m.format === "sqlite-pack");
   const registry = await readImportedPacks();
   const extra: PackCatalogEntry[] = [];
   for (const [filename, record] of Object.entries(registry)) {
-    if (catalog.some((c) => c.filename === `${CORPUS_DIR}${filename}`)) continue;
+    // Ronda 14 (H-4): el salto juzga el nombre sin
+    // distinguir mayúsculas, como la guarda de la puerta
+    // (packImporter): un asiento bajo la variante de caso
+    // de un nombre de catálogo no crea un pack local
+    // añadido, porque en Windows es el mismo fichero.
+    if (catalog.some((c) => c.filename.toLowerCase() === `${CORPUS_DIR}${filename}`.toLowerCase())) continue;
     extra.push({
       id: `local-${filename.replace(/\.sqlite$/, "")}`,
       kind: "corpus",
@@ -286,6 +313,12 @@ export interface ResolvedPackGuide {
  */
 export async function resolvePackGuideByKey(key: string, lang: string): Promise<ResolvedPackGuide | null> {
   for (const pack of await knowledgePacks()) {
+    // Ronda 14 (H-3): el filtro del móvil en la cabeza
+    // del bucle: la clave de un botón de Emergencia solo
+    // la sirve un pack del conjunto literal; un importado
+    // o un pack de catálogo fuera del conjunto no puede
+    // servirla aunque declare la clave.
+    if (!isLiteralGuidePack(pack.id)) continue;
     const entries = (await listPackGuides(pack.id)).filter((e) => e.key === key);
     if (entries.length === 0) continue;
     const entry = entries.find((e) => e.lang === lang) ?? entries.find((e) => e.lang === "es") ?? entries[0];
@@ -306,14 +339,14 @@ export async function resolvePackGuideByKey(key: string, lang: string): Promise<
         .catch(() => [] as ChunkRow[]);
     }
     if (rows.length === 0) continue;
-    const doc = await readPackSource(`pack:${pack.id}:${rows[0].id}`);
+    const doc = await readPackSource(packChunkId(pack.id, rows[0].id));
     if (!doc) continue;
     return {
       packId: pack.id,
       doc,
       chunks: rows.map((r) => ({
-        chunkId: `pack:${pack.id}:${r.id}`,
-        docId: `pack:${pack.id}:${r.title}`,
+        chunkId: packChunkId(pack.id, r.id),
+        docId: packDocId(pack.id, r.title),
         title: r.title,
         body: r.body,
         score: 0,
@@ -333,7 +366,7 @@ export async function closePack(id: string): Promise<void> {
 }
 
 export async function closeAllPacks(): Promise<void> {
-  await Promise.all([...openPacks.keys()].map(closePack));
+  for (const id of [...openPacks.keys()]) await closePack(id);
   releaseAllIndexes();
 }
 
@@ -379,10 +412,11 @@ async function openPack(pack: CatalogModel): Promise<OpenPack | null> {
   if (state === "unusable") return null;
 
   const db = new PackDb(uri);
-  const meta = await db
+  const meta: Record<string, string> = {};
+  const metaRows = await db
     .getAllAsync<{ key: string; value: string }>("SELECT key, value FROM meta")
-    .then((rows) => Object.fromEntries(rows.map((r) => [r.key, r.value])))
-    .catch(() => ({} as Record<string, string>));
+    .catch(() => [] as Array<{ key: string; value: string }>);
+  for (const row of metaRows) meta[row.key] = row.value;
   // Pack format: "nido-knowledge-pack" is the only format this door
   // opens; anything else is not a knowledge pack and is skipped.
   const format = meta.format as string | undefined;
@@ -476,28 +510,68 @@ async function loadExactRows(open: OpenPack, force: boolean): Promise<void> {
   if (open.exactRows !== undefined && !(force && open.exactRows === null)) return;
   try {
     const count = (await open.db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM chunks"))?.n ?? 0;
-    open.exactRows =
-      count > 0 && (force || count <= EXACT_SEARCH_MAX_ROWS)
-        ? await open.db.getAllAsync<{ id: number; vec: Uint8Array }>("SELECT id, vec FROM chunks")
-        : null;
+    if (count > 0 && (force || count <= EXACT_SEARCH_MAX_ROWS)) {
+      const raw = await open.db.getAllAsync<{ id: number; vec: Uint8Array }>("SELECT id, vec FROM chunks");
+      // OPT-7: la forma plana se construye concatenando los `vec`
+      // tal cual salen de la SELECT, conservando su orden de
+      // iteración (las funciones de búsqueda desempatan por id, así
+      // que el orden ni siquiera es load-bearing aquí) y guardando
+      // la longitud de cada fila sin asumir uniformidad: una fila
+      // de longitud distinta a la del paquete conserva la suya y
+      // puntúa — o cae en el `Number.isFinite` — como con la forma
+      // de objetos.
+      let total = 0;
+      for (const r of raw) total += r.vec.byteLength;
+      const bytes = new Int8Array(total);
+      const flatBytes = new Uint8Array(bytes.buffer);
+      const offsets = new Uint32Array(raw.length);
+      const lengths = new Uint32Array(raw.length);
+      const ids = new Array<number>(raw.length);
+      let at = 0;
+      for (let i = 0; i < raw.length; i++) {
+        offsets[i] = at;
+        lengths[i] = raw[i].vec.byteLength;
+        flatBytes.set(raw[i].vec, at);
+        at += raw[i].vec.byteLength;
+        ids[i] = raw[i].id;
+      }
+      open.exactRows = { count: raw.length, ids, bytes, offsets, lengths };
+    } else {
+      open.exactRows = null;
+    }
   } catch {
     // Sin lectura: el camino de siempre (palabras primero).
     open.exactRows = null;
   }
 }
 
+/**
+ * El buscador de un pack: la llamada de siempre (piso, cuántos) y,
+ * solo en el buscador exacto, la pasada única de distintividad de
+ * OPT-1 (`searchDistinct`). La vía de índice no la implementa: su
+ * contrato nativo no puede devolver la banda sin una segunda
+ * llamada, así que conserva intacta la composición de dos llamadas.
+ */
+type PackSearcher = ((floor: number, n: number) => Promise<PackVectorHits | null>) & {
+  searchDistinct?: (
+    baseFloor: number,
+    gap: number,
+    n: number,
+  ) => Promise<(PackVectorHits & { floor: number }) | null>;
+};
+
 /** Exact search over a pack's vectors (no index yet), or null for a big pack not yet prepared. */
-async function exactSearcherFor(
-  open: OpenPack,
-  queryVec: Float32Array,
-): Promise<((floor: number, n: number) => Promise<ReturnType<typeof exactVectorSearch>>) | null> {
+async function exactSearcherFor(open: OpenPack, queryVec: Float32Array): Promise<PackSearcher | null> {
   await loadExactRows(open, false);
   const rows = open.exactRows;
-  if (!rows || rows.length === 0) return null;
-  return async (floor, n) => exactVectorSearch(rows, queryVec, floor, n);
+  if (!rows || rows.count === 0) return null;
+  const searcher: PackSearcher = async (floor, n) => exactVectorSearchFlat(rows, queryVec, floor, n);
+  searcher.searchDistinct = async (baseFloor, gap, n) =>
+    exactVectorSearchDistinctFlat(rows, queryVec, baseFloor, gap, n);
+  return searcher;
 }
 
-/** Lexical and semantic candidates from every installed pack, scored like the built-in ones. */
+/** Los candidatos léxicos y semánticos de cada paquete instalado, puntuados como los de la casa. */
 export async function searchPacks(
   query: string,
   queryVec: Float32Array | null,
@@ -527,8 +601,8 @@ export async function searchPacks(
       // declares another size is never scored against it).
       const vectorsMatch = open.modelSha256 === modelSha256 && (!queryVec || queryVec.length === open.dims);
       const toChunk = (r: { id: number; title: string; body: string; keys?: string }, score: number, matchType: RetrievedChunk["matchType"], termCoverage?: number): RetrievedChunk => ({
-        chunkId: `pack:${pack.id}:${r.id}`,
-        docId: `pack:${pack.id}:${r.title}`,
+        chunkId: packChunkId(pack.id, r.id),
+        docId: packDocId(pack.id, r.title),
         title: r.title,
         body: r.body,
         ...(termCoverage !== undefined ? { termCoverage } : {}),
@@ -585,20 +659,31 @@ export async function searchPacks(
         // Sin índice todavía (se construye en segundo plano, p. ej. justo tras
         // actualizar el pack): un pack pequeño se recorre entero con el
         // mismo contrato que el índice, en vez de caer a «solo palabras».
-        const search = indexUri
+        const search: PackSearcher | null = indexUri
           ? (floorArg: number, n: number) => searchPackIndex(indexUri, queryVec, floorArg, n)
           : await exactSearcherFor(open, queryVec);
         if (search) {
           // 0.1.36 distintividad: el fondo (puestos 10–50) sale de una
           // primera búsqueda sin piso; el piso efectivo sube a fondo+gap
           // cuando el mejor no destaca (pregunta sin respuesta en el pack).
-          if (profile.packDistinctGap > 0) {
-            const top = await search(-1, DISTINCT_BG_TO + 1);
-            if (top && top.scores.length > 0) {
-              floor = distinctFloor(floor, [...top.scores].sort((a, b) => b - a), profile.packDistinctGap);
+          // OPT-1: sobre el buscador exacto, la pasada única
+          // (`searchDistinct`) sustituye a las dos llamadas con el
+          // mismo resultado al número; la vía de índice, que no trae
+          // la propiedad, conserva la composición de dos llamadas.
+          let hits: PackVectorHits | null;
+          if (profile.packDistinctGap > 0 && search.searchDistinct) {
+            const distinct = await search.searchDistinct(floor, profile.packDistinctGap, limit);
+            if (distinct) floor = distinct.floor;
+            hits = distinct;
+          } else {
+            if (profile.packDistinctGap > 0) {
+              const top = await search(-1, DISTINCT_BG_TO + 1);
+              if (top && top.scores.length > 0) {
+                floor = distinctFloor(floor, [...top.scores].sort((a, b) => b - a), profile.packDistinctGap);
+              }
             }
+            hits = await search(floor, limit);
           }
-          const hits = await search(floor, limit);
           if (hits && hits.ids.length > 0) {
             // Same margin pruning as the built-in search, over the whole
             // range that passed the floor (gatedMin), not just the top hits.

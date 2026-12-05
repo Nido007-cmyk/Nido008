@@ -32,6 +32,7 @@ import { app, powerMonitor, safeStorage } from "electron";
 import { join } from "node:path";
 import {
   configureNoticeAgenda,
+  nextArmDueAt,
   readNoticeAgenda,
   setAgendaPending,
   type NoticeAgendaCipher,
@@ -144,7 +145,7 @@ const reinforcementTimers = new Map<string, ReturnType<typeof setTimeout>>();
  * temporizador; el temporizador de refuerzo no retiene el
  * proceso.
  */
-function scheduleTimerReinforcement(fired: Notice[], texts: DispatchTexts, withText: boolean): void {
+export function scheduleTimerReinforcement(fired: Notice[], texts: DispatchTexts): void {
   for (const n of fired) {
     if (reinforcementTimers.has(n.id)) continue;
     const handle = setTimeout(() => {
@@ -152,6 +153,19 @@ function scheduleTimerReinforcement(fired: Notice[], texts: DispatchTexts, withT
       void (async () => {
         const row = await getNotice(n.id).catch(() => null);
         if (row && row.state === "fired") {
+          // Cura 17 de la ronda 2 (H-19) re-derivó la
+          // bóveda en este instante; la cura 5 de la
+          // ronda 4 cierra la otra pierna: el permiso
+          // entero de §5.3 (bóveda abierta Y ajuste de
+          // enseñar texto) se deriva al enseñar, con los
+          // proveedores del módulo, y nada viaja
+          // capturado desde el disparo. Si la bóveda se
+          // bloqueó o el ajuste se apagó en los 2
+          // minutos, el refuerzo sale con la carga
+          // genérica, no con el texto que era lícito al
+          // disparar. El refuerzo no se suprime: se
+          // compone sin texto, que es la regla.
+          const withText = vaultOpen() && (await showTextProvider().catch(() => true));
           await notifyNow(composeOsPayload(row, withText, texts));
         }
       })();
@@ -198,7 +212,14 @@ export async function noticeReturnToLife(): Promise<void> {
       const dueIds = agenda.entries
         .filter((e) => e.nextFireAt <= now)
         .map((e) => e.id);
-      if (dueIds.length > 0) {
+      // Cura 1 de la ronda 4: la rama bloqueada solo
+      // escribe si anota algo nuevo. Si todo lo vencido
+      // ya tiene su asiento en `pending`, reescribir el
+      // fichero con el mismo contenido era la otra mitad
+      // del bucle (un retorno a la vida externo que
+      // encuentra todo ya anotado no toca el disco).
+      const noted = new Set(agenda.pending);
+      if (dueIds.some((id) => !noted.has(id))) {
         await setAgendaPending([...new Set([...agenda.pending, ...dueIds])]);
       }
       return;
@@ -234,7 +255,6 @@ export async function noticeReturnToLife(): Promise<void> {
         ...caught.presented.filter((i) => i.treatment === "timer-expired").map((i) => i.notice),
       ],
       texts,
-      showText,
     );
     await setAgendaPending([]);
   } catch {
@@ -268,9 +288,12 @@ export function startNoticeRuntime(deps: {
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     nextDueAt: async () => {
-      const agenda = await readNoticeAgenda();
-      if (agenda.entries.length === 0) return null;
-      return Math.min(...agenda.entries.map((e) => e.nextFireAt));
+      // Cura 1 de la ronda 4: el reloj arma contra el
+      // suelo que salta lo ya anotado en `pending`
+      // (nextArmDueAt): contra una vencida anotada, la
+      // rama bloqueada no puede avanzar la entrada que
+      // la despierta y el armado a 0 era un bucle.
+      return nextArmDueAt(await readNoticeAgenda());
     },
     onWake: async () => {
       await noticeReturnToLife();

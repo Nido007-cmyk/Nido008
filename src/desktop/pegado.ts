@@ -14,7 +14,7 @@
  * como texto, entero y sin tocar; la imagen y los ficheros
  * como adjuntos de su clase, decidida por sus bytes.
  */
-import { acceptDrop, type AttachmentChip, type DroppedFile } from "./caida.js";
+import { acceptDrop, type AttachmentChip, type DroppedFile, type RejectedDrop } from "./caida.js";
 
 export interface PasteInput {
   text?: string;
@@ -23,9 +23,9 @@ export interface PasteInput {
 }
 
 export type PasteOutcome =
-  | { kind: "text"; text: string }
-  | { kind: "attachments"; chips: AttachmentChip[] }
-  | { kind: "none" };
+  | { kind: "text"; text: string; rejected: RejectedDrop[] }
+  | { kind: "attachments"; chips: AttachmentChip[]; rejected: RejectedDrop[] }
+  | { kind: "none"; rejected: RejectedDrop[] };
 
 /** El nombre de una imagen pegada, por su magia: la imagen no trae nombre. */
 function pastedImageName(bytes: Uint8Array): string {
@@ -43,18 +43,25 @@ function pastedImageName(bytes: Uint8Array): string {
 
 export function acceptPaste(input: PasteInput): PasteOutcome {
   const chips: AttachmentChip[] = [];
+  // Los rechazos viajan en el desenlace (unidad 17 · A-1):
+  // un pegado todo rechazado sigue siendo «none», pero ya
+  // no mudo; la superficie los nombra con la misma función
+  // de la caída.
+  const rejected: RejectedDrop[] = [];
   if (input.image && input.image.length > 0) {
     const r = acceptDrop(
       [{ name: pastedImageName(input.image), bytes: input.image }],
       { vaultUnlocked: true },
     );
     chips.push(...r.accepted);
+    rejected.push(...r.rejected);
   }
   if (input.files && input.files.length > 0) {
     const r = acceptDrop(input.files, { vaultUnlocked: true });
     chips.push(...r.accepted);
+    rejected.push(...r.rejected);
   }
-  if (chips.length > 0) return { kind: "attachments", chips };
-  if (input.text) return { kind: "text", text: input.text };
-  return { kind: "none" };
+  if (chips.length > 0) return { kind: "attachments", chips, rejected };
+  if (input.text) return { kind: "text", text: input.text, rejected };
+  return { kind: "none", rejected };
 }

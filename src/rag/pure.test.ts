@@ -63,7 +63,7 @@ describe("cosineSimilarity", () => {
     expect(cosineSimilarity(a, b)).toBeCloseTo(-1);
   });
 
-  it("returns 0 for zero-norm vectors instead of NaN", () => {
+  it("gives 0 for zero-norm vectors instead of NaN", () => {
     const a = new Float32Array([0, 0]);
     const b = new Float32Array([1, 1]);
     expect(cosineSimilarity(a, b)).toBe(0);
@@ -82,42 +82,42 @@ describe("assemblePrompt", () => {
     },
   ];
 
-  it("includes the question and numbered citations", () => {
+  it("the prompt carries the question and the numbered citations", () => {
     const prompt = assemblePrompt("What is X?", chunks);
     expect(prompt).toContain("Question: What is X?");
     expect(prompt).toContain("[1] Doc One");
     expect(prompt).toContain("Body one.");
   });
 
-  it("still produces a valid prompt with no context", () => {
+  it("a valid prompt still comes out when there is no context", () => {
     const prompt = assemblePrompt("What is X?", []);
     expect(prompt).toContain("Question: What is X?");
   });
 
-  it("uses the default instruction when no system prompt is given", () => {
+  it("with no system prompt given, the default instruction is used", () => {
     const prompt = assemblePrompt("What is X?", []);
-    expect(prompt).toContain("You are an offline research assistant.");
+    expect(prompt).toContain("You are a research assistant that works without a connection.");
   });
 
-  it("substitutes a custom system prompt for the default instruction", () => {
+  it("a custom system prompt replaces the default instruction", () => {
     const prompt = assemblePrompt("What is X?", [], "You are a pirate.");
     expect(prompt).toContain("You are a pirate.");
-    expect(prompt).not.toContain("You are an offline research assistant.");
+    expect(prompt).not.toContain("You are a research assistant that works without a connection.");
   });
 
-  it("still appends the citation instruction with a custom system prompt, when there's context to cite", () => {
+  it("with a custom system prompt, the citation instruction is still appended when there is context to cite", () => {
     const prompt = assemblePrompt("What is X?", chunks, "You are a pirate.");
     expect(prompt).toContain("cite sources as [n]");
   });
 
-  // Regression: an empty-but-present "Context:\n\n" section (with the
-  // "cite sources as [n]" instruction still attached) nudged a small model
-  // toward inventing content to fill it instead of answering conversationally
-  // - this is what let unrelated retrieved corpus chunks ("Pikachu",
-  // "Deadmau5", "Weezer") leak into a "hey, what's up?" response even after
-  // isRetrievalIrrelevant correctly gated retrieve() itself. With zero
-  // chunks, the whole context/citation section must be absent, not empty.
-  it("omits the entire context/citation section when there are no chunks", () => {
+  // Regression: a "Context:\n\n" section that is present but empty (with the
+  // "cite sources as [n]" instruction still attached) pushed a small
+  // model toward inventing content to fill it instead of answering
+  // conversationally. That is what let unrelated retrieved corpus
+  // chunks ("Pikachu", "Deadmau5", "Weezer") leak into a "hey, what's
+  // up?" response even after isRetrievalIrrelevant had correctly gated
+  // retrieve() itself. With zero chunks, the whole context/citation section must be absent, never just empty.
+  it("when there are no chunks, the entire context/citation section is omitted", () => {
     const prompt = assemblePrompt("hey, what's up?", []);
     expect(prompt).not.toContain("Context:");
     expect(prompt).not.toContain("cite sources as [n]");
@@ -156,12 +156,12 @@ describe("assemblePrompt", () => {
     });
   });
 
-  it("falls back to the default instruction for an empty/whitespace system prompt", () => {
+  it("an empty or whitespace system prompt falls back to the default instruction", () => {
     const prompt = assemblePrompt("What is X?", [], "   ");
-    expect(prompt).toContain("You are an offline research assistant.");
+    expect(prompt).toContain("You are a research assistant that works without a connection.");
   });
 
-  it("includes recent turns verbatim when history is given", () => {
+  it("recent turns are included verbatim when history is given", () => {
     const prompt = assemblePrompt("What is X?", [], undefined, {
       turns: [
         { role: "user", text: "My name is Alex." },
@@ -172,7 +172,7 @@ describe("assemblePrompt", () => {
     expect(prompt).toContain("Assistant: Nice to meet you, Alex.");
   });
 
-  it("includes a conversation summary when history has one", () => {
+  it("a conversation summary is included when the history carries one", () => {
     const prompt = assemblePrompt("What is X?", [], undefined, {
       summary: "User is planning a trip to Japan.",
     });
@@ -180,63 +180,63 @@ describe("assemblePrompt", () => {
     expect(prompt).toContain("User is planning a trip to Japan.");
   });
 
-  it("omits history sections entirely when no history is given", () => {
+  it("when no history is given, the history sections are omitted entirely", () => {
     const prompt = assemblePrompt("What is X?", []);
     expect(prompt).not.toContain("Summary of earlier conversation:");
     expect(prompt).not.toContain("Recent conversation:");
   });
 
-  it("omits history sections when history is given but empty", () => {
+  it("history sections are omitted when history is given but empty", () => {
     const prompt = assemblePrompt("What is X?", [], undefined, { summary: null, turns: [] });
     expect(prompt).not.toContain("Summary of earlier conversation:");
     expect(prompt).not.toContain("Recent conversation:");
   });
 
-  // Regression: "wake up" -> "morning alarm set / room temperature
-  // adjusted" (a hallucinated action the upstream app has no ability to perform). The
-  // grounding instruction is universal (not a hardcoded response to any
-  // specific phrase) - always present regardless of query, persona, or
-  // retrieval state.
-  it("always includes the no-real-world-actions grounding instruction", () => {
+  // Regression: "wake up" led to "morning alarm set / room temperature
+  // adjusted" (a hallucinated action the app cannot perform). The
+  // grounding instruction is universal (it is not a hardcoded response
+  // to any specific phrase): always present, whatever the query, the
+  // persona or the retrieval state.
+  it("the no-real-world-actions grounding instruction is always included", () => {
     const prompt = assemblePrompt("wake up", []);
     expect(prompt).toContain("no ability to control real-world devices or take physical actions");
     expect(prompt).toContain("Never claim to have done something");
   });
 
-  it("includes the grounding instruction regardless of persona", () => {
+  it("the grounding instruction is included whatever the persona", () => {
     const prompt = assemblePrompt("wake up", [], "You are a pirate.");
     expect(prompt).toContain("no ability to control real-world devices or take physical actions");
   });
 
-  it("includes the grounding instruction even with retrieved context and history", () => {
+  it("the grounding instruction is included even with retrieved context and history", () => {
     const prompt = assemblePrompt("wake up", chunks, undefined, {
       turns: [{ role: "user", text: "hi" }],
     });
     expect(prompt).toContain("no ability to control real-world devices or take physical actions");
   });
 
-  // End-to-end regression mirroring ChatScreen.send()'s exact decision
-  // logic (classifyTask -> isRetrievalIrrelevant gates whether retrieve()
-  // is even called -> assemblePrompt) for the real-device report: "hey,
-  // what's up?" produced a response with unrelated retrieved corpus chunks
-  // (Pikachu, Deadmau5, Weezer) leaking in. The final prompt must contain
-  // no retrieved-context/citation section at all for a greeting - but
-  // conversation history is a SEPARATE mechanism (assemblePrompt's
-  // summary/turns params, unconditional, untouched by the retrieval gate)
-  // and must still work, so "what did I just tell you?" keeps functioning.
+  // End-to-end regression that mirrors the exact decision logic of
+  // ChatScreen.send() (classifyTask -> isRetrievalIrrelevant gates
+  // whether retrieve() is even called -> assemblePrompt) for the
+  // real-device report: "hey, what's up?" produced a response with
+  // unrelated retrieved corpus chunks (Pikachu, Deadmau5, Weezer)
+  // leaking in. The final prompt must contain no retrieved-context or
+  // citation section at all for a greeting, but conversation history
+  // is a SEPARATE mechanism (the summary/turns params of assemblePrompt,
+  // unconditional and untouched by the retrieval gate) and must still work, so "what did I just tell you?" keeps functioning.
   //
   // COBRADO en la tanda 11 (E3.4) — asiento de la decisión de puerta
   // de J-1: el caso ejercita routing/classify, recreada y acreditada
   // en esa tanda con sus baterías propias; se cobra literal contra la
   // pieza real (las dos funciones se importan de ../routing/classify
   // y la fixture diferidosJ1.ts perdió sus dos declaraciones).
-  it('regression: "hey, what\'s up?" produces a prompt with no retrieved context, but conversation history survives', () => {
+  it('regression: "hey, what\'s up?" yields a prompt with no retrieved context, but the conversation history survives', () => {
     const query = "hey, what's up?";
     expect(classifyTask(query)).toBe("greeting");
 
-    // Exactly ChatScreen.send()'s branch: retrieve() is never even called
-    // when isRetrievalIrrelevant is true - chunks is [] by construction,
-    // not because retrieve() happened to return nothing.
+    // The exact branch of ChatScreen.send(): retrieve() is never even
+    // called when isRetrievalIrrelevant is true: chunks is [] by
+    // construction, not because retrieve() happened to return nothing.
     const chunksForThisQuery = isRetrievalIrrelevant(classifyTask(query)) ? [] : chunks;
     expect(chunksForThisQuery).toEqual([]);
 
@@ -251,7 +251,7 @@ describe("assemblePrompt", () => {
     expect(prompt).not.toContain("cite sources as [n]");
     expect(prompt).not.toContain("Doc One");
     expect(prompt).not.toContain("Body one.");
-    // Conversation history is unaffected by the retrieval gate.
+    // The retrieval gate leaves conversation history unaffected.
     expect(prompt).toContain("Recent conversation:");
     expect(prompt).toContain("My favorite color is blue.");
   });
@@ -273,7 +273,7 @@ describe("assembleChatMessages", () => {
     { chunkId: "1", docId: "1", title: "Doc One", body: "Body one.", score: 0.9, matchType: "hybrid" },
   ];
 
-  it("puts the instruction and grounding boundary in a single system message, and the query as the final user message", () => {
+  it("the instruction and the grounding boundary go in a single system message, and the query as the final user message", () => {
     const messages = assembleChatMessages("hey!", [], "You are a pirate.");
     expect(messages[0]).toMatchObject({ role: "system" });
     expect(messages[0].content).toContain("You are a pirate.");
@@ -281,7 +281,7 @@ describe("assembleChatMessages", () => {
     expect(messages[messages.length - 1]).toEqual({ role: "user", content: "hey!" });
   });
 
-  it("appends the tone's style reminder to the current question only", () => {
+  it("the tone's style reminder is appended to the current question only", () => {
     const history = { turns: [{ role: "user" as const, text: "earlier" }, { role: "assistant" as const, text: "reply" }] };
     const messages = assembleChatMessages("q", chunks, "You are Nido.", history, "Be thorough.");
     // RAG-GROUNDING 2026-10-11: con fuentes, el turno actual es
@@ -291,7 +291,7 @@ describe("assembleChatMessages", () => {
     expect(messages[0].content).not.toContain("Response style:");
   });
 
-  it("leaves the question alone without a reminder", () => {
+  it("without a reminder, the question is left alone", () => {
     const messages = assembleChatMessages("q", [], "You are Nido.");
     expect(messages[messages.length - 1].content).toBe("q");
     const withSources = assembleChatMessages("q", chunks, "You are Nido.");
@@ -299,9 +299,9 @@ describe("assembleChatMessages", () => {
     expect(withSources[withSources.length - 1].content).not.toContain("Response style:");
   });
 
-  it("uses the default instruction when no system prompt is given", () => {
+  it("with no system prompt given, the default instruction is used", () => {
     const messages = assembleChatMessages("hi", []);
-    expect(messages[0].content).toContain("You are an offline research assistant.");
+    expect(messages[0].content).toContain("You are a research assistant that works without a connection.");
   });
 
   // RAG-GROUNDING 2026-10-11: la regla de citar sigue en el sistema, pero
@@ -339,13 +339,13 @@ describe("assembleChatMessages", () => {
     expect(messages[1].content).not.toContain("Body one.");
   });
 
-  it("omits the context/citation framing entirely when there are no chunks", () => {
+  it("when there are no chunks, the context/citation framing is omitted entirely", () => {
     const messages = assembleChatMessages("hey!", []);
     expect(messages[0].content).not.toContain("cite sources as [n]");
     expect(messages[0].content).not.toContain("Context:");
   });
 
-  it("threads conversation history in as separate role-tagged messages, between system and the current query", () => {
+  it("conversation history is threaded in as separate role-tagged messages, between system and the current query", () => {
     const messages = assembleChatMessages("What did I just tell you?", [], undefined, {
       turns: [
         { role: "user", text: "My favorite color is blue." },
@@ -360,7 +360,7 @@ describe("assembleChatMessages", () => {
     ]);
   });
 
-  it("includes a conversation summary in the system message when history has one", () => {
+  it("a conversation summary goes into the system message when the history carries one", () => {
     const messages = assembleChatMessages("hi", [], undefined, { summary: "User is planning a trip to Japan." });
     expect(messages[0].content).toContain("Summary of earlier conversation:");
     expect(messages[0].content).toContain("User is planning a trip to Japan.");
@@ -626,7 +626,14 @@ describe("fitChunksToBudget (adversaria H-07): ni muñones ni restos sin marca",
   // estimador y paga su recargo medido, así que dejó de ser neutro
   // para calibrar presupuestos; en minúscula la estimación del relleno
   // es la de siempre y la aritmética de esta sala se mantiene.
-  const TIGHT_FIXED = "f".repeat(7390);
+  // Porte del lote 0.1.132 del móvil (E-2; F-07 de la
+  // auditoría de Claude a PC): la entrada renderizada lleva
+  // el encierro <untrusted> (44 caracteres por fuente, coste
+  // real que la medición cuenta como lo que el modelo
+  // recibe): el relleno baja en esa misma medida y la sala
+  // para el CUERPO — el escenario de la sonda — queda la de
+  // siempre.
+  const TIGHT_FIXED = "f".repeat(7390 - 44);
   const decoyBody = H07_SENTENCE.repeat(21).trimEnd();
   const goodBody = "La cita es el martes 10 de noviembre a las 9:30 en la sala 214 del segundo piso.";
 
@@ -664,7 +671,8 @@ describe("fitChunksToBudget (adversaria H-07): ni muñones ni restos sin marca",
     // frases de ~400 — ni su primera frase cabe, así que no puede
     // entrar ni como resto; el segundo, de frases cortas, entra
     // truncado por encima del suelo de utilidad (≥ 320).
-    const midFixed = "f".repeat(7185);
+    // (Menos los 44 del encierro <untrusted> de E-2, como arriba.)
+    const midFixed = "f".repeat(7185 - 44);
     const longSentence =
       "La pintura al óleo sobre lienzo, trabajada con capas muy finas y secado lento entre mano y mano, " +
       "con veladuras sucesivas de color y un barniz final mate que protege la superficie durante décadas " +

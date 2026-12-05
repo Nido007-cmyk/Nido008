@@ -69,16 +69,6 @@ function emit(p: VectorFormatMigrationProgress) {
   }
 }
 
-export function onVectorFormatMigrationProgress(listener: Listener): () => void {
-  listeners.add(listener);
-  listener(last);
-  return () => listeners.delete(listener);
-}
-
-export function lastVectorFormatMigrationProgress(): VectorFormatMigrationProgress {
-  return last;
-}
-
 /** Arranca (o se une a) la migración de formato. Resuelve al drenar y sellar, o al tener que parar. */
 export function migrateVectorStorageFormat(): Promise<VectorFormatMigrationProgress> {
   if (current) return current;

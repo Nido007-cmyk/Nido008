@@ -279,7 +279,7 @@ const REMEMBER_BEFORE_ACT_PATTERNS: RegExp[] = [
  * los de memoria genéricos ("recuerda que…"), resolviendo la ambigüedad
  * del español; pero "recuérdame que + cláusula" va primero (memoria).
  */
-export function classifyIntent(text: string): AgentIntent {
+export function classifyIntent(text: string, opts?: { peek?: boolean }): AgentIntent {
   // 0.1.37 (auditoría): una tira larga de «?!.» costaba tiempo cuadrático
   // en las limpiezas «[?!.]+$» de los routers; para clasificar bastan 3.
   // 0.1.42: mismo texto que lee el router (sin muletillas ni espacios de más).
@@ -293,7 +293,10 @@ export function classifyIntent(text: string): AgentIntent {
   // ("Find my cellphone contacts" no casaba ningún patrón y caía al chat).
   if (extractContactAction(t)) return "actuar";
   // 0.1.8: notas, hora, conversiones, calendario, NIDO, enlaces, archivos.
-  if (extractToolAction(t)) return "actuar";
+  // Curas de la auditoría de #116 (V-4): con peek, la sonda
+  // ojea sin ejecutar (la pasada de plan): la anulación que
+  // el texto traiga no se consume al clasificar.
+  if (extractToolAction(t, new Date(), { peek: opts?.peek === true })) return "actuar";
   // 0.1.22 (evidencia física Tab A9+, v0.1.21): la puerta solo consultaba
   // calculadora, contactos y herramientas. Los demás detectores del
   // pre-router del loop nunca se consultaban aquí, así que sus frases

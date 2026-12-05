@@ -20,22 +20,27 @@ import {
   pruneSemanticByMargin,
 } from "./pure.js";
 import { BGE_SMALL_EN_PROFILE, embeddingProfileForSha, semanticFloor, type EmbeddingProfile } from "./embeddingProfile.js";
+import { scoreOwnSemantic, type OwnScoredChunk } from "./vectorMatrix.js";
 import type { RetrievedChunk } from "./retrieve.types.js";
 import { searchPacks } from "./packs.js";
 import { dedupeArticleCopies } from "./dedupe.js";
+import { touchCollectionLastAccessed } from "./docStorageBudget.js";
 
 export type { RetrievedChunk } from "./retrieve.types.js";
 
-// Extra BM25 candidates fetched so the term-coverage gate has something to
-// choose from; the result is still capped at `limit`.
+// Candidatos BM25 extra que se traen para que la puerta de
+// cobertura de términos tenga entre qué elegir; el resultado
+// sigue cortado en `limit`.
 const LEXICAL_CANDIDATE_MULTIPLIER = 4;
 
 /**
- * BM25-ranked FTS5 lexical search over the local knowledge base. The query
- * is reduced to its content words, OR-ed (buildLexicalQuery), and hits
- * must cover enough of those words to count (filterByTermCoverage). That
- * coverage rule is this search's relevance gate. No numeric bm25 floor is
- * applied: bm25's scale depends on the corpus and query.
+ * Búsqueda léxica BM25 sobre el FTS5 de la base local. La consulta
+ * se reduce a sus palabras de contenido y se unen con OR
+ * (`buildLexicalQuery`), y un resultado solo cuenta si cubre
+ * bastantes de esas palabras (`filterByTermCoverage`): esa
+ * cobertura es la puerta de relevancia de esta búsqueda. No se
+ * aplica ningún suelo numérico de bm25, porque su escala depende
+ * del corpus y de la consulta.
  */
 async function lexicalSearch(query: string, limit: number): Promise<RetrievedChunk[]> {
   const lexicalQuery = buildLexicalQuery(query);
@@ -47,15 +52,16 @@ async function lexicalSearch(query: string, limit: number): Promise<RetrievedChu
     title: string;
     body: string;
     collection_id: string | null;
+    collection_name: string | null;
     page: number | null;
     origen: string | null;
     rank: number;
   }>(
-    `SELECT f.chunk_id, f.doc_id, f.title, f.body, c.collection_id, c.page, c.origen, bm25(chunks_fts) AS rank
+    `SELECT f.chunk_id, f.doc_id, f.title, f.body, c.collection_id, cc.name AS collection_name, c.page, c.origen, bm25(chunks_fts) AS rank
      FROM chunks_fts f
      JOIN chunks c ON c.chunk_id = f.chunk_id
      LEFT JOIN custom_collections cc ON cc.id = c.collection_id
-     WHERE chunks_fts MATCH ? AND (c.collection_id IS NULL OR cc.active = 1)
+     WHERE chunks_fts MATCH ? AND (c.collection_id IS NULL OR (cc.active = 1 AND cc.import_complete = 1))
      ORDER BY rank LIMIT ?`,
     [lexicalQuery.match, limit * LEXICAL_CANDIDATE_MULTIPLIER]
   );
@@ -82,6 +88,10 @@ async function lexicalSearch(query: string, limit: number): Promise<RetrievedChu
       // colección, página y origen — para que la cita del paso 7
       // se ponga desde el metadato, nunca desde el texto.
       collectionId: r.collection_id ?? undefined,
+      // Ronda 15 (H-5): el nombre de su colección, del JOIN
+      // que la puerta ya hace; los trozos sin colección
+      // (corpus y paquetes) nunca lo ganan.
+      collectionName: r.collection_id ? (r.collection_name ?? undefined) : undefined,
       page: r.page,
       origen: (r.origen === "ocr" ? "ocr" : "texto") as "texto" | "ocr",
       // R-03: provenance for the fusion's personal-corpus reserve.
@@ -90,7 +100,7 @@ async function lexicalSearch(query: string, limit: number): Promise<RetrievedChu
       termCoverage: lexicalQuery.terms.length > 0
         ? countMatchedTerms(`${r.title} ${r.body}`, lexicalQuery.terms) / lexicalQuery.terms.length
         : undefined,
-      score: -r.rank, // bm25() returns lower-is-better; invert for consistent "higher is better"
+      score: -r.rank, // bm25() ordena al revés (menor es mejor): se niega para que en todo el árbol mayor sea mejor
       matchType: "lexical" as const,
     }))
   );
@@ -107,19 +117,20 @@ async function lexicalSearch(query: string, limit: number): Promise<RetrievedChu
  * ella. La consulta queda siempre en float32; en el brazo int8 la escala
  * por vector se cancela en el coseno (cosineSimilarityInt8).
  */
-async function semanticSearch(
-  query: string,
-  queryVec: Float32Array,
-  limit: number,
-  profile: EmbeddingProfile
-): Promise<RetrievedChunk[]> {
-  const db = await getDb();
-
-  // P-01 paso 1 (cuerpos desacoplados): la pasada de puntuación NO trae
-  // title/body — arrastrar el texto de cada fila para puntuar vectores
-  // multiplicaba el coste de cruzar el puente por consulta. Se puntúa
-  // sobre (chunk_id, doc_id, collection_id, embedding) y el texto de los
-  // supervivientes se hidrata después, por chunk_id.
+/**
+ * La vía SQL de la puntuación semántica de la base propia: la de
+ * siempre, conservada como reserva de la matriz residente (OPT-4′)
+ * y como su oráculo vivo. P-01 paso 1 (cuerpos desacoplados): la
+ * pasada de puntuación NO trae title/body — arrastrar el texto de
+ * cada fila para puntuar vectores multiplicaba el coste de cruzar
+ * el puente por consulta. Se puntúa sobre (chunk_id, doc_id,
+ * collection_id, embedding) y el texto de los supervivientes se
+ * hidrata después, por chunk_id.
+ */
+async function scoreOwnSemanticSql(
+  db: Awaited<ReturnType<typeof getDb>>,
+  queryVec: Float32Array
+): Promise<OwnScoredChunk[]> {
   const rows = await db.getAllAsync<{
     chunk_id: string;
     doc_id: string;
@@ -130,18 +141,11 @@ async function semanticSearch(
      FROM chunk_embeddings e
      JOIN chunks c ON c.chunk_id = e.chunk_id
      LEFT JOIN custom_collections cc ON cc.id = c.collection_id
-     WHERE c.collection_id IS NULL OR cc.active = 1`
+     WHERE c.collection_id IS NULL OR (cc.active = 1 AND cc.import_complete = 1)`
   );
 
   const dim = queryVec.length;
-  const scored: Array<{
-    chunkId: string;
-    docId: string;
-    collectionId: string | null;
-    sourceKind: "user" | "builtin";
-    score: number;
-    matchType: "semantic";
-  }> = [];
+  const scored: OwnScoredChunk[] = [];
   for (const r of rows) {
     const len = r.embedding.byteLength;
     let score: number;
@@ -169,6 +173,26 @@ async function semanticSearch(
       matchType: "semantic" as const,
     });
   }
+  return scored;
+}
+
+async function semanticSearch(
+  query: string,
+  queryVec: Float32Array,
+  limit: number,
+  profile: EmbeddingProfile
+): Promise<RetrievedChunk[]> {
+  const db = await getDb();
+
+  // OPT-4′: el origen de la lista puntuada es la matriz residente
+  // (vectorMatrix.ts) cuando puede servirse; la vía SQL de siempre
+  // es la reserva (construcción no abrazada, mutación a mitad de
+  // barrido) y el oráculo de la guarda de identidad. Todo lo que
+  // sigue — ordenación, piso, distintividad, poda, corte e
+  // hidratación — es el mismo código compartido sobre la misma
+  // lista, venga de donde venga.
+  const scored =
+    (await scoreOwnSemantic(db, queryVec)) ?? (await scoreOwnSemanticSql(db, queryVec));
 
   scored.sort((a, b) => b.score - a.score);
   // H1-2026-10-06: umbral más alto para queries de un solo término.
@@ -196,14 +220,24 @@ async function semanticSearch(
     body: string;
     page: number | null;
     origen: string | null;
+    collection_name: string | null;
   }>(
-    `SELECT chunk_id, title, body, page, origen FROM chunks WHERE chunk_id IN (${ids.map(() => "?").join(",")})`,
+    // Ronda 15 (H-5): la hidratación trae también el nombre
+    // de la colección, que es donde el texto del superviviente
+    // nace en este brazo.
+    `SELECT c.chunk_id, c.title, c.body, c.page, c.origen, cc.name AS collection_name
+     FROM chunks c
+     LEFT JOIN custom_collections cc ON cc.id = c.collection_id
+     WHERE c.chunk_id IN (${ids.map(() => "?").join(",")})`,
     ids
   );
   const textById = new Map(textRows.map((t) => [t.chunk_id, t]));
   return survivors.map((s) => ({
     ...s,
     collectionId: s.collectionId ?? undefined,
+    collectionName: s.collectionId
+      ? (textById.get(s.chunkId)?.collection_name ?? undefined)
+      : undefined,
     page: textById.get(s.chunkId)?.page ?? null,
     origen: (textById.get(s.chunkId)?.origen === "ocr" ? "ocr" : "texto") as "texto" | "ocr",
     title: textById.get(s.chunkId)?.title ?? "",
@@ -212,13 +246,15 @@ async function semanticSearch(
 }
 
 /**
- * Hybrid retrieval: union lexical (BM25, exact-phrase-gated) + semantic
- * (cosine, MIN_SEMANTIC_SIMILARITY-gated) results, re-ranked by a simple
- * weighted-sum fusion (fuseRetrievalResults, src/rag/pure.ts - extracted
- * there so the fusion/threshold mechanics are unit-testable without a real
- * device; see retrieve.relevance.test.ts). No network calls. If neither
- * source has anything relevant, this returns [] - never a forced top-K of
- * whatever happened to be least-irrelevant.
+ * Recuperación híbrida: la unión de lo léxico (BM25, con su puerta
+ * de cobertura) y lo semántico (coseno, con su puerta
+ * `MIN_SEMANTIC_SIMILARITY`), reordenada por la fusión de suma
+ * ponderada (`fuseRetrievalResults`, en `src/rag/pure.ts`: vive
+ * allí para que la mecánica de fusión y umbrales se pruebe sin
+ * aparato real; su batería es `retrieve.relevance.test.ts`). Sin
+ * llamadas de red. Si ninguna de las dos fuentes trae nada
+ * relevante, devuelve `[]`: nunca un top-K forzado con lo menos
+ * irrelevante que hubiera.
  */
 /**
  * 0.1.87: el perfil de embeddings con el que la última recuperación
@@ -276,7 +312,7 @@ export async function retrieve(
     scope === "packs" || !queryVec
       ? Promise.resolve([] as RetrievedChunk[])
       : semanticSearch(query, queryVec, topK * 2, profile),
-    // Downloaded knowledge packs (src/rag/packs.ts); a failing pack is skipped, never fatal.
+    // Los packs de conocimiento descargados (`src/rag/packs.ts`): el pack que falla se salta, nunca tumba la recuperación.
     scope === "documents"
       ? Promise.resolve({ lexical: [] as RetrievedChunk[], semantic: [] as RetrievedChunk[] })
       : searchPacks(query, queryVec, topK * 2, { profile, modelSha256 }).catch(() => ({ lexical: [], semantic: [] })),
@@ -290,9 +326,27 @@ export async function retrieve(
     undefined,
     profile.minSimilarity
   );
-  // Dedupe cross-library copies (upstream item 20): same article in multiple
+  // Dedupe cross-library copies: same article in multiple
   // sources should appear once, not waste context.
-  return dedupeArticleCopies(fused);
+  const served = dedupeArticleCopies(fused);
+  // Ronda 15 (H-2): servir es el uso que la cabecera de
+  // touchCollectionLastAccessed nombra («when a collection's
+  // documents are retrieved or used»), y su last_accessed no
+  // se escribía en ningún sitio desde la creación — el orden
+  // de expulsión del presupuesto corría con la fecha de
+  // nacimiento, no con el uso. El toque va en vuelo olvidado
+  // con catch, sobre las colecciones de los trozos DEVUELTOS
+  // (no de los candidatos): un toque que falla no cambia
+  // nada de lo servido, que es su contrato. Con la puerta de
+  // H-1 solo se sirve lo completo: el toque nunca aterriza
+  // en una colección a medias.
+  const usedCollections = new Set(
+    served.map((c) => c.collectionId).filter((id): id is string => typeof id === "string"),
+  );
+  for (const id of usedCollections) {
+    void touchCollectionLastAccessed(id).catch(() => {});
+  }
+  return served;
 }
 
 export { assemblePrompt } from "./pure.js";

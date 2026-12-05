@@ -73,3 +73,20 @@ describe("coste del pre-router con entradas hostiles del tamaño máximo", () =>
     expect(extractCalcAction("cuánto es 245 * 38")?.result).toBe(9310);
   });
 });
+
+describe("curas #115 · H-6: el tope de 600 va antes de pelar", () => {
+  // Auditoría profunda de #115, H-6: la pela es un bucle sobre la
+  // cadena entera (cuadrático en una cola de cortesías) y corría
+  // ANTES del tope de 600 de la cabeza: un pegado de 30.000
+  // caracteres costaba ~220-230 ms medidos por llamada en una sola
+  // extracción, y el chat admite 4.000. El enrutador ya rehúsa lo
+  // que pasa de 600: el tope se cobra sobre el texto limpio, antes
+  // de pelar, y la pela opera solo sobre ≤600 caracteres.
+  it("una cola de cortesías de 30.000 caracteres se rehúsa por el tope, sin pelarla", () => {
+    const hostile = "por favor ".repeat(3000);
+    expect(hostile.length).toBe(30_000);
+    expect(extractToolAction(hostile)).toBeNull();
+    const ms = medianMs(() => extractToolAction(hostile));
+    expect(ms, `extractToolAction tardó ${ms.toFixed(1)} ms`).toBeLessThan(BUDGET_MS);
+  });
+});

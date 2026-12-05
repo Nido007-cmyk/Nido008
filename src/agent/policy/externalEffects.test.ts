@@ -48,6 +48,9 @@ const INTERNAL = [
   "convert_units",
   "list_calendar_events",
   "find_contact",
+  // E14: find_help_nearby lee el paquete de lugares local y
+  // responde; ningún efecto fuera de la app, como find_contact.
+  "find_help_nearby",
   "read_picked_file",
   "use_skill",
   "analyze_table",

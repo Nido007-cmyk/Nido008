@@ -70,6 +70,46 @@ describe("buildEvidenceCard", () => {
   });
 });
 
+describe("ronda 15 · H-5: la etiqueta de la tarjeta nombra la colección cuando el título colisiona", () => {
+  const personal = (body: string, extra?: Partial<RetrievedChunk>): RetrievedChunk =>
+    ({
+      chunkId: "chunk-x",
+      docId: "doc-x",
+      title: "Informe",
+      body,
+      score: 0.9,
+      matchType: "lexical",
+      sourceKind: "user",
+      ...extra,
+    }) as RetrievedChunk;
+
+  it("dos trozos del mismo título limpio de colecciones distintas: la coronada etiqueta su colección", () => {
+    const a = personal(BODY, {
+      chunkId: "c-a-1",
+      collectionId: "col-2024",
+      collectionName: "Informes 2024",
+    });
+    const b = personal("Otro informe con el balance del ejercicio y sus anexos.", {
+      chunkId: "c-b-1",
+      collectionId: "col-2025",
+      collectionName: "Informes 2025",
+    });
+    const card = buildEvidenceCard([a, b], "¿qué captura la clorofila de la luz del sol?", null, { lang: "es" });
+    expect(card?.chunkId).toBe("c-a-1");
+    expect(card?.label).toBe("Informe · Informes 2024");
+  });
+
+  it("un conjunto sin colisión corona con la etiqueta de hoy", () => {
+    const a = personal(BODY, {
+      chunkId: "c-a-1",
+      collectionId: "col-2024",
+      collectionName: "Informes 2024",
+    });
+    const card = buildEvidenceCard([a], "¿qué captura la clorofila de la luz del sol?", null, { lang: "es" });
+    expect(card?.label).toBe("Informe");
+  });
+});
+
 describe("tarjeta de evidencia: el apartado de cierre no es la fuente principal (auditoría 0.1.79)", () => {
   it("si «… — Importante» va primero, la tarjeta usa la fuente siguiente", () => {
     const cierre = chunk("Esta guía se basa en fuentes oficiales. Haz un curso.", { chunkId: "c1", title: "Accidente de tráfico — Importante" });

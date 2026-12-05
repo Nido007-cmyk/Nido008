@@ -13,11 +13,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   DB_FORMAT_VERSION,
   DB_LIBRARY,
+  DB_LIBRARY_UPGRADABLE_FROM,
   DB_LIBRARY_VERSION,
   FormatMarkerError,
   assertFormatMarkerCompatible,
   buildFormatMarker,
   formatMarkerPath,
+  markerSealPending,
   readFormatMarker,
   writeFormatMarker,
 } from "./formatMarker.js";
@@ -110,6 +112,30 @@ describe("F-PC66 · la identidad de la librería se comprueba, no solo su versi�
     const good = buildFormatMarker(4096);
     writeFileSync(formatMarkerPath(dbPath), JSON.stringify({ ...good, libraryVersion: "99.0.0" }), "utf8");
     expect(() => assertFormatMarkerCompatible(dbPath)).toThrow(FormatMarkerError);
+    writeFormatMarker(dbPath, 4096);
+  });
+});
+
+describe("BSMC · la admisión enumerada de la versión anterior", () => {
+  it("la versión anterior enumerada (13.1.1) se admite como pendiente de sello: ni compatible plena ni error", () => {
+    const good = buildFormatMarker(4096);
+    writeFileSync(formatMarkerPath(dbPath), JSON.stringify({ ...good, libraryVersion: "13.1.1" }), "utf8");
+    // No lanza: la puerta la deja pasar, pero marcada como pendiente.
+    const marker = assertFormatMarkerCompatible(dbPath);
+    expect(marker.libraryVersion).toBe("13.1.1");
+    expect(DB_LIBRARY_UPGRADABLE_FROM).toEqual(["13.1.1"]);
+    expect(markerSealPending(marker)).toBe(true);
+    // La vigente no está pendiente: está sellada.
+    writeFormatMarker(dbPath, 4096);
+    expect(markerSealPending(assertFormatMarkerCompatible(dbPath))).toBe(false);
+  });
+
+  it("la lista de admisión es exacta: 13.1.0, 13.2.1 y 14.0.0 siguen fallando cerradas", () => {
+    const good = buildFormatMarker(4096);
+    for (const v of ["13.1.0", "13.2.1", "14.0.0"]) {
+      writeFileSync(formatMarkerPath(dbPath), JSON.stringify({ ...good, libraryVersion: v }), "utf8");
+      expect(() => assertFormatMarkerCompatible(dbPath), v).toThrow(FormatMarkerError);
+    }
     writeFormatMarker(dbPath, 4096);
   });
 });

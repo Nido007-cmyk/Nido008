@@ -118,7 +118,14 @@ describe("D-cluster Phase B — held-out generalization (single execution)", () 
 
   it("prints the held-out report with every FP/FN verbatim", () => {
     // Human/audit artifact: captured into a local audits folder.
+    // Cobertura AC (barrido de sondas, carril AO): el caso
+    // afirma que el artefacto se construye con su cabecera y
+    // sus cifras; las puertas mismas viven en el caso hermano.
+    const report = buildHeldoutReport(runHeldout());
+    expect(report).toContain("# D-CLUSTER PHASE B — held-out measurement");
+    expect(report).toContain("- precision:");
+    expect(report).toContain("- recall:");
     // eslint-disable-next-line no-console
-    console.log(buildHeldoutReport(runHeldout()));
+    console.log(report);
   });
 });

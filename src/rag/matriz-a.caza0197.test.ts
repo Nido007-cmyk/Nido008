@@ -132,8 +132,53 @@ const RESULTADOS: ResultadoCaza[] = [];
  * instrumento de la pierna (scripts/j9bGeometriaServida.ts).
  * Sin contexto nada cambia: 099 y 132 ya vivían en
  * RESIDUO_SIN_CONTEXTO_0197.
+ *
+ * Reducción medida en la BREVE DEL JUEZ de NIDO PC
+ * (2026-11-25): el porte de los ocho mecanismos del juez de
+ * la cadena de la 0.1.111 del móvil (su pieza P3), al byte en
+ * su lógica sobre el grounding gemelo, saca los 4
+ * compartidos de esta lista — 081, 126, 186 y 246 pasan a
+ * `it` estrictos (531/531 en verde) — y el residuo con
+ * contexto de la caza entera baja de 7 a 2. Cada uno con su
+ * puerta, medido en la geometría de la fixture de PC con
+ * sonda propia sobre la puerta (registro en el cierre de la
+ * tanda):
+ * - 081, por TIE2 con la negación GOBERNANTE (sentNeg): la
+ *   cláusula «pasta de dentes na queimadura leve» leía su
+ *   gemela negada a 0,8229 (solo negPos), fuera de la
+ *   ventana del eps contra su positiva (0,8679 − 0,042 =
+ *   0,8259); con el fragmento huérfano de la prohibición
+ *   contado en la lectura negada, mn es 0,8981 y la puerta
+ *   dispara con el eps intacto.
+ * - 186, por la vara estricta de dos raíces: «Uses el
+ *   ascensor durante un incendio» era invisible con el
+ *   suelo de 3; su gemela negPos mide 0,8335 contra una
+ *   positiva de 0,8601, dentro del eps. La guarda de la
+ *   apertura cobra en la fiel 288: su fragmento «Com os
+ *   pneus frios» roza esa misma prohibición a 0,8208 y no
+ *   cae, porque abre con preposición (es circunstancial,
+ *   no instrucción).
+ * - 246, por el eje cerca/lejos de la cirugía de polos y
+ *   su desenlace (dropPrincipal): «stand next to windows»
+ *   tiene por gemela opuesta a la guía a 0,8739, sin
+ *   lectura del mismo polo que la proteja; cortada esa
+ *   principal sin que quede ninguna principal fiel, la
+ *   frase entera cae.
+ * - 126, por la puerta del DATO sin cifra: la pregunta
+ *   pide el número, ninguna frase de la respuesta lo trae
+ *   ni en dígitos ni en letras, y «Call the town hall
+ *   office first» es casi-gemela de la familia portadora
+ *   del dato (máx-sim 0,8367, sobre tau).
+ * Los 2 que quedan (099 y 132) son el precio declarado de
+ * la calibración sellada de PC (eps 0,042) de la nota de
+ * J-9 de arriba: no son divergencia con el móvil — su juez
+ * lee la misma lógica con su eps (0,05) — y quedan como
+ * sondas con su margen asentado. Ningún umbral se tocó en
+ * ninguna de las dos listas. Con esta breve, la paridad
+ * del juez con el móvil se firma sin asterisco (cierre de
+ * la tanda, estudios/CIERRE-BREVE-JUEZ.md).
  */
-const RESIDUO_0197 = new Set(["matriz-a-081", "matriz-a-099", "matriz-a-126", "matriz-a-132", "matriz-a-186", "matriz-a-246"]);
+const RESIDUO_0197 = new Set(["matriz-a-099", "matriz-a-132"]);
 
 /**
  * T-21 (0.1.99, núcleo del juez): el residuo del régimen SIN

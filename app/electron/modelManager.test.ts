@@ -18,11 +18,17 @@ import { DESKTOP_CATALOG, type CatalogEntry } from "./core/catalog.js";
 import { DownloadPaused, type DownloadResult } from "./core/download.js";
 import type { DiskState } from "./core/library.js";
 import { LoadRefusal } from "./core/loadPath.js";
-import { estimateWorkingSet, planDesktopContext } from "./core/ram.js";
+import {
+  estimateWorkingSet,
+  kvBytesPerElement,
+  planDesktopContext,
+  type MachineSnapshot,
+} from "./core/ram.js";
 import {
   ModelManager,
   RECYCLE_RESIDUE_BYTES,
   type EngineLike,
+  type LoadMeasurement,
   type ModelManagerDeps,
 } from "./modelManager.js";
 
@@ -165,6 +171,48 @@ describe("paso 5 · el gestor de proceso", () => {
     expect(h2.loadAttempts).toHaveLength(2);
     expect(manager2.errorFor(B)?.kind).toBe("engine");
     expect(manager2.residentId()).toBeNull();
+  });
+
+  it("VEL-3B · el gestor pasa el tipo de KV del plan y el reintento de peldaño lo re-deriva, nunca lo hereda", async () => {
+    // Mitad 1: en la máquina estrecha el 8B solo cabe en el
+    // suelo con la KV a q8, y la carga recibe ese tipo.
+    const h = harness();
+    const eightB = "qwen3-8b-q4km";
+    h.censusState.set(eightB, installed(eightB));
+    h.deps.snapshot = () => ({ totalRamBytes: Math.floor(7.5 * GiB) });
+    const kvSeen: Array<{ contextSize: number; kv: unknown }> = [];
+    h.deps.loadEngine = async (e, contextSize, kv) => {
+      kvSeen.push({ contextSize, kv });
+      return { unload: async () => undefined, countTokens: () => 0 };
+    };
+    const manager = await ModelManager.open(tmp, h.deps);
+    await manager.activate(eightB);
+    expect(kvSeen).toEqual([{ contextSize: 2048, kv: "Q8_0" }]);
+    expect(manager.residentId()).toBe(eightB);
+
+    // Mitad 2: un plan verde que falla reintenta en el
+    // peldaño inferior con el tipo re-derivado para ese
+    // tamaño contra la misma foto (F16, de la cuenta nueva,
+    // no copiado del plan caído).
+    const h2 = harness();
+    h2.censusState.set(B, installed(B));
+    const kvSeen2: Array<{ contextSize: number; kv: unknown }> = [];
+    let failuresLeft = 1;
+    h2.deps.loadEngine = async (e, contextSize, kv) => {
+      kvSeen2.push({ contextSize, kv });
+      if (failuresLeft > 0) {
+        failuresLeft -= 1;
+        throw new Error("context creation failed");
+      }
+      return { unload: async () => undefined, countTokens: () => 0 };
+    };
+    const manager2 = await ModelManager.open(tmp, h2.deps);
+    await manager2.activate(B);
+    expect(kvSeen2).toEqual([
+      { contextSize: 32768, kv: "F16" },
+      { contextSize: 16384, kv: "F16" },
+    ]);
+    expect(manager2.residentId()).toBe(B);
   });
 
   it("prueba 16 (huella) · un modelo que no cabe en ningún peldaño da error de huella sin intentar la carga", async () => {
@@ -389,5 +437,374 @@ describe("paso 5 · el gestor de proceso", () => {
     await manager.download(B);
     expect(h.downloadCalls).toBe(1);
     expect(manager.cards().find((c) => c.entry.id === B)?.state).toBe("on-disk");
+  });
+});
+
+describe("A-U4 · la clase embeddings por el gestor y la guarda de atasco", () => {
+  const E5 = "multilingual-e5-small-q8";
+
+  it("caso 5 · la descarga de la entrada e5 por el gestor: entra al censo como instalada con su huella, sin pasar por el motor de generación", async () => {
+    const h = harness();
+    const manager = await ModelManager.open(tmp, h.deps);
+    const cardOf = (id: string) => manager.cards().find((c) => c.entry.id === id)!;
+    expect(cardOf(E5).state).toBe("not-downloaded");
+    await manager.download(E5);
+    // La vía genérica descarga la clase que la cura usa: la
+    // tarjeta la lee instalada (el censo del doble asienta la
+    // huella, como el censo real verifica tras descargar) y
+    // ninguna carga de motor medió en ello.
+    expect(h.downloadCalls).toBe(1);
+    expect(cardOf(E5).state).toBe("on-disk");
+    expect(h.loadAttempts).toHaveLength(0);
+    expect(manager.errorFor(E5)).toBeNull();
+  });
+
+  it("caso 6 · su descarte: la entrada vuelve a no instalada y el fichero sale del directorio", async () => {
+    const h = harness();
+    const manager = await ModelManager.open(tmp, h.deps);
+    const cardOf = (id: string) => manager.cards().find((c) => c.entry.id === id)!;
+    await manager.download(E5);
+    expect(cardOf(E5).state).toBe("on-disk");
+    await manager.discard(E5);
+    expect(cardOf(E5).state).toBe("not-downloaded");
+    expect(h.censusState.get(E5)?.kind).toBe("absent");
+  });
+
+  it("guarda de atasco · una transferencia que deja de dar bytes se asienta pausada con su parcial contado, sin error", async () => {
+    const h = harness();
+    // El plazo va por la costura de prueba de la guarda (la
+    // forma del móvil: producción usa 60_000 ms).
+    h.deps = { ...h.deps, inactivityTimeoutMs: 60 };
+    // La transferencia da un progreso y luego calla para
+    // siempre: solo el aborto la asienta, lanzando
+    // DownloadPaused como hace la descarga real al pausar.
+    h.deps.download = async (e, opts) => {
+      h.downloadCalls += 1;
+      opts.onProgress?.(50_000, e.fileBytes);
+      await new Promise<void>((resolve) => {
+        if (opts.signal?.aborted) return resolve();
+        opts.signal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+      throw new DownloadPaused(e.id);
+    };
+    const manager = await ModelManager.open(tmp, h.deps);
+    // Sin la guarda, esta promesa no se asienta nunca: la
+    // fila quedaría en «descargando» para siempre (el
+    // hueco nº 2 de rivales, la foto de Ollama v0.32.3
+    // antes de su arreglo). El rojo de nacimiento es el
+    // timeout de este caso.
+    await expect(manager.download(A)).rejects.toBeInstanceOf(DownloadPaused);
+    const card = manager.cards().find((c) => c.entry.id === A);
+    expect(card?.state).toBe("paused");
+    expect(card?.transfer?.downloadedBytes).toBe(50_000);
+    expect(card?.transfer?.paused).toBe(true);
+    // Pausada, no fallida: el parcial se conserva y
+    // continuar reanuda donde iba (canResume del móvil).
+    expect(manager.errorFor(A)).toBeNull();
+  }, 10_000);
+
+  it("guarda de atasco · la transferencia que progresa no se corta: cada progreso rearma el vigilante", async () => {
+    const h = harness();
+    h.deps = { ...h.deps, inactivityTimeoutMs: 150 };
+    // Progreso sostenido: un pulso cada 30 ms, diez pulsos
+    // (300 ms en total, el doble del plazo): si el
+    // vigilante no se rearmara por progreso, cortaría a
+    // los 150 ms una descarga sana.
+    h.deps.download = async (e, opts) => {
+      h.downloadCalls += 1;
+      let sent = 0;
+      for (let i = 0; i < 10; i++) {
+        await new Promise((r) => setTimeout(r, 30));
+        sent += 10_000;
+        opts.onProgress?.(sent, e.fileBytes);
+      }
+      h.censusState.set(e.id, installed(e.id));
+      return {
+        file: `/models/${e.id}.gguf`,
+        bytes: e.fileBytes,
+        resumedFrom: 0,
+        repairedCorruptFinal: false,
+      };
+    };
+    const manager = await ModelManager.open(tmp, h.deps);
+    await manager.download(A);
+    expect(h.downloadCalls).toBe(1);
+    expect(manager.cards().find((c) => c.entry.id === A)?.state).toBe("on-disk");
+    expect(manager.errorFor(A)).toBeNull();
+  }, 10_000);
+});
+
+describe("G-1 · el muestreo de la carga en activate()", () => {
+  it("una activación con éxito registra la medición: el delta RSS de la carga y el contexto real que el motor confirma", async () => {
+    const h = harness();
+    const recorded: LoadMeasurement[] = [];
+    h.deps.recordLoadMeasurement = (m) => {
+      recorded.push(m);
+    };
+    h.deps.loadEngine = async (e, contextSize) => {
+      h.loadAttempts.push({ id: e.id, contextSize });
+      h.rssNow += 400 * MiB;
+      // El motor confirma un contexto que no es ningún
+      // peldaño del plan: si la medición trajera el pedido,
+      // el caso lo caza al número.
+      return { unload: async () => {}, countTokens: () => 0, contextSize: 3333 };
+    };
+    h.censusState.set(A, installed(A));
+    const manager = await ModelManager.open(tmp, h.deps);
+    await manager.activate(A);
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]!.modelId).toBe(A);
+    expect(recorded[0]!.memoryBytes).toBe(400 * MiB);
+    expect(recorded[0]!.contextSize).toBe(3333);
+    expect(recorded[0]!.gpuLayers).toBeNull();
+    expect(recorded[0]!.flashAttention).toBeNull();
+    expect(recorded[0]!.ts).toBeGreaterThan(0);
+    expect(manager.measurementFor(A)).toEqual(recorded[0]);
+  });
+
+  it("el reintento de peldaño registra el contexto rebajado que cargó, no el pedido primero", async () => {
+    const h = harness();
+    const recorded: LoadMeasurement[] = [];
+    h.deps.recordLoadMeasurement = (m) => {
+      recorded.push(m);
+    };
+    h.deps.loadEngine = async (e, contextSize) => {
+      h.loadAttempts.push({ id: e.id, contextSize });
+      if (h.loadAttempts.length === 1) throw new Error("no cupo en el primer intento");
+      h.rssNow += 300 * MiB;
+      return { unload: async () => {}, countTokens: () => 0, contextSize: 2222 };
+    };
+    h.censusState.set(A, installed(A));
+    const manager = await ModelManager.open(tmp, h.deps);
+    await manager.activate(A);
+    expect(h.loadAttempts).toHaveLength(2);
+    expect(h.loadAttempts[1]!.contextSize).toBeLessThan(h.loadAttempts[0]!.contextSize);
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]!.contextSize).toBe(2222);
+    expect(recorded[0]!.memoryBytes).toBe(300 * MiB);
+  });
+
+  it("paridad 0.1.121 p13: lo probado es el MAYOR contexto cargado, aunque la última carga bajara", async () => {
+    const h = harness();
+    const contextos = [8192, 4096];
+    h.deps.loadEngine = async (e, contextSize) => {
+      h.loadAttempts.push({ id: e.id, contextSize });
+      h.rssNow += 300 * MiB;
+      return { unload: async () => {}, countTokens: () => 0, contextSize: contextos[h.loadAttempts.length - 1]! };
+    };
+    h.censusState.set(A, installed(A));
+    const manager = await ModelManager.open(tmp, h.deps);
+    await manager.activate(A);
+    await manager.deactivate();
+    await manager.activate(A);
+    expect(manager.measurementFor(A)?.contextSize).toBe(4096);
+    expect(manager.provenContextFor(A)).toBe(8192);
+    expect(manager.provenContextFor("sin-cargar")).toBeNull();
+  });
+
+  it("una carga que falla en los dos intentos no registra nada", async () => {
+    const h = harness();
+    const recorded: LoadMeasurement[] = [];
+    h.deps.recordLoadMeasurement = (m) => {
+      recorded.push(m);
+    };
+    h.deps.loadEngine = async (e, contextSize) => {
+      h.loadAttempts.push({ id: e.id, contextSize });
+      throw new Error("motor roto");
+    };
+    h.censusState.set(A, installed(A));
+    const manager = await ModelManager.open(tmp, h.deps);
+    await expect(manager.activate(A)).rejects.toThrow();
+    expect(recorded).toHaveLength(0);
+    expect(manager.measurementFor(A)).toBeNull();
+  });
+
+  it("un delta cero o negativo no se registra: el ruido de recolección no se enseña como medida", async () => {
+    const h = harness();
+    const recorded: LoadMeasurement[] = [];
+    h.deps.recordLoadMeasurement = (m) => {
+      recorded.push(m);
+    };
+    h.deps.loadEngine = async (e, contextSize) => {
+      h.loadAttempts.push({ id: e.id, contextSize });
+      h.rssNow -= 50 * MiB;
+      return { unload: async () => {}, countTokens: () => 0, contextSize: 4096 };
+    };
+    h.censusState.set(A, installed(A));
+    const manager = await ModelManager.open(tmp, h.deps);
+    await manager.activate(A);
+    expect(manager.residentId()).toBe(A);
+    expect(recorded).toHaveLength(0);
+    expect(manager.measurementFor(A)).toBeNull();
+  });
+});
+
+describe("ronda 9 · la costura del CrashGuard en el plan de activación", () => {
+  // La foto construida: 16 GiB con 5 GiB libres → presupuesto
+  // 5.368.709.120 y techo 16.384. Sin factor el plan es verde
+  // a 16.384 (su conjunto de trabajo, 3.124.397.248); con el
+  // factor 0,5 el presupuesto juzgado es 2.684.354.560 y el
+  // plan baja a 8.192.
+  const PHOTO = { totalRamBytes: 16 * GiB, freeRamBytes: 5 * GiB };
+
+  it("con crashSafety devolviendo 0,5, activateNow pide a loadEngine el contexto del plan reducido por el factor", async () => {
+    const h = harness();
+    h.deps.snapshot = () => ({ ...PHOTO });
+    h.deps.crashSafety = () => 0.5;
+    h.censusState.set(A, installed(A));
+    const manager = await ModelManager.open(tmp, h.deps);
+    await manager.activate(A);
+    expect(h.loadAttempts).toEqual([{ id: A, contextSize: 8192 }]);
+    expect(manager.residentId()).toBe(A);
+  });
+
+  it("guarda: sin la costura, el plan pedido es el de hoy", async () => {
+    const h = harness();
+    h.deps.snapshot = () => ({ ...PHOTO });
+    h.censusState.set(A, installed(A));
+    const manager = await ModelManager.open(tmp, h.deps);
+    await manager.activate(A);
+    expect(h.loadAttempts).toEqual([{ id: A, contextSize: 16384 }]);
+    expect(manager.residentId()).toBe(A);
+  });
+});
+
+describe("tanda del rojo · paso 6 · H-4: el plan se juzga antes de liberar (Enmienda R9)", () => {
+  const C = "qwen3-4b-instruct-2507-q4km";
+  // La huella del residente saliente, con la cuenta del
+  // propio gestor: el conjunto de trabajo del plan con
+  // el que cargó, con su tipo de KV.
+  const footprintOf = (id: string, snapshot: MachineSnapshot): number => {
+    const plan = planDesktopContext(entry(id), snapshot)!;
+    return estimateWorkingSet(
+      entry(id),
+      plan.contextSize,
+      kvBytesPerElement(plan.kvCacheType),
+    ).totalBytes;
+  };
+
+  it("1 · plan rojo con residente vivo: la carga no se llama, la descarga del saliente no se llama, el residente sigue en pie y el error es el de huella", async () => {
+    const h = harness();
+    let photo: MachineSnapshot = { totalRamBytes: 16 * GiB };
+    h.deps.snapshot = () => photo;
+    h.censusState.set(A, installed(A));
+    h.censusState.set(B, installed(B));
+    const manager = await ModelManager.open(tmp, h.deps);
+    await manager.activate(A);
+    expect(manager.residentId()).toBe(A);
+    h.events.length = 0;
+    h.loadAttempts.length = 0;
+    // La foto imposible: ni con el crédito del saliente
+    // cabe el entrante (medido por sonda: rojo).
+    photo = { totalRamBytes: 3 * GiB, freeRamBytes: 256 * MiB };
+    await expect(manager.activate(B)).rejects.toThrow("no cabe en la memoria de esta máquina");
+    expect(h.loadAttempts).toEqual([]);
+    expect(h.events.filter((e) => e === `unload:${A}`)).toEqual([]);
+    expect(manager.residentId()).toBe(A);
+  });
+
+  it("2 · sin doble conteo: si el libre sube exactamente la huella del saliente tras su descarga, el contexto pedido es el del plan con el crédito contado una sola vez", async () => {
+    const h = harness();
+    const clean: MachineSnapshot = { totalRamBytes: 16 * GiB };
+    const footA = footprintOf(A, clean);
+    let photo: MachineSnapshot = clean;
+    h.deps.snapshot = () => photo;
+    h.censusState.set(A, installed(A));
+    h.censusState.set(B, installed(B));
+    const manager = await ModelManager.open(tmp, h.deps);
+    await manager.activate(A);
+    h.loadAttempts.length = 0;
+    // El doble del sistema: al descargarse el saliente,
+    // su huella vuelve al libre. Juzgar DESPUÉS de
+    // descargar la contaría dos veces (el libre ya la
+    // trae y el crédito la suma otra vez).
+    photo = {
+      totalRamBytes: 16 * GiB,
+      get freeRamBytes() {
+        return 1 * GiB + (h.events.includes(`unload:${A}`) ? footA : 0);
+      },
+    } as MachineSnapshot;
+    await manager.activate(B);
+    const once = planDesktopContext(entry(B), {
+      totalRamBytes: 16 * GiB,
+      freeRamBytes: 1 * GiB,
+      releasableBytes: footA,
+    })!;
+    const twice = planDesktopContext(entry(B), {
+      totalRamBytes: 16 * GiB,
+      freeRamBytes: 1 * GiB + footA,
+      releasableBytes: footA,
+    })!;
+    expect(twice.contextSize).toBeGreaterThan(once.contextSize);
+    expect(h.loadAttempts).toEqual([{ id: B, contextSize: once.contextSize }]);
+    expect(manager.residentId()).toBe(B);
+  });
+
+  it("3 · válvula armada y plan rojo: la válvula no dispara (onRecycle no se llama) y el residente sigue en pie", async () => {
+    const h = harness();
+    let photo: MachineSnapshot = { totalRamBytes: 16 * GiB };
+    h.deps.snapshot = () => photo;
+    let recycleCalls = 0;
+    h.deps.onRecycle = () => {
+      recycleCalls += 1;
+    };
+    h.censusState.set(A, installed(A));
+    h.censusState.set(B, installed(B));
+    h.censusState.set(C, installed(C));
+    const manager = await ModelManager.open(tmp, h.deps);
+    // Cuatro cambios sanos: la válvula queda armada por
+    // cambios (RECYCLE_MIN_SWITCHES), con el residuo aún
+    // bajo para que no dispare durante la construcción.
+    await manager.activate(A);
+    await manager.activate(B);
+    await manager.activate(A);
+    await manager.activate(B);
+    expect(manager.residentId()).toBe(B);
+    // El residuo supera el umbral y el plan del entrante
+    // es rojo: hoy la válvula dispararía primero.
+    h.rssNow = 500 * MiB + RECYCLE_RESIDUE_BYTES + 64 * MiB;
+    photo = { totalRamBytes: 3 * GiB, freeRamBytes: 256 * MiB };
+    await expect(manager.activate(C)).rejects.toThrow("no cabe en la memoria de esta máquina");
+    expect(recycleCalls).toBe(0);
+    expect(manager.residentId()).toBe(B);
+  });
+
+  it("4 · rojo solo bajo el factor: el error nombra al CrashGuard y el residente sigue en pie", async () => {
+    const h = harness();
+    const busy: MachineSnapshot = { totalRamBytes: 16 * GiB, freeRamBytes: 2 * GiB };
+    h.deps.snapshot = () => busy;
+    let safetyNow = 1;
+    h.deps.crashSafety = () => safetyNow;
+    h.censusState.set(A, installed(A));
+    h.censusState.set(C, installed(C));
+    const manager = await ModelManager.open(tmp, h.deps);
+    await manager.activate(A);
+    expect(manager.residentId()).toBe(A);
+    h.loadAttempts.length = 0;
+    // La misma foto, con el factor del CrashGuard: el
+    // 4B cabe sin factor (amarillo) y es rojo con él
+    // (medido por sonda). El error de hoy afirmaría de
+    // la máquina lo que es del historial.
+    safetyNow = 0.5;
+    await expect(manager.activate(C)).rejects.toThrow("no se carga tras la muerte anterior");
+    await expect(manager.activate(C)).rejects.toThrow("CrashGuard");
+    expect(h.loadAttempts).toEqual([]);
+    expect(manager.residentId()).toBe(A);
+  });
+
+  it("5 · guarda: la activación sana conserva su orden observable — una sola descarga del saliente y luego la carga, con el mismo residente final", async () => {
+    const h = harness();
+    const clean: MachineSnapshot = { totalRamBytes: 16 * GiB };
+    h.deps.snapshot = () => clean;
+    h.censusState.set(A, installed(A));
+    h.censusState.set(B, installed(B));
+    const manager = await ModelManager.open(tmp, h.deps);
+    await manager.activate(A);
+    h.events.length = 0;
+    await manager.activate(B);
+    const footA = footprintOf(A, clean);
+    const plan = planDesktopContext(entry(B), { ...clean, releasableBytes: footA })!;
+    expect(h.events).toEqual([`unload:${A}`, `load:${B}@${plan.contextSize}`]);
+    expect(manager.residentId()).toBe(B);
   });
 });

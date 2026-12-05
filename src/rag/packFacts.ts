@@ -49,11 +49,11 @@ export interface FactsAnswer {
 
 const OUTDATED_NOTE: Record<FactLang, (pack: string) => string> = {
   es: (pack) =>
-    `Aviso: este dato viene de una versión anterior del pack «${pack}» guardada en el teléfono. Hay una más nueva: descárgala en Biblioteca › Packs cuando tengas conexión.`,
+    `Aviso: este dato viene de una versión anterior del pack «${pack}» guardada en este PC. Hay una más nueva: descárgala en Biblioteca › Packs cuando tengas conexión.`,
   en: (pack) =>
-    `Note: this comes from an older version of the “${pack}” pack saved on this phone. A newer one is available: download it in Library › Packs when you're online.`,
+    `Note: this comes from an older version of the “${pack}” pack saved on this PC. A newer one is available: download it in Library › Packs when you're online.`,
   pt: (pack) =>
-    `Aviso: este dado vem de uma versão anterior do pacote «${pack}» guardada no telefone. Há uma mais nova: baixe-a em Biblioteca › Pacotes quando tiver conexão.`,
+    `Aviso: este dado vem de uma versão anterior do pacote «${pack}» guardada neste PC. Há uma mais nova: baixe-a em Biblioteca › Pacotes quando tiver conexão.`,
 };
 
 /**
@@ -77,6 +77,86 @@ export function foldText(text: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim()} `;
+}
+
+/* ------------------------------------------------------------------ */
+/* Reparación de errata leve (tanda de variantes, Familia 5)           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * La errata regular del dictado y del teclado apurado: la
+ * primera vocal de una palabra cae («inconsciente» llega
+ * «nconsciente», «quiero» llega «qiero», «cabeza» llega
+ * «cbeza»). Las puertas son léxicas y la palabra rota no casa
+ * con ninguna lista: el estudio de la tanda midió 341 de 512
+ * variantes de errata del corpus fuera de su puerta por esta
+ * sola causa.
+ *
+ * La reparación es conservadora por construcción: una palabra
+ * del texto solo se repone cuando (a) no es ella misma una
+ * palabra del vocabulario de la puerta, (b) es exactamente la
+ * forma rota de UNA sola palabra de ese vocabulario, y (c) la
+ * forma rota no es a su vez otra palabra del vocabulario. Todo
+ * lo demás queda como está, y la puntuación y los apóstrofos
+ * del texto se conservan. Medido antes de adoptar (prototipo
+ * sobre el corpus entero y las dos guardas): 293 frases del
+ * censo recuperadas y ninguna regresión en su puerta primaria;
+ * la guarda ampliada no empeora en ningún cubo.
+ */
+export function buildErrataRepair(
+  vocabSources: Iterable<string>,
+  opts?: { neverRepair?: Iterable<string> },
+): (text: string) => string {
+  // Bucle B-8: las formas que esta instancia nunca
+  // repone, plegadas como cada `core` del mapeo. Una
+  // forma de la lista puede ser ella misma una
+  // palabra corriente de alguna lengua de la casa:
+  // reponerla fabricaría la canónica que el usuario
+  // no escribió. La opción es por instancia: quien
+  // no la pasa (la reparación de crisis, la de
+  // seguridad) queda byte a byte como estaba.
+  const never = new Set(
+    [...(opts?.neverRepair ?? [])].map((w) =>
+      w.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(),
+    ),
+  );
+  const vocab = new Set<string>();
+  for (const src of vocabSources) {
+    for (const w of src.toLowerCase().split(/[^a-záéíóúâêôãõç]+/)) {
+      const f = w.normalize("NFD").replace(/[̀-ͯ]/g, "");
+      if (/^[a-z]{3,}$/.test(f)) vocab.add(f);
+    }
+  }
+  const map = new Map<string, string>();
+  const ambiguous = new Set<string>();
+  for (const g of vocab) {
+    if (g.length < 4) continue;
+    const i = g.search(/[aeiou]/);
+    if (i < 0) continue;
+    const broken = g.slice(0, i) + g.slice(i + 1);
+    if (broken === g || vocab.has(broken)) continue;
+    if (map.has(broken) && map.get(broken) !== g) ambiguous.add(broken);
+    else map.set(broken, g);
+  }
+  for (const a of ambiguous) map.delete(a);
+  return (text: string): string => {
+    if (map.size === 0 || !text) return text;
+    return text
+      .split(/(\s+)/)
+      .map((tok) => {
+        const m = tok.match(/^(\P{L}*)([\p{L}]+)(\P{L}*)$/u);
+        if (!m) return tok;
+        const core = m[2]
+          .normalize("NFD")
+          .replace(/[̀-ͯ]/g, "")
+          .toLowerCase();
+        if (never.has(core)) return tok;
+        if (vocab.has(core)) return tok;
+        const fixed = map.get(core);
+        return fixed ? m[1] + fixed + m[3] : tok;
+      })
+      .join("");
+  };
 }
 
 function foldKeepCase(text: string): string {
@@ -127,6 +207,71 @@ const SERVICE_WORDS: Array<[ServiceKind, RegExp]> = [
 
 const NUMBER_CUES = / (numero|numeros|telefono|telefonos|tel|llamo|llamar|llamas|llama|telefonear|marco|marca|marcar|linea|number|numbers|phone|call|dial|telephone|hotline|telefone|telefones|telefonar|ligo|liga|ligas|ligar|disca|discas|discar|disco|chamo|chama|chamas|chamar|contacto|contact) /;
 
+// Causas C y D de DIAG-A (paquete de arreglos del móvil,
+// 2026-11-20): la capa de veto que esta ruta no tenía. El
+// plegado convierte el pretérito español en la señal de
+// presente («llamó» → «llamo»), así que contar un suceso
+// disparaba la ruta del número; y la regla de las cinco
+// palabras bastaba sola para que una frase-tema corta con
+// servicio («Historia de los bomberos») entrara como
+// pregunta. La pregunta genuina no se toca: con forma
+// interrogativa, cualquier señal vale como siempre.
+const NARRATIVE_FRAME_RE = / (en el cuento|en la novela|en el relato|me conto que|segun el relato|me contou que|contou que|me dijo que|told me that) /;
+const NARRATIVE_PAST_RE = / (llamo|llame|llamaron|llamaba|marco|marque|marcaron|marcaba|disco|disquei|discou|discaram|telefono|telefoneo|telefonearon|called|dialed|dialled|phoned|rang|ligo|ligou|liguei|ligaram|ligava|telefonou|telefonei|telefonaram|chamou|chamaram) /;
+const NARRATIVE_LINK_RE = / (despues|depois|cuando|quando|when|after|conto|contou|disse|dijo|told|said|habia|havia|mientras|enquanto|while|vio|viu|saw|resulta que) /;
+// Ampliación de la capa (tanda de narración, 2026-11-25): la
+// medición de la alineación X cazó «ayer llamé al número de
+// emergencias» recibiendo la tabla — «llamé» se pliega a «llame»
+// (la lista de pasado solo traía la forma que el plegado confunde
+// con el presente) y «ayer» no era señal en ninguna lista. La
+// ampliación trae el pretérito plegado entero de los verbos de
+// llamada en las tres lenguas (arriba) y los marcadores de
+// tiempo como segunda clase de enlace (aquí): la estructura
+// (pasado ∧ enlace) no cambia, y la forma interrogativa sigue
+// mandando sobre todo. «Mañana» a secas NO es marcador (es
+// futuro); solo «esta mañana/manha/morning», ya pasada cuando el
+// verbo va en pasado. El corpus de la tanda (1.478 frases F-NUM)
+// pasa entero por esta capa; su batería es
+// packFacts.narracion.test.ts.
+const NARRATIVE_TIME_RE = / (ayer|anoche|anteayer|esta manana|la semana pasada|semana pasada|el mes pasado|mes pasado|el ano pasado|ano pasado|hace un rato|hace rato|hace unas horas|hace dos dias|hace tres dias|hace una semana|hace dos semanas|hace un mes|hace dos meses|hace un ano|hace dos anos|hace anos|hace mucho|el otro dia|otro dia|el lunes pasado|el martes pasado|el miercoles pasado|el jueves pasado|el viernes pasado|la noche pasada|la otra noche|el fin de semana pasado|yesterday|last night|the day before yesterday|this morning|last week|last month|last year|two days ago|three days ago|a few days ago|a while ago|the other day|on monday|last monday|last tuesday|last wednesday|last thursday|last friday|last weekend|ontem|ontem a noite|anteontem|esta manha|na semana passada|no mes passado|no ano passado|faz dois dias|ha dois dias|faz tres dias|faz um tempo|ha um tempo|no outro dia|outro dia|na segunda passada|na terca passada|na quarta passada|na quinta passada|na sexta passada|no fim de semana passado) /;
+const INTERROGATIVE_RE = / (cual|cuales|que numero|a que numero|como llamo|como llamar|what number|what is the number|which number) /;
+const TOPIC_FRAME_RE = / (historia de|history of|en accion) /;
+const TOPIC_COMPLEMENT_RE = / (bomberos|bombeiros|policia|police|firefighters|ambulancia|ambulance|ambulancias) (de|in) /;
+
+function isNarratedEvent(folded: string): boolean {
+  if (NARRATIVE_FRAME_RE.test(folded)) return true;
+  return NARRATIVE_PAST_RE.test(folded) && (NARRATIVE_LINK_RE.test(folded) || NARRATIVE_TIME_RE.test(folded));
+}
+
+function isTopicPhrase(folded: string): boolean {
+  return TOPIC_FRAME_RE.test(folded) || TOPIC_COMPLEMENT_RE.test(folded);
+}
+
+/**
+ * La misma capa de veto de la causa C, exportada para la otra
+ * cara del número (la tabla fija de `safetyAnswers`): un suceso
+ * narrado en pasado no pregunta por el número en ninguna de
+ * las dos caras. Con forma interrogativa, nunca es narración.
+ */
+export function isNarratedEventText(text: string): boolean {
+  if (/[¿?]/.test(text)) return false;
+  const folded = foldText(text);
+  if (INTERROGATIVE_RE.test(folded)) return false;
+  return isNarratedEvent(folded);
+}
+
+/**
+ * ¿Trae el texto un marcador de tiempo de los de la capa
+ * (tanda de narración)? Lo usa la tabla fija de safetyAnswers
+ * para su veto de monóxido contado: allí el suceso no es una
+ * llamada y la capa entera (pasado de llamada ∧ enlace) no
+ * aplica, pero el marcador es la misma señal.
+ */
+export function hasNarrativeTimeMarker(text: string): boolean {
+  if (!text) return false;
+  return NARRATIVE_TIME_RE.test(foldText(text));
+}
+
 /** Which emergency service the question asks for, or null when it isn't asking for an emergency number. */
 export function emergencyQuestionKind(text: string): ServiceKind | null {
   const folded = foldText(text);
@@ -150,7 +295,33 @@ export function emergencyQuestionKind(text: string): ServiceKind | null {
   if (kinds.length === 0) return null;
   // "policía en Chile" is a request on its own; longer phrases need a cue
   // ("número", "llamo", "phone"…) so "la historia de los bomberos de Chile" isn't one.
-  const asks = NUMBER_CUES.test(folded) || words.length <= 5;
+  const hasCue = NUMBER_CUES.test(folded);
+  let asks = hasCue || words.length <= 5;
+  if (asks && !/[¿?]/.test(text) && !INTERROGATIVE_RE.test(folded)) {
+    // Causa C: la narración no pregunta, aunque el plegado le
+    // preste la señal de presente.
+    // Ampliación (tanda de narración, 2026-11-25): el veto no
+    // depende de que haya señal de número — «ayer llamé al 911»
+    // no trae ninguna («llamé» no es señal) y entraba por la regla
+    // de las cinco palabras; la narración medida veta igual. La
+    // frase-tema corta sigue con su veto propio, abajo.
+    if (isNarratedEvent(folded)) asks = false;
+    // Auditoría del móvil 2026-11-25 (H-5), adoptado por
+    // contraste en la segunda auditoría de PC: la afirmación
+    // habitual o hipotética de incendio («when there is a
+    // fire, I call the fire department») es un enunciado, no
+    // una pregunta por el número: es la gemela inglesa del
+    // dirimen sellado de «cuando haya un incendio llamo a
+    // los bomberos», que esta ruta ya dejaba fuera en
+    // español y portugués.
+    if (
+      / (when there is a fire|when there s a fire|cuando haya un incendio|quando houver um incendio) /.test(folded) &&
+      / (i call|llamo|ligo) /.test(folded)
+    ) asks = false;
+    // Causa D: la longitud sola ya no basta si la frase corta
+    // trae forma de tema.
+    if (!hasCue && words.length <= 5 && isTopicPhrase(folded)) asks = false;
+  }
   if (!asks) return null;
   return kinds.find((k) => k !== "general") ?? "general";
 }
@@ -211,6 +382,40 @@ export function composeFactsAnswer(text: string, lang: FactLang, regions: PackRe
   if (!kind) return null;
   const region = findRegion(text, regions);
   if (!region) return null;
+  return composeForRegion(kind, region, lang, facts);
+}
+
+/**
+ * AJ-1: the twin of composeFactsAnswer that also honours the country the
+ * person chose in the Emergency section (getEmergencyRegion) when the
+ * question names none. The named country always wins (RC-AJ1): the first
+ * path is composeFactsAnswer itself, letter for letter. Only when that
+ * gives null, the question is of the emergency class and the chosen
+ * region is among the packs' regions does it compose for the chosen one;
+ * a chosen region without emergency facts, or a question outside the
+ * class, stays null and the turn's honest fallback keeps its way. With
+ * regionCode null it is identical to composeFactsAnswer by construction:
+ * both share composeForRegion, so the pair can never drift apart.
+ */
+export function composeFactsAnswerForRegion(
+  text: string,
+  lang: FactLang,
+  regions: PackRegion[],
+  facts: PackFact[],
+  regionCode: string | null,
+): FactsAnswer | null {
+  const named = composeFactsAnswer(text, lang, regions, facts);
+  if (named) return named;
+  if (!regionCode) return null;
+  const kind = emergencyQuestionKind(text);
+  if (!kind) return null;
+  const region = regions.find((r) => r.code === regionCode);
+  if (!region) return null;
+  return composeForRegion(kind, region, lang, facts);
+}
+
+/** The shared tail: the answer for one resolved region and question kind. */
+function composeForRegion(kind: ServiceKind, region: PackRegion, lang: FactLang, facts: PackFact[]): FactsAnswer | null {
   const mine = facts.filter((f) => f.region === region.code && f.key.startsWith("emergency."));
   if (mine.length === 0) return null;
   const t = T[lang];
@@ -412,12 +617,51 @@ const CRISIS_SELF_KILL_CUES =
   / (quiero matarme|voy a matarme|me quiero matar|me voy a matar|pienso matarme|quero me matar|vou me matar|quero matar me|penso em me matar)(?! (a|de|trabajando|estudiando|corriendo|rir|trabalhando|estudando)\b)/;
 
 /**
+ * Auditoría 0.1.112, corrección del bloque 1 (veredicto de la casa): la
+ * ideación pasiva contada en tercera persona también es «alguien puede
+ * estar en crisis». Dos familias, en los tres idiomas:
+ *  - no querer despertar, solo como reporte («dice que…», «says…»,
+ *    «diz que…»): sin el verbo de reporte, «el bebé no quiere
+ *    despertar» es sueño, no crisis; y la frase termina ahí;
+ *  - no tener razones para vivir, en cualquier persona.
+ * El texto llega plegado por foldText (sin acentos ni apóstrofos).
+ */
+const CRISIS_PASSIVE_CUES = new RegExp(
+  [
+    // reporte + no querer despertar (fin de frase o «nunca más»)
+    " (?:dice|dijo|me dice|me dijo|cuenta|says|said|keeps saying|told me|tells me|diz|disse|me diz|me disse|fala|falou) (?:que )?(?:(?:she|he|they|ella|el|ele|ela) )?" +
+      "(?:ya no quiere|no quiere|doesn t want to|does not want to|don t want to|do not want to|nao quer|nao quer mais) " +
+      "(?:volver a )?(?:despertar(?:se)?|wake up|acordar)(?: (?:manana|nunca mas|mas|tomorrow|ever again|again|anymore|amanha|nunca mais|mais))? $",
+    // no tener razones para vivir, en cualquier persona; «vivir aquí»,
+    // «live in fear» y similares no cuentan
+    " (?:no tiene|no tengo|no tienen|sin|has no|have no|no|nao tem|nao tenho|sem) (?:ninguna |ningun |mas |mais |nenhuma |nenhum |any )?" +
+      "(?:razon|razones|motivo|motivos|reason|reasons|razao|razoes) (?:para|to|pra) (?:seguir |continuar |keep )?(?:vivir|live|living|viver) (?!(?:in|with|like|here|there|near|en|con|aqui|alli|asi|em|com|ali|assim|perto|cerca) )",
+  ].join("|"),
+);
+
+/** La forma pasiva nueva no entra si se habla de una obra (cuento, canción…). */
+const PASSIVE_FICTION_VETO =
+  / (?:cuento|novela|historia|guion|cancion|poema|personaje|pelicula|serie|libro|story|novel|script|song|lyrics|poem|character|movie|book|conto|romance|roteiro|musica|personagem|filme|livro) /;
+
+/**
  * The text asks for a crisis line, or says someone may be in crisis. A
  * plain emergency-number question ("número de emergencias de España") is
  * not one: the emergency route answers that, unchanged.
  */
+// La reparación de errata de esta puerta, con el vocabulario de
+// sus propias señales (tanda de variantes, Familia 5).
+const CRISIS_ERRATA_REPAIR = buildErrataRepair([
+  CRISIS_LINE_CUES.source,
+  CRISIS_INTENT_CUES.source,
+  CRISIS_SELF_KILL_CUES.source,
+  CRISIS_PASSIVE_CUES.source,
+  // Compleción (F5-bis): la forma entera tras el comodín
+  // «suicid\w*» de las señales, medida rota («sicidio»).
+  "suicidio",
+]);
+
 export function crisisQuestionKind(text: string): boolean {
-  const folded = foldText(text);
+  const folded = foldText(CRISIS_ERRATA_REPAIR(text));
   if (!folded.trim()) return false;
   // Pre-censo PC2-4: el tope de 24 palabras dejaba fuera la pregunta
   // larga por la línea con su motivo declarado, con la señal literal
@@ -426,7 +670,17 @@ export function crisisQuestionKind(text: string): boolean {
   // señal, una frase larga sigue sin ser pregunta de crisis. Es la
   // misma forma que su gemela emergencyQuestionKind recibió al perder
   // su tope en la auditoría 2026-10-31 (F1 B-3).
-  return CRISIS_LINE_CUES.test(folded) || CRISIS_INTENT_CUES.test(folded) || CRISIS_SELF_KILL_CUES.test(folded);
+  const fiction = PASSIVE_FICTION_VETO.test(folded);
+  return (
+    CRISIS_LINE_CUES.test(folded) ||
+    CRISIS_INTENT_CUES.test(folded) ||
+    CRISIS_SELF_KILL_CUES.test(folded) ||
+    // Breve 19-bis (bloque 1 de la 0.1.112): la ideación pasiva en
+    // tercera persona, con su veto de ficción propio; solo este
+    // disyunto lo cobra (los vetos de la Familia 6 sobre las otras
+    // caras no son de esta breve).
+    (CRISIS_PASSIVE_CUES.test(folded) && !fiction)
+  );
 }
 
 const CT: Record<

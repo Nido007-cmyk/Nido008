@@ -4,30 +4,38 @@
  * See LICENSE file for details.
  */
 
-export type PersonalityId = "succinct" | "detailed" | "summary" | "custom";
+/**
+ * Los estilos de respuesta que la persona elige.
+ *
+ * Un modelo local tiende por defecto a respuestas
+ * largas y con rodeos, y en un aparato suyo eso se paga
+ * en espera y en batería, no en utilidad. Cada estilo es
+ * un par de textos: el prompt de sistema que abre la
+ * conversación y un recordatorio pegado a la pregunta
+ * actual, porque un modelo pequeño sigue lo que tiene
+ * más cerca de la pregunta — el prompt de sistema solo
+ * queda enterrado bajo el contexto recuperado. Medido
+ * con Qwen2.5-1.5B: solo con el recordatorio el estilo
+ * resumen produjo su titular y sus puntos, y el
+ * detallado alargó las respuestas en torno a un 70 %.
+ */
+export type PersonalityId =
+  | "succinct"
+  | "detailed"
+  | "summary"
+  | "custom";
 
 export interface Personality {
   id: PersonalityId;
   label: string;
   icon: string;
   description: string;
-  /** System prompt text; unused for "custom" (user supplies their own via settings). */
+  /** El texto de sistema; en «custom» no se usa (la persona pone el suyo en los ajustes). */
   systemPrompt: string;
-  /**
-   * Appended to the current question. Small models follow what's closest to the
-   * question: the system prompt alone gets buried under ~2,000 characters of
-   * retrieved context. Tested with Qwen2.5-1.5B: only here did "summary" produce
-   * its takeaway and bullets, and "detailed" answers got about 70% longer.
-   */
+  /** El recordatorio que viaja pegado a la pregunta actual (ver la nota de arriba). */
   styleReminder?: string;
 }
 
-/**
- * Response-style presets. Local models on phone hardware default to long,
- * meandering answers — extra output length means more latency and battery
- * drain, not more usefulness. These give the user direct control over
- * answer length/style without editing prompts by hand.
- */
 /**
  * BUG-6-2026-10-06: el modelo 0.5B negaba funcionar offline ("I don't work
  * without internet") y decía "my device" en vez de "your device". Identidad
@@ -45,63 +53,70 @@ export const PERSONALITIES: Personality[] = [
     id: "succinct",
     label: "Succinct & Direct",
     icon: "⚡",
-    description: "Fastest — 2–3 brief paragraphs, no preamble.",
-    // Small instruct models default heavily toward a "one-sentence takeaway,
-    // then 3 bullet points" shape for almost any "be concise" instruction —
-    // that's a real, common tendency, not a bug in personality selection
-    // (getPersonalityId() is read fresh from persisted settings at both the
-    // header and generate() call, single source of truth, no desync). The
-    // original wording here explicitly allowed "bullet points", with
-    // nothing distinguishing it from "summary"'s deliberately stricter
-    // 1-sentence+3-bullets template below — the two ended up looking the
-    // same in practice. This is now prose-first and explicitly steers away
-    // from mimicking that specific shape, reserving it for "summary".
+    description: "The fastest: 2-3 short sentences, straight to the point.",
+    // Los modelos instruct pequeños caen con fuerza en la
+    // forma «una frase titular y luego 3 puntos» ante
+    // casi cualquier instrucción de brevedad: es una
+    // tendencia real y común, no un fallo de la selección
+    // de estilo (el id se lee fresco de los ajustes
+    // persistidos en la cabecera y en la llamada de
+    // generación, una sola fuente, sin desync). La letra
+    // anterior permitía «bullet points» sin nada que la
+    // distinguiera de la plantilla estricta de resumen de
+    // abajo, y las dos acababan pareciendo la misma en la
+    // práctica. Esta va prosa primero y se aparta a
+    // propósito de esa forma, que queda reservada a
+    // «summary».
     systemPrompt:
       NIDO_IDENTITY +
-      "Answer in 2-3 short, direct " +
-      "sentences or a brief paragraph, no preamble. Do not default to a bulleted list " +
-      "or a single takeaway sentence followed by three bullet points — use bullets only " +
-      "when the content is genuinely a list of distinct items.",
-    styleReminder: "Keep it short: 2-3 sentences. No lists unless the question asks for one.",
+      "Reply briefly and directly: two or three short " +
+      "sentences, or one compact paragraph, with no introduction. Write prose by " +
+      "default — reach for a bulleted list only when the answer really is a list " +
+      "of separate items, and never open with a one-line takeaway followed by " +
+      "three bullet points: that shape belongs to the summary style.",
+    styleReminder:
+      "Short and direct: 2-3 sentences, in prose unless a list is truly needed.",
   },
   {
-    // Deliberately not called "Deep Research" or using 🔬 — that name/icon
-    // is reserved for the actual multi-pass "Deep Research Mode" toggle
-    // (src/services/orchestrator.ts), a different, independent feature.
-    // Using both for this single-pass response-style preset was confusing:
-    // turning on Deep Research Mode is NOT the same as picking this style,
-    // and vice versa (they compose — Deep Research Mode still uses
-    // whichever style is selected here for its synthesis step).
+    // No se llama «Deep Research» ni usa 🔬 a propósito:
+    // ese nombre y ese icono son del interruptor de
+    // investigación profunda de varias pasadas
+    // (src/services/orchestrator.ts), una función distinta
+    // e independiente. Usar los dos para este estilo de
+    // una pasada confundía: encender la investigación
+    // profunda NO es elegir este estilo, ni al revés (se
+    // componen: la investigación usa el estilo elegido
+    // aquí para su paso de síntesis).
     id: "detailed",
     label: "Thorough & Detailed",
     icon: "📚",
-    description: "Structured, thorough explanations with comparisons and reasoning.",
+    description: "In-depth explanations, structured, with comparisons and reasoning.",
     systemPrompt:
       NIDO_IDENTITY +
-      "Provide thorough, structured " +
-      "explanations with comparisons and evidence.",
+      "Give complete, well-organised " +
+      "explanations, developed with comparisons, evidence and examples.",
     styleReminder:
-      "Be thorough: 3-5 paragraphs that cover the key points in depth, with reasons, " +
-      "comparisons and examples. Don't repeat yourself.",
+      "Develop the answer fully: 3-5 paragraphs covering the main points in " +
+      "depth, with reasons, comparisons and examples, without repeating yourself.",
   },
   {
     id: "summary",
     label: "Executive Summary",
     icon: "📋",
-    description: "One top-line takeaway, then 3 key bullet points.",
+    description: "A one-line takeaway followed by 3 bullet points.",
     systemPrompt:
       NIDO_IDENTITY +
-      "Provide a 1-sentence top-line key takeaway followed by 3 short bullet " +
-      "points summarizing the answer.",
+      "Answer with a single-sentence headline takeaway first, then exactly " +
+      "three short bullet points carrying the essentials of the answer.",
     styleReminder:
-      "Use exactly this format and nothing else:\n" +
-      "<one-sentence key takeaway>\n- <point 1>\n- <point 2>\n- <point 3>",
+      "Follow this shape exactly, and nothing more:\n" +
+      "<the takeaway, in one sentence>\n- <first point>\n- <second point>\n- <third point>",
   },
   {
     id: "custom",
     label: "Custom",
     icon: "⚙️",
-    description: "Write your own system prompt.",
+    description: "Your own system prompt, used as written.",
     systemPrompt: "",
   },
 ];
@@ -111,5 +126,6 @@ export const DEFAULT_PERSONALITY_ID: PersonalityId = "succinct";
 export const MAX_TOKENS_OPTIONS = [256, 512, 1024, 2048] as const;
 
 export function getPersonality(id: PersonalityId): Personality {
-  return PERSONALITIES.find((p) => p.id === id) ?? PERSONALITIES[0];
+  const found = PERSONALITIES.find((p) => p.id === id);
+  return found ?? PERSONALITIES[0];
 }

@@ -20,6 +20,10 @@ export const MULTILINGUAL_EMBEDDING_ID = "multilingual-e5-small-q8";
 
 /** Packs whose vectors are built per embedding model: base id → model id → pack id. */
 const PACK_VARIANTS: Record<string, Record<string, string>> = {
+  "wiki-vital5": {
+    [DEFAULT_EMBEDDING_ID]: "wiki-vital5",
+    [MULTILINGUAL_EMBEDDING_ID]: "wiki-vital5-e5",
+  },
   "nido-esencial": {
     [DEFAULT_EMBEDDING_ID]: "nido-esencial",
     [MULTILINGUAL_EMBEDDING_ID]: "nido-esencial-e5",

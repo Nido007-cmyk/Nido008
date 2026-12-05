@@ -142,7 +142,6 @@ const FIXTURE_BGE: CatalogModel = {
     "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/main/bge-small-en-v1.5-q8_0.gguf",
   revision: "d32f8c040ea3b516330eeb75b72bcc2d3a780ab7",
   license: "MIT",
-  description: "33M, sentence embeddings for the local vector index. Default.",
   required: true,
 };
 const FIXTURE_E5: CatalogModel = {
@@ -155,7 +154,6 @@ const FIXTURE_E5: CatalogModel = {
   sourceUrl:
     "https://github.com/Nido007-cmyk/Nido/releases/download/knowledge-packs-v2/multilingual-e5-small-q8_0.gguf",
   license: "MIT",
-  description: "118M, multilingual sentence embeddings: search in Spanish, Portuguese and English.",
   required: false,
 };
 
@@ -233,19 +231,13 @@ describe("choosing the model", () => {
     expect((await m.activeEmbeddingModel()).id).toBe(DEFAULT_EMBEDDING_ID);
   });
 
-  it("single-variant packs map to themselves; the withdrawn Vital ids resolve to themselves with no model", () => {
-    // La fila de variantes del Vital salió con la retirada de sus
-    // entradas del catálogo (purga de la cadena legada, respaldo de
-    // VITAL-REEDICION-PREP §5.3): sin fila, sus ids se resuelven a sí
-    // mismos para todo modelo y no declaran modelo de vectores. Su
-    // vuelta (paso 8 de E5) re-asienta este caso a la forma de dos
-    // variantes.
-    expect(m.packIdForEmbedding("wiki-vital5", MULTILINGUAL_EMBEDDING_ID)).toBe("wiki-vital5");
+  it("Vital pack variant follows the model; single-variant packs map to themselves", () => {
+    expect(m.packIdForEmbedding("wiki-vital5", MULTILINGUAL_EMBEDDING_ID)).toBe("wiki-vital5-e5");
     expect(m.packIdForEmbedding("wiki-vital5", DEFAULT_EMBEDDING_ID)).toBe("wiki-vital5");
-    expect(m.packIdForEmbedding("wiki-vital5-e5", DEFAULT_EMBEDDING_ID)).toBe("wiki-vital5-e5");
+    expect(m.packIdForEmbedding("wiki-vital5-e5", DEFAULT_EMBEDDING_ID)).toBe("wiki-vital5");
     expect(m.packIdForEmbedding("corpus-standard", MULTILINGUAL_EMBEDDING_ID)).toBe("corpus-standard");
-    expect(m.embeddingIdForPack("wiki-vital5-e5")).toBeNull();
-    expect(m.embeddingIdForPack("wiki-vital5")).toBeNull();
+    expect(m.embeddingIdForPack("wiki-vital5-e5")).toBe(MULTILINGUAL_EMBEDDING_ID);
+    expect(m.embeddingIdForPack("wiki-vital5")).toBe(DEFAULT_EMBEDDING_ID);
     expect(m.embeddingIdForPack("corpus-full")).toBeNull();
   });
 

@@ -58,9 +58,15 @@ const fold = (s: string): string =>
     .replace(/[\u0300-\u036f]/g, "");
 
 /** Muletillas de arranque, espejo de IMPLICIT_LEAD_RE (rememberRouter)
- *  más las temporales que la preparación nombra («agora moro em…»). */
+ *  más las temporales que la preparación nombra («agora moro em…»).
+ *  El ORDEN de la familia «ah» manda (segunda auditoría de
+ *  Claude a PC, F-11): la alternancia prueba en orden y «ah»
+ *  ganaba a «ahora», pelando «ahora vivo en Sevilla» a «ora
+ *  vivo en Sevilla», que ningún marco casa — la pela rompía
+ *  TODOS los marcos tras «ahora», no solo el de residencia.
+ *  Las formas largas van delante de la corta. */
 const LEAD_FILLER_RE =
-  /^(?:(?:por\s+cierto|a\s+prop[oó]sito|oye|ah|bueno|tambi[eé]n|btw|by\s+the\s+way|also|oh|ali[aá]s|por\s+falar\s+nisso|ah[,!]?\s+e|tamb[eé]m|agora|ahora|now)[,.!:]?\s*)+/i;
+  /^(?:(?:por\s+cierto|a\s+prop[oó]sito|oye|ahora|ah[,!]?\s+e|ah|bueno|tambi[eé]n|btw|by\s+the\s+way|also|oh|ali[aá]s|por\s+falar\s+nisso|tamb[eé]m|agora|now)[,.!:]?\s*)+/i;
 
 /** Palabras que no firman un valor: artículos, copulas y rellenos temporales. */
 const SIG_STOP = new Set([
@@ -187,8 +193,34 @@ function birthdayValue(original: string, folded: string, lang: "es" | "en", fram
  */
 export function factAttribute(text: string): FactAttribute | null {
   const original = (text ?? "").trim().replace(/[.!]+$/, "");
-  const f = fold(original.replace(LEAD_FILLER_RE, "")).trim();
+  let f = fold(original.replace(LEAD_FILLER_RE, "")).trim();
   if (!f) return null;
+
+  // — Segunda auditoría (H-6, A-2): porte del lote 0.1.132 del
+  //   móvil (su A-3): la corrección con negación se reescribe a
+  //   su forma afirmativa antes de firmar. «Mi perro ya no se
+  //   llama Rex, se llama Toby» no instanciaba ningún marco (el
+  //   de mascota va anclado a «se llama» a secas), así que la
+  //   fila quedaba SIN clave con la frase negada entera por
+  //   contenido, y la corrección siguiente con un valor nuevo
+  //   ya no la cazaba: el contexto acababa afirmando dos
+  //   nombres. La reescritura deja el hecho en la forma que los
+  //   marcos ya firman, con el valor nuevo: la fila vuelve a
+  //   tener clave y cualquier corrección posterior la dirime
+  //   por atributo, como manda la doctrina de «gana lo último».
+  //   Las tres expresiones se pegan verbatim de la forma
+  //   servida del móvil, con la alternancia «se chama|chama-se»
+  //   de corrPt y el «anymore» obligatorio de corrEn (sin él no
+  //   hay reescritura: la corrección inglesa de afH se cierra
+  //   por la cláusula (B) de la vía medial, no por esta red).
+  //   El `let` de arriba es parte del pegado: las reescrituras
+  //   reasignan f, como en el móvil.
+  const corrEs = /^(.+?) ya no se llama\s+.+?,\s*se llama\s+(.+)$/.exec(f);
+  if (corrEs) f = `${corrEs[1]} se llama ${corrEs[2]}`;
+  const corrPt = /^(.+?) ja nao se chama\s+.+?,\s*(?:se chama|chama-se)\s+(.+)$/.exec(f);
+  if (corrPt) f = `${corrPt[1]} se chama ${corrPt[2]}`;
+  const corrEn = /^(.+?) (?:isn't|is not) called\s+.+?\s+anymore,\s*(?:he|she|it)'s called\s+(.+)$/.exec(f);
+  if (corrEn) f = `${corrEn[1]} is called ${corrEn[2]}`;
 
   // — Alergias: la sustancia va EN la clave; cada sustancia es su hecho.
   for (const re of ALLERGY_RES) {
@@ -230,8 +262,12 @@ export function factAttribute(text: string): FactAttribute | null {
     };
   }
 
-  // — Cumpleaños propio.
-  if (/^(?:mi|my|meu|minha) (?:cumpleanos|aniversario|birthday)\b/.test(f)) {
+  // — Cumpleaños propio. Segunda auditoría (paridad PT,
+  //   H-Δ3): porte del lote 0.1.132 del móvil (A-7): el
+  //   artículo PT opcional («o meu aniversário é…»), la misma
+  //   admisión de la partida 4 del acumulado en los demás
+  //   marcos.
+  if (/^(?:(?:o|a) )?(?:mi|my|meu|minha) (?:cumpleanos|aniversario|birthday)\b/.test(f)) {
     return {
       key: "birthday:self",
       value: birthdayValue(original, f, /^my/.test(f) ? "en" : "es", ["cumpleanos", "aniversario", "birthday"]),
@@ -239,24 +275,36 @@ export function factAttribute(text: string): FactAttribute | null {
     };
   }
 
-  // — Nombre de mascota por especie.
+  // — Nombre de mascota por especie. Porte del lote
+  //   0.1.132 del móvil (partidas 3 y 4 del acumulado;
+  //   F-08 de la auditoría de Claude a PC): la pierna PT
+  //   admite el artículo («o meu…»), la énclise
+  //   («chama-se») y «cão», las tres causas medidas de que
+  //   «o meu cão chama-se Toby» no firmara nada; y el
+  //   posesivo inglés va PEGADO («my dog's name is…»): la
+  //   forma anterior pedía un espacio antes de «'s» que el
+  //   texto real no trae y la alternativa era código
+  //   muerto. Con apóstrofo recto y tipográfico.
   const pet =
     /^mi (perro|perra|gato|gata) se llama\s+(.+)$/.exec(f) ??
-    /^my (dog|cat) (?:is called|is named|'s name is)\s+(.+)$/.exec(f) ??
-    /^(?:meu|minha) (cachorro|cachorra|gato|gata) se chama\s+(.+)$/.exec(f);
+    /^my (dog|cat)(?: (?:is called|is named)|['’]s name is)\s+(.+)$/.exec(f) ??
+    /^(?:(?:o|a) )?(?:meu|minha) (cachorro|cachorra|cao|gato|gata) (?:se chama|chama-se)\s+(.+)$/.exec(f);
   if (pet) {
-    const species = pet[1].startsWith("per") || pet[1] === "dog" || pet[1].startsWith("cachorr") ? "perro" : "gato";
+    const species = pet[1].startsWith("per") || pet[1] === "dog" || pet[1].startsWith("cachorr") || pet[1] === "cao" ? "perro" : "gato";
     const name = valueTokens(pet[2]).slice(0, 3).join(" ");
     if (!name) return null;
     return { key: `name:pet:${species}`, value: name, singleValued: true };
   }
 
-  // — Nombre propio.
+  // — Nombre propio. Segunda auditoría (paridad PT, H-Δ3):
+  //   porte del lote 0.1.132 del móvil (A-8): la énclise PT
+  //   («chamo-me») entra en la lista, como en la mascota.
   const selfName =
     /^me llamo\s+(.+)$/.exec(f) ??
     /^mi nombre es\s+(.+)$/.exec(f) ??
     /^my name is\s+(.+)$/.exec(f) ??
     /^me chamo\s+(.+)$/.exec(f) ??
+    /^chamo-me\s+(.+)$/.exec(f) ??
     /^meu nome e\s+(.+)$/.exec(f);
   if (selfName) {
     const name = valueTokens(selfName[1]).slice(0, 3).join(" ");
@@ -264,12 +312,50 @@ export function factAttribute(text: string): FactAttribute | null {
     return { key: "name:self", value: name, singleValued: true };
   }
 
+  // — Porte del lote 0.1.132 del móvil (auditoría n.º 2,
+  //   A-1/S-1; F-08 de la auditoría de Claude a PC): nombre
+  //   de una relación de VALOR ÚNICO (el cónyuge). No
+  //   existía marco de nombre de relación: la corrección
+  //   («mi esposa se llama Ana» → «…María») no firmaba y
+  //   las dos filas se servían juntas, en hechos y en
+  //   fichas. Solo cónyuge: hermano e hijo admiten varios
+  //   en la vida real y su convivencia puede ser correcta
+  //   (la ambigüedad legítima que la auditoría acotó); esas
+  //   relaciones quedan fuera a propósito. La clave lleva
+  //   el canon de REL_CANON. Entran también el posesivo
+  //   inglés pegado y la construcción «el nombre de…» /
+  //   «o nome de…», que no tenía marco en es ni en pt.
+  const relName =
+    /^mi (esposa|esposo|marido) se llama\s+(.+)$/.exec(f) ??
+    /^my (wife|husband)(?: (?:is called|is named)|['’]s name is)\s+(.+)$/.exec(f) ??
+    /^el nombre de mi (esposa|esposo|marido) es\s+(.+)$/.exec(f) ??
+    /^(?:(?:o|a) )?(?:meu|minha) (marido|esposa) (?:se chama|chama-se)\s+(.+)$/.exec(f) ??
+    /^o nome d(?:a|o) (?:meu|minha) (marido|esposa) e\s+(.+)$/.exec(f);
+  if (relName) {
+    const rel = REL_CANON[relName[1]] ?? relName[1];
+    const name = valueTokens(relName[2]).slice(0, 3).join(" ");
+    if (!name) return null;
+    return { key: `name:rel:${rel}`, value: name, singleValued: true };
+  }
+
   // — Residencia (solo primera persona). El valor con conjunción o
   //   verbo, o de más de 5 tokens, es frase compuesta: sin clave.
   const home =
     /^(?:yo )?vivo en\s+(.+)$/.exec(f) ??
     /^i live in\s+(.+)$/.exec(f) ??
-    /^(?:eu )?moro em\s+(.+)$/.exec(f);
+    /^(?:eu )?moro (?:em|no|na)\s+(.+)$/.exec(f) ??
+    // Porte del lote 0.1.132 del móvil (A-2): la mudanza,
+    // la forma natural de corregir una residencia, con la
+    // misma clave y la misma guarda de frase compuesta de
+    // abajo.
+    /^me mude a\s+(.+)$/.exec(f) ??
+    /^me he mudado a\s+(.+)$/.exec(f) ??
+    /^i moved to\s+(.+)$/.exec(f) ??
+    // Segunda auditoría de Claude a PC (F-11): la otra
+    // forma natural de la mudanza en inglés, con la misma
+    // clave y la misma guarda de frase compuesta.
+    /^i relocated to\s+(.+)$/.exec(f) ??
+    /^mudei(?:-me)? para\s+(.+)$/.exec(f);
   if (home) {
     const rawTokens = home[1].split(/[^a-z0-9]+/).filter(Boolean);
     if (rawTokens.length > 5 || rawTokens.some((w) => COMPOUND_TOKENS.has(w))) return null;
@@ -305,14 +391,22 @@ export function factAttribute(text: string): FactAttribute | null {
   // — Favorito por sustantivo: la clave lleva el sustantivo plegado
   //   (sin léxico entre idiomas: «plato» y «dish» no se resuelven);
   //   el valor sí usa el mini-léxico de colores.
+  //   Porte del lote 0.1.132 del móvil (A-9; F-08): la
+  //   grafía británica («favourite») entra en la pierna EN
+  //   y «colour» se canoniza a «color» al firmar la clave
+  //   — sin la canonización, la clave favorite:colour no
+  //   casaba con favorite:color y el par entre grafías
+  //   seguía conviviendo. La pierna PT admite el artículo
+  //   opcional, como los demás marcos.
   const fav =
     /^mi (\w+) favorit[oa] es\s+(.+)$/.exec(f) ??
-    /^my favorite (\w+) is\s+(.+)$/.exec(f) ??
-    /^(?:meu|minha) (\w+) favorit[oa] e\s+(.+)$/.exec(f);
+    /^my favou?rite (\w+) is\s+(.+)$/.exec(f) ??
+    /^(?:(?:o|a) )?(?:meu|minha) (\w+) favorit[oa] e\s+(.+)$/.exec(f);
   if (fav) {
     const value = signature(fav[2]);
     if (!value) return null;
-    return { key: `favorite:${fav[1]}`, value, singleValued: true };
+    const favNoun = fav[1] === "colour" ? "color" : fav[1];
+    return { key: `favorite:${favNoun}`, value, singleValued: true };
   }
 
   return null;

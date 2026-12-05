@@ -18,7 +18,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const sec = vi.hoisted(() => ({ available: false }));
 
 vi.mock("electron", () => ({
-  app: { getPath: () => "/tmp", on: () => undefined },
+  app: { getPath: () => "/tmp", getLocale: () => "es", on: () => undefined },
   powerMonitor: { on: () => undefined },
   safeStorage: {
     isEncryptionAvailable: () => sec.available,

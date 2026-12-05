@@ -39,8 +39,22 @@ vi.mock("../rag/embed.js", () => {
   };
 });
 
+// Unidad 19 (el reindexado): el conjunto de saltados de la
+// última pasada se siembra aquí; libraryDocs lo lee por
+// lastReembedSkipped() y la fila lo nombra. Sin siembra, el
+// conjunto va vacío y ninguna fila nombra saltados.
+const reembedSeed = vi.hoisted(() => ({ skipped: new Set<string>() }));
+vi.mock("../rag/reembed.js", () => ({
+  lastReembedSkipped: () => reembedSeed.skipped,
+}));
+
 import { importDocuments, type PickedDocumentFile } from "./documentImporter.js";
 import { listLibraryCollections } from "./libraryDocs.js";
+import {
+  countCollectionVectors,
+  createCustomCollection,
+  insertChunkWithoutEmbedding,
+} from "../rag/db.js";
 import { retrieve } from "../rag/retrieve.js";
 import { enforceStorageBudget } from "../rag/docStorageBudget.js";
 import {
@@ -152,6 +166,33 @@ describe("B-2 · los avisos de la importación viven en la fila de la Biblioteca
   }, 60_000);
 });
 
+describe("ronda 15 · H-1: la Biblioteca no lista lo incompleto", () => {
+  it("la fila incompleta no se lista y la completa sí, en la misma base", async () => {
+    const created = await importDocuments([write("visible.txt", longText("visible"))], "Visible");
+    // La mitad de una importación muerta: la fila que nace
+    // marcada (tras la cura de H-1) con un prefijo dentro.
+    await createCustomCollection({
+      id: "custom-a-medias",
+      name: "A medias",
+      sourceFilename: "medias.txt",
+      docCount: 1,
+      chunkCount: 5,
+      sizeBytes: 0,
+    });
+    await insertChunkWithoutEmbedding({
+      chunkId: "custom-a-medias-doc0-c0",
+      docId: "custom-a-medias-doc0",
+      title: "medias",
+      body: "prefijo de un documento que no terminó de entrar",
+      source: "medias.txt",
+      collectionId: "custom-a-medias",
+    });
+    const { rows } = await listLibraryCollections();
+    expect(rows.map((r) => r.id)).toContain(created.id);
+    expect(rows.map((r) => r.id)).not.toContain("custom-a-medias");
+  }, 60_000);
+});
+
 describe("D-14 · borrar la colección lo borra todo y la medida se libera", () => {
   it("fragmentos, vectores, huellas y avisos caen en la transacción; la pregunta queda sin fuentes", async () => {
     // Un lote con un fichero bueno y uno sin texto: la
@@ -180,5 +221,45 @@ describe("D-14 · borrar la colección lo borra todo y la medida se libera", () 
     const after = await listLibraryCollections();
     expect(after.rows).toEqual([]);
     expect(after.totalBytes).toBe(0);
+  }, 60_000);
+});
+
+describe("unidad 19 · los saltados del reindexado se nombran en la fila", () => {
+  it("la fila trae skippedVectors desde el conjunto de la última corrida, y cero sin conjunto", async () => {
+    const created = await importDocuments([write("manual.txt", longText("caldera"))], "Manual");
+    // Dos trozos sin vector dentro de la colección, como los
+    // dejaría una pasada que los saltó por su contenido: su
+    // texto se busca por palabras, pero no por significado.
+    await insertChunkWithoutEmbedding({
+      chunkId: "manual-saltado-1",
+      docId: "manual-doc0",
+      title: "manual",
+      body: "trozo que el tokenizador rechazó una y otra vez",
+      source: "manual.txt",
+      collectionId: created.id,
+    });
+    await insertChunkWithoutEmbedding({
+      chunkId: "manual-saltado-2",
+      docId: "manual-doc0",
+      title: "manual",
+      body: "otro trozo que el tokenizador rechazó una y otra vez",
+      source: "manual.txt",
+      collectionId: created.id,
+    });
+    const pending = (await countCollectionVectors(created.id)).pending;
+    expect(pending).toBeGreaterThanOrEqual(2);
+
+    // Sin conjunto sembrado: la fila no nombra saltados.
+    reembedSeed.skipped = new Set();
+    const cleanRow = (await listLibraryCollections()).rows.find((r) => r.id === created.id)!;
+    expect(cleanRow.pendingVectors).toBe(pending);
+    expect(cleanRow.skippedVectors).toBe(0);
+
+    // Con el conjunto de la última corrida: cuentan los dos
+    // suyos; el id ajeno a la colección, no.
+    reembedSeed.skipped = new Set(["manual-saltado-1", "manual-saltado-2", "de-otra-coleccion"]);
+    const row = (await listLibraryCollections()).rows.find((r) => r.id === created.id)!;
+    expect(row.pendingVectors).toBe(pending);
+    expect(row.skippedVectors).toBe(2);
   }, 60_000);
 });

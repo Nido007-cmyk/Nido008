@@ -94,6 +94,7 @@ vi.mock("electron", () => ({
     getPath: (_name: string) => harness.userData,
     getAppPath: () => harness.userData,
     getVersion: () => "0.1.0",
+    getLocale: () => "es",
     on: () => undefined,
     relaunch: () => {
       harness.relaunched += 1;
@@ -152,7 +153,7 @@ type PreviewReply = {
   entries?: string[];
   legacy?: boolean;
 };
-type RestoreReply = { ok: boolean; reason?: string; names?: string[]; legacy?: boolean };
+type RestoreReply = { ok: boolean; reason?: string; names?: string[]; message?: string; legacy?: boolean };
 type ExportReply = { ok: boolean; reason?: string; entries?: string[] };
 
 function call<T>(channel: string, args?: unknown): Promise<T> {
@@ -427,21 +428,110 @@ describe("Superficies de bóveda · restaurar por la superficie (S-1)", () => {
       expect(r.ok).toBe(false);
       expect(r.reason).toBe("orphans");
       expect(r.names).toEqual(["knowledge/nido_knowledge.db"]);
-      // El destino intacto se cobra tras reabrir, abajo:
-      // el intento desmontó la sesión, y sin sesión no
-      // hay lectura posible (fail-closed, como debe ser).
+      // El mensaje es el texto entero del núcleo, el de
+      // siempre (cura 4 de la ronda 2: el pre-vuelo lo
+      // nombra con las mismas palabras que el núcleo).
+      expect(r.message).toContain("el destino guarda bases que no vienen en el respaldo: knowledge/nido_knowledge.db");
     } finally {
       // El destino vuelve a su estado: la base sembrada se
       // aparta a mano, que es justo lo que el aviso manda.
       rmSync(knowledgePath, { force: true });
       rmSync(`${knowledgePath}.format.json`, { force: true });
     }
-    // El intento desmontó la sesión (el desmontaje va antes
-    // que la restauración, y el rechazo de huérfanas llega
-    // del núcleo): se reabre para los casos que siguen.
+    // Forma nueva de la cura 4: el rechazo llega en el
+    // pre-vuelo, ANTES del desmontaje, así que la sesión
+    // sigue viva y el destino se lee sin redesbloquear
+    // (la forma vieja desmontaba primero y el rechazo
+    // dejaba la casa cerrada por un error predecible).
+    expect(await noteTitles()).toEqual([NOTA_A]);
+  });
+
+  it("cura 4 de la ronda 2 · el rechazo por huérfanas llega en el pre-vuelo y la sesión queda viva", HEAVY, async () => {
+    const vaultDir = path.join(harness.userData, "vault");
+    const testSession = await VaultSession.unlock(vaultDir, [
+      new PasswordCustodyProvider(PASSWORD),
+    ]);
+    const knowledgePath = path.join(harness.userData, "knowledge", "nido_knowledge.db");
+    mkdirSync(path.dirname(knowledgePath), { recursive: true });
+    const db = openSecureDatabase(knowledgePath, testSession.dek);
+    db.close();
+    testSession.lock();
+    try {
+      const r = await call<RestoreReply>("nido:backup-restore", {
+        srcPath: backupV2,
+        backupPassword: BACKUP_PASSWORD,
+        vaultPassword: PASSWORD,
+        noticeAccepted: true,
+      });
+      expect(r.ok).toBe(false);
+      expect(r.reason).toBe("orphans");
+    } finally {
+      rmSync(knowledgePath, { force: true });
+      rmSync(`${knowledgePath}.format.json`, { force: true });
+    }
+    // Sin redesbloquear: un canal de la sesión responde
+    // ok acto seguido. Si el rechazo hubiera desmontado,
+    // esta lectura respondería locked y el caso caería.
+    expect(await noteTitles()).toEqual([NOTA_A]);
+    const boot = await call<{ vault: { unlocked: boolean } }>("nido:bootstrap");
+    expect(boot.vault.unlocked).toBe(true);
+  });
+
+  it("cargo 4 · P-B1: el restore rechazado por huérfanas asienta su desenlace y la foto lo sirve una vez", HEAVY, async () => {
+    const vaultDir = path.join(harness.userData, "vault");
+    const testSession = await VaultSession.unlock(vaultDir, [
+      new PasswordCustodyProvider(PASSWORD),
+    ]);
+    const knowledgePath = path.join(harness.userData, "knowledge", "nido_knowledge.db");
+    mkdirSync(path.dirname(knowledgePath), { recursive: true });
+    const db = openSecureDatabase(knowledgePath, testSession.dek);
+    db.close();
+    testSession.lock();
+    try {
+      const r = await call<RestoreReply>("nido:backup-restore", {
+        srcPath: backupV2,
+        backupPassword: BACKUP_PASSWORD,
+        vaultPassword: PASSWORD,
+        noticeAccepted: true,
+      });
+      expect(r.ok).toBe(false);
+      expect(r.reason).toBe("orphans");
+    } finally {
+      rmSync(knowledgePath, { force: true });
+      rmSync(`${knowledgePath}.format.json`, { force: true });
+    }
     const un = await call<{ ok: boolean }>("nido:vault-unlock", { password: PASSWORD });
     expect(un.ok).toBe(true);
-    expect(await noteTitles()).toEqual([NOTA_A]);
+    type BootOutcome = {
+      surgeryOutcome?: { gesture: string; reason: string; names?: string[] } | null;
+    };
+    const boot = await call<BootOutcome>("nido:bootstrap");
+    expect(boot.surgeryOutcome).toEqual({
+      gesture: "restore",
+      reason: "orphans",
+      names: ["knowledge/nido_knowledge.db"],
+    });
+    const boot2 = await call<BootOutcome>("nido:bootstrap");
+    expect(boot2.surgeryOutcome ?? null).toBeNull();
+  });
+
+  it("cargo 4 · P-B1: el restore con la contraseña del respaldo mala asienta su desenlace y la foto lo sirve una vez", HEAVY, async () => {
+    const r = await call<RestoreReply>("nido:backup-restore", {
+      srcPath: backupV2,
+      backupPassword: "esta-no-abre-el-respaldo",
+      vaultPassword: PASSWORD,
+      noticeAccepted: true,
+    });
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe("backup-password-wrong");
+    type BootOutcome = {
+      surgeryOutcome?: { gesture: string; reason: string; names?: string[] } | null;
+    };
+    const boot = await call<BootOutcome>("nido:bootstrap");
+    expect(boot.surgeryOutcome?.gesture).toBe("restore");
+    expect(boot.surgeryOutcome?.reason).toBe("backup-password-wrong");
+    const boot2 = await call<BootOutcome>("nido:bootstrap");
+    expect(boot2.surgeryOutcome ?? null).toBeNull();
   });
 
   it("restore de un v1 sin contraseña de respaldo: bueno, y el DTO previo a la salida declara legacy:true", HEAVY, async () => {
@@ -460,5 +550,49 @@ describe("Superficies de bóveda · restaurar por la superficie (S-1)", () => {
     // las dos notas de la escena.
     expect(await noteTitles()).toEqual([NOTA_A, NOTA_B].sort());
     expect(statSync(backupV1).size).toBeGreaterThan(0);
+  });
+
+  it("cura 4 de la ronda 2 · guarda: sin huérfanas, la restauración por el mismo manejador completa como hoy", HEAVY, async () => {
+    const relaunchedBefore = harness.relaunched;
+    const r = await call<RestoreReply>("nido:backup-restore", {
+      srcPath: backupV2,
+      backupPassword: BACKUP_PASSWORD,
+      vaultPassword: PASSWORD,
+      noticeAccepted: true,
+    });
+    expect(r.ok).toBe(true);
+    expect(r.legacy).toBe(false);
+    expect(harness.relaunched).toBe(relaunchedBefore + 1);
+    const un = await call<{ ok: boolean }>("nido:vault-unlock", { password: PASSWORD });
+    expect(un.ok).toBe(true);
+    expect(await noteTitles()).toEqual([NOTA_A]);
+  });
+
+  it("cura 6 de la ronda 2 · cuatro emoji no son ocho caracteres: el canal cuenta puntos de código como el proveedor", HEAVY, async () => {
+    // 4 emoji = 8 unidades UTF-16 pero 4 puntos de
+    // código: el conteo del proveedor (el que la
+    // envoltura impone) es el de puntos de código.
+    const dest = path.join(fixtureDir, "emoji4.nidbackup");
+    const r = await call<ExportReply>("nido:backup-export", {
+      destPath: dest,
+      backupPassword: "🔑🔑🔑🔑",
+    });
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe("backup-password-short");
+    expect(existsSync(dest)).toBe(false);
+  });
+
+  it("cura 6 de la ronda 2 · guarda: ocho emoji sí cierran un respaldo que verifica", HEAVY, async () => {
+    const dest = path.join(fixtureDir, "emoji8.nidbackup");
+    const r = await call<ExportReply>("nido:backup-export", {
+      destPath: dest,
+      backupPassword: "🔑🔑🔑🔑🔑🔑🔑🔑",
+    });
+    expect(r.ok).toBe(true);
+    const preview = await call<{ ok: boolean; version?: number }>("nido:backup-restore-preview", {
+      srcPath: dest,
+    });
+    expect(preview.ok).toBe(true);
+    expect(preview.version).toBe(2);
   });
 });

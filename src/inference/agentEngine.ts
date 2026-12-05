@@ -38,6 +38,7 @@ export const productionAgentEngine: AgentEngine = {
       samplingPreset: args.samplingPreset,
       timeoutMs: args.timeoutMs,
       signal: args.signal,
+      onTimeout: args.onTimeout,
       onToken: args.onToken,
       telemetryContext: args.telemetryContext,
       responseFormat: args.responseFormat,
@@ -55,6 +56,13 @@ export const productionSummarizeEngine: SummarizeEngine = {
       temperature: args.temperature,
       samplingPreset: args.samplingPreset,
     });
+  },
+  // #116: la reclamación del fondo sobre la fachada
+  // compartida (el resumen difiere si el motor está
+  // ocupado, en vez de encolarse tras la generación
+  // principal sin saber que espera).
+  tryClaim() {
+    return llamaEngine.tryClaimBackground();
   },
   hasEmbeddedChatTemplate() {
     return llamaEngine.hasEmbeddedChatTemplate();

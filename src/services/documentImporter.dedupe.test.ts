@@ -44,6 +44,7 @@ import {
 } from "./documentImporter.js";
 import {
   createCustomCollection,
+  markCustomCollectionComplete,
   getDb,
   insertChunkWithoutEmbedding,
   listCustomCollections,
@@ -411,6 +412,12 @@ describe("C-06: registro perezoso de lo ya importado antes de la cura", () => {
       source: "sopa.txt",
       collectionId: collId,
     });
+    // Ronda 15 (H-1): la precura es una colección asentada
+    // anterior a la cura — la migración la presume completa
+    // porque su conteo declarado casa con sus trozos (2 y 2);
+    // la siembra lo reproduce marcándola tras sembrar
+    // (adaptación de instrumento, Δ 0 casos).
+    await markCustomCollectionComplete(collId);
     const db = await getDb();
     const before = await db.getFirstAsync<{ n: number }>(
       "SELECT COUNT(*) AS n FROM custom_collection_docs",

@@ -246,13 +246,22 @@ export async function runPrePass(nowMs: number, deps: DispatchDeps): Promise<Pre
     const series = await getNotice(entry.id);
     if (!series || series.kind !== "birthday" || series.state !== "armed") continue;
     if (series.nextFireAt <= nowMs) continue;
-    await markPreFired(series.id, series.nextFireAt);
+    // Cura 15 de la ronda 2 (H-17): la marca va DESPUÉS de
+    // la entrega. El despacho principal persiste su fila
+    // antes del SO porque tiene fila; el previo no la
+    // tiene y su único estado es esta marca: marcar antes
+    // de entregar era perderlo sin rastro si el canal
+    // fallaba. Sin marca, la pasada siguiente lo reintenta
+    // mientras la ocurrencia principal no haya pasado, la
+    // condición que esta pasada ya cobra arriba.
     try {
       await deps.osSink(composeOsPayload(series, deps.vaultOpen && deps.showText, deps.texts));
     } catch {
-      // El canal del SO nunca tumba la pasada; el previo ya
-      // quedó marcado como entregado en la agenda.
+      // El canal del SO nunca tumba la pasada; el previo
+      // queda sin marcar y sin presentar.
+      continue;
     }
+    await markPreFired(series.id, series.nextFireAt);
     presented.push(series);
   }
   return { presented };

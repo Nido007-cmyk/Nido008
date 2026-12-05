@@ -5,15 +5,18 @@
  */
 
 /**
- * Adaptive routing Phase 2 — model profiles and presets. Configuration layer
- * only, independent from the UI (per the build plan) and from execution
- * (Phase 3/4 aren't built yet) — this module answers "given what's actually
- * downloaded on this device, which model fills each role", nothing more.
+ * Los perfiles de modelo y las configuraciones con
+ * nombre del enrutado adaptativo.
  *
- * Deliberately does not require three models. Per docs/ADAPTIVE_ROUTING.md
- * §3: only one generation model can be resident at a time, so a plan that
- * uses multiple roles executes them sequentially — this module doesn't
- * decide *when* to switch, only *what's available* to switch to.
+ * Es una capa de configuración: no ejecuta nada ni sabe
+ * de la superficie. Responde a una sola pregunta — con
+ * lo que de verdad está descargado en este aparato, qué
+ * modelo llena cada papel — y a ninguna otra. No decide
+ * cuándo se cambia de modelo: solo hay un modelo de
+ * generación residente a la vez y un plan con varios
+ * papeles los corre en serie; este módulo declara qué
+ * hay disponible para cambiar, y tampoco exige tres
+ * modelos para funcionar.
  */
 import { CatalogModel } from "../models/manifest.js";
 import { computeCompatibility, Compatibility } from "../models/compatibility.js";
@@ -25,7 +28,7 @@ export interface ModelProfile {
   modelId: string;
   role: ModelRole;
   enabled: boolean;
-  /** True if this came from an explicit user role assignment, false if auto-resolved. */
+  /** Cierto si viene de una asignación expresa de la persona; falso si se resolvió solo. */
   userOverride: boolean;
   estimatedMemoryMb?: number;
   estimatedTokensPerSecond?: number;
@@ -33,65 +36,78 @@ export interface ModelProfile {
 }
 
 /**
- * Which roles a preset actually uses, and whether each is required (the
- * preset is non-functional without it) or optional (skipped gracefully if
- * unavailable — see resolveModelForRole's fallback behavior). This is
- * config data, not execution logic: Phase 3's router decides *whether* to
- * take the retrieve/verify steps for a given query, this just declares
- * which roles that decision space includes.
+ * Qué papeles usa de verdad una configuración, y si cada
+ * uno es requerido (sin él la configuración no funciona)
+ * u opcional (se salta con gracia si no está disponible;
+ * ver la caída de resolveModelForRole). Es dato de
+ * configuración, no lógica de ejecución: el enrutador
+ * decide si una consulta toma los pasos de recuperar o
+ * verificar; esto solo declara qué papeles entran en ese
+ * espacio de decisión.
  */
 export interface PresetDefinition {
   id: RoutingPreset;
-  /** Roles this preset is allowed to use, and whether each is required or optional. */
+  /** Los papeles que la configuración puede usar, cada uno requerido u opcional. */
   roles: Partial<Record<ModelRole, "required" | "optional">>;
 }
 
+function preset(
+  id: RoutingPreset,
+  roles: PresetDefinition["roles"],
+): PresetDefinition {
+  return { id, roles };
+}
+
 export const PRESET_DEFINITIONS: Record<RoutingPreset, PresetDefinition> = {
-  simple: {
-    id: "simple",
-    // One model, minimal overhead — matches today's existing single-pass
-    // chat behavior almost exactly, deliberately, so picking "Simple" isn't
-    // a behavior change for someone who never touches routing settings.
-    roles: { general: "required" },
-  },
-  balanced: {
-    id: "balanced",
-    roles: { general: "required", fast: "optional", embedding: "optional" },
-  },
-  research: {
-    id: "research",
-    roles: { reasoning: "required", general: "optional", verifier: "optional", embedding: "optional" },
-  },
-  custom: {
-    id: "custom",
-    // No fixed roles — Custom's whole point is the user decides which
-    // roles are active; UI phase provides the actual enable/disable + model
-    // assignment controls. Kept intentionally empty here.
-    roles: {},
-  },
+  // Un modelo y el mínimo gasto: casa casi al carácter
+  // con la conducta de chat de una pasada que la app ya
+  // tenía, a propósito, para que elegir «Simple» no sea
+  // un cambio de conducta para quien nunca toca los
+  // ajustes de enrutado.
+  simple: preset("simple", { general: "required" }),
+  balanced: preset("balanced", {
+    general: "required",
+    fast: "optional",
+    embedding: "optional",
+  }),
+  research: preset("research", {
+    reasoning: "required",
+    general: "optional",
+    verifier: "optional",
+    embedding: "optional",
+  }),
+  // Sin papeles fijos: el sentido entero de «Custom» es
+  // que la persona decide qué papeles están activos; la
+  // fase de superficie trae los controles de encender,
+  // apagar y asignar el modelo. Aquí queda vacío a
+  // propósito.
+  custom: preset("custom", {}),
 };
 
-/** A model is "available" for routing purposes once it's actually on disk, not just in the catalog. */
+/** Un modelo cuenta como «disponible» para enrutar cuando está en disco, no solo en el catálogo. */
 export interface AvailableModel {
   model: CatalogModel;
   present: boolean;
 }
 
 /**
- * Resolves a role to a specific downloaded model.
+ * Resuelve un papel a un modelo descargado concreto.
  *
- * Resolution order:
- * 1. User's explicit override for this role, if it's present on disk.
- * 2. A curated MODEL_CATALOG entry whose capabilities.roles includes this
- *    role, if present on disk.
- * 3. Graceful fallback: the currently-active/default LLM, if any LLM is
- *    present — matches the plan's "a user with one suitable model should
- *    still have a functional app" requirement. The fallback is flagged
- *    (userOverride: false, and the caller can tell it wasn't a real match
- *    via the returned model's capabilities not listing this role) so it's
- *    visible in debug/UI, never silent.
- * 4. Nothing available: returns an explicit disabled profile, never throws
- *    and never routes to a model that isn't actually on disk.
+ * El orden de resolución:
+ * 1. La asignación expresa de la persona para este
+ *    papel, si ese modelo está en disco.
+ * 2. Una entrada curada del catálogo cuyas capacidades
+ *    declaren este papel, si está en disco.
+ * 3. La caída con gracia: el modelo activo o por defecto,
+ *    si hay alguno presente — quien tiene un solo modelo
+ *    apto sigue teniendo una app que funciona. La caída
+ *    va marcada (userOverride falso, y el modelo
+ *    devuelto no declara el papel en sus capacidades),
+ *    así que se ve en depuración y en superficie, nunca
+ *    es silenciosa.
+ * 4. Nada disponible: un perfil desactivado y explícito;
+ *    nunca lanza ni enruta a un modelo que no está en
+ *    disco.
  */
 export function resolveModelForRole(
   role: ModelRole,
@@ -100,32 +116,37 @@ export function resolveModelForRole(
   deviceRamBytes: number,
   fallbackModelId?: string
 ): ModelProfile {
-  const presentModels = available.filter((a) => a.present).map((a) => a.model);
-  const presentById = new Map(presentModels.map((m) => [m.id, m]));
-
-  const overrideId = overrides[role];
-  if (overrideId && presentById.has(overrideId)) {
-    const model = presentById.get(overrideId)!;
-    return toProfile(model, role, true, deviceRamBytes);
+  const onDisk = new Map<string, CatalogModel>();
+  for (const entry of available) {
+    if (entry.present) onDisk.set(entry.model.id, entry.model);
   }
 
-  const curated = presentModels.find((m) => m.capabilities?.roles.includes(role));
-  if (curated) {
-    return toProfile(curated, role, false, deviceRamBytes);
+  // Los intentos, en el orden de arriba: [modelo, es asignación expresa].
+  const attempts: Array<[CatalogModel | undefined, boolean]> = [
+    [overrides[role] ? onDisk.get(overrides[role]!) : undefined, true],
+    [[...onDisk.values()].find((m) => m.capabilities?.roles.includes(role)), false],
+    [fallbackModelId ? onDisk.get(fallbackModelId) : undefined, false],
+  ];
+  for (const [model, isOverride] of attempts) {
+    if (model) return toProfile(model, role, isOverride, deviceRamBytes);
   }
 
-  if (fallbackModelId && presentById.has(fallbackModelId)) {
-    const model = presentById.get(fallbackModelId)!;
-    return toProfile(model, role, false, deviceRamBytes);
-  }
-
-  return {
+  const disabled: ModelProfile = {
     modelId: "",
     role,
     enabled: false,
     userOverride: false,
     compatibilityStatus: "unknown",
   };
+  return disabled;
+}
+
+/** La memoria estimada de un modelo: la curada si la trae; si no, la del contexto que le cabe. */
+function memoryEstimateMb(model: CatalogModel, deviceRamBytes: number): number {
+  const curated = model.capabilities?.estimatedMemoryMb;
+  if (curated !== undefined) return curated;
+  const spec = contextSpecForModel(model, deviceRamBytes);
+  return Math.round(estimateContextBytes(spec).totalBytes / (1024 * 1024));
 }
 
 function toProfile(
@@ -134,24 +155,25 @@ function toProfile(
   userOverride: boolean,
   deviceRamBytes: number
 ): ModelProfile {
-  return {
+  const profile: ModelProfile = {
     modelId: model.id,
     role,
     enabled: true,
     userOverride,
-    estimatedMemoryMb:
-      model.capabilities?.estimatedMemoryMb ??
-      Math.round(estimateContextBytes(contextSpecForModel(model, deviceRamBytes)).totalBytes / (1024 * 1024)),
+    estimatedMemoryMb: memoryEstimateMb(model, deviceRamBytes),
     estimatedTokensPerSecond: model.capabilities?.estimatedTokensPerSecond,
     compatibilityStatus: computeCompatibility(model, deviceRamBytes),
   };
+  return profile;
 }
 
 /**
- * Resolves every role a preset needs into ModelProfiles. Required roles
- * that can't be resolved to any present model are still returned
- * (enabled: false) rather than omitted, so the caller can surface why the
- * preset isn't fully functional instead of silently missing a step.
+ * Resuelve a perfiles todos los papeles que una
+ * configuración necesita. Un papel requerido que no se
+ * puede resolver a ningún modelo presente se devuelve
+ * igualmente (enabled: false) en vez de omitirse, para
+ * que el llamante pueda enseñar por qué la configuración
+ * no está entera en vez de perder un paso en silencio.
  */
 export function buildModelProfiles(
   preset: RoutingPreset,
@@ -160,8 +182,12 @@ export function buildModelProfiles(
   deviceRamBytes: number,
   fallbackModelId?: string
 ): ModelProfile[] {
-  const definition = PRESET_DEFINITIONS[preset];
-  return Object.keys(definition.roles).map((role) =>
-    resolveModelForRole(role as ModelRole, available, overrides, deviceRamBytes, fallbackModelId)
-  );
+  const { roles } = PRESET_DEFINITIONS[preset];
+  const profiles: ModelProfile[] = [];
+  for (const role of Object.keys(roles) as ModelRole[]) {
+    profiles.push(
+      resolveModelForRole(role, available, overrides, deviceRamBytes, fallbackModelId),
+    );
+  }
+  return profiles;
 }

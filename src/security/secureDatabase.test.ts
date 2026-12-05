@@ -69,7 +69,7 @@ describe("función única de apertura y marcador (paso 2)", () => {
     expect(marker?.cipher).toBe("sqlcipher");
     expect(marker?.legacy).toBe(4);
     expect(marker?.pageSize).toBe(4096);
-    expect(marker?.libraryVersion).toBe("13.1.1");
+    expect(marker?.libraryVersion).toBe("13.2.0");
     const db = openSecureDatabase(dbPath, dek);
     const rows = db.prepare("SELECT cuerpo FROM notas ORDER BY id").all() as Array<{ cuerpo: string }>;
     expect(rows.map((r) => r.cuerpo)).toEqual([CANARIO_1, CANARIO_2, "Texto ordinario de relleno."]);

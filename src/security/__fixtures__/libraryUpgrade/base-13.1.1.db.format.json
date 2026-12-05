@@ -1,0 +1,10 @@
+{
+  "format": "nido-pc-db",
+  "version": 1,
+  "cipher": "sqlcipher",
+  "legacy": 4,
+  "pageSize": 4096,
+  "library": "better-sqlite3-multiple-ciphers",
+  "libraryVersion": "13.1.1",
+  "createdAt": "2026-11-25T14:39:55.704Z"
+}

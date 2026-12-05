@@ -29,6 +29,10 @@
  * (expo-sqlite, expo-file-system, keyManager).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // ---------------------------------------------------------------------------
 // Mundo falso (hoisted)
@@ -96,9 +100,16 @@ const fx = vi.hoisted(() => {
   return { DOC, files, runLog, versions, opens, makeDriver, reset };
 });
 
-import { makeFakeFsDriver, fixtureDekProvider } from "./dbTestHarness.js";
+import { makeFakeFsDriver, makeNodeSqliteHandle, fixtureDekProvider } from "./dbTestHarness.js";
 import { KnowledgeDbVersionError } from "../security/formatVersion.js";
-import { getDb, resetDatabase, setKnowledgeDbDekProvider, setKnowledgeDbTestDriver } from "./db.js";
+import * as dbAll from "./db.js";
+import {
+  getDb,
+  listCustomCollections,
+  resetDatabase,
+  setKnowledgeDbDekProvider,
+  setKnowledgeDbTestDriver,
+} from "./db.js";
 
 beforeEach(async () => {
   fx.reset();
@@ -152,5 +163,113 @@ describe("knowledge DB version contract (nido_knowledge.db)", () => {
     await expect(getDb()).rejects.toBeInstanceOf(KnowledgeDbVersionError);
     fx.versions.set("nido_knowledge.db", "1");
     await expect(getDb()).resolves.toBeDefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ronda 15 · H-1: la migración de la marca de completitud
+// sobre una base heredada (sin la columna), construida como
+// fichero — el patrón del describe B de db.schemaCensus:
+// la tabla en su forma anterior y los trozos por SQL, y la
+// apertura por el conductor de test con mango node:sqlite.
+// El discriminador de la reconciliación única es el conteo
+// de trozos: la sana declara los que tiene; la de a medias
+// declara cinco y guarda dos.
+// ---------------------------------------------------------------------------
+describe("ronda 15 · la marca de completitud sobre la base heredada", () => {
+  const dirs: string[] = [];
+
+  function legacyFile(): string {
+    const dir = mkdtempSync(join(tmpdir(), "nido-r15-heredada-"));
+    dirs.push(dir);
+    const path = join(dir, "heredada.db");
+    const raw = new DatabaseSync(path);
+    raw.exec(`
+      CREATE TABLE custom_collections (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        source_filename TEXT,
+        doc_count INTEGER NOT NULL DEFAULT 0,
+        chunk_count INTEGER NOT NULL DEFAULT 0,
+        size_bytes INTEGER NOT NULL DEFAULT 0,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE chunks (
+        chunk_id TEXT PRIMARY KEY,
+        doc_id TEXT NOT NULL,
+        title TEXT,
+        body TEXT,
+        source TEXT,
+        collection_id TEXT,
+        page INTEGER,
+        origen TEXT NOT NULL DEFAULT 'texto'
+      );
+      INSERT INTO custom_collections VALUES ('sana', 'Sana', 'sana.txt', 1, 2, 10, 1, 1000);
+      INSERT INTO custom_collections VALUES ('mitad', 'Mitad', 'mitad.txt', 1, 5, 10, 1, 2000);
+      INSERT INTO chunks (chunk_id, doc_id, title, body, source, collection_id)
+        VALUES ('s1', 'd1', 'sana', 'cuerpo sano uno', 'sana.txt', 'sana');
+      INSERT INTO chunks (chunk_id, doc_id, title, body, source, collection_id)
+        VALUES ('s2', 'd1', 'sana', 'cuerpo sano dos', 'sana.txt', 'sana');
+      INSERT INTO chunks (chunk_id, doc_id, title, body, source, collection_id)
+        VALUES ('m1', 'd2', 'mitad', 'prefijo uno', 'mitad.txt', 'mitad');
+      INSERT INTO chunks (chunk_id, doc_id, title, body, source, collection_id)
+        VALUES ('m2', 'd2', 'mitad', 'prefijo dos', 'mitad.txt', 'mitad');
+    `);
+    raw.close();
+    return path;
+  }
+
+  async function openLegacy(): Promise<void> {
+    const path = legacyFile();
+    setKnowledgeDbTestDriver({
+      dbDir: () => "file:///docs/SQLite/",
+      openDb: async () => makeNodeSqliteHandle(path),
+      exists: async () => true,
+      remove: async () => {},
+      rename: async () => {
+        throw new Error("rename no usado");
+      },
+      writeFile: async () => {
+        throw new Error("writeFile no usado");
+      },
+    });
+    await getDb();
+  }
+
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  it("con una colección heredada a medias, la apertura la marca 0 y el resolvedor la retira", async () => {
+    await openLegacy();
+    const collections = await listCustomCollections();
+    const mitad = collections.find((c) => c.id === "mitad");
+    expect((mitad as { importComplete?: boolean } | undefined)?.importComplete).toBe(false);
+    const resolver = (dbAll as unknown as Record<string, unknown>)["deleteIncompleteCollections"];
+    expect(typeof resolver).toBe("function");
+    const removed = await (resolver as (opts?: object) => Promise<number>)();
+    expect(removed).toBe(1);
+    expect((await listCustomCollections()).map((c) => c.id)).toEqual(["sana"]);
+    const db = await getDb();
+    const left = await db.getFirstAsync<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM chunks WHERE collection_id = 'mitad'",
+    );
+    expect(left?.n).toBe(0);
+  });
+
+  it("con una colección heredada sana, la apertura no la marca y sirve como antes", async () => {
+    await openLegacy();
+    const sana = (await listCustomCollections()).find((c) => c.id === "sana");
+    expect(sana).toBeDefined();
+    // No nace marcada: la presunción de la migración es
+    // «completa» y su conteo declarado casa con sus trozos.
+    expect((sana as { importComplete?: boolean } | undefined)?.importComplete).not.toBe(false);
+    expect(sana?.chunkCount).toBe(2);
+    const db = await getDb();
+    const rows = await db.getAllAsync<{ chunk_id: string }>(
+      "SELECT chunk_id FROM chunks WHERE collection_id = 'sana' ORDER BY chunk_id",
+    );
+    expect(rows.map((r) => r.chunk_id)).toEqual(["s1", "s2"]);
   });
 });

@@ -68,8 +68,10 @@ describe("el motor de OCR empaquetado", () => {
       "escaneado.pdf",
       makeScannedPdf(["El jarabe se toma dos veces al dia", "La cita es el martes a las nueve"]),
     );
-    const pages = await recognizeScannedPdfPages(uri, "es");
-    expect(pages).not.toBeNull();
+    const result = await recognizeScannedPdfPages(uri, "es");
+    expect(result).not.toBeNull();
+    expect(result?.scannedTotal).toBe(2);
+    const pages = result?.pages;
     expect(pages?.map((p) => p.pagina)).toEqual([1, 2]);
     expect(pages?.every((p) => p.origen === "ocr")).toBe(true);
     expect(flat(pages?.[0].texto ?? "")).toContain("jarabe");

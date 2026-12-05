@@ -76,11 +76,6 @@ export class VaultSession {
     this.#armIdleTimer();
   }
 
-  setIdleTimeoutMs(ms: number | null): void {
-    this.#idleTimeoutMs = ms;
-    this.#armIdleTimer();
-  }
-
   /**
    * Adopta una DEK nueva (rotación completada): la anterior se pone a
    * ceros antes de soltarla. Con la bóveda bloqueada, lanza.

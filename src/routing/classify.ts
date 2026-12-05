@@ -7,14 +7,23 @@
 import { TaskType } from "./types.js";
 
 /**
- * Deterministic, rule-based task classification - per the build plan,
- * explicitly NOT an LLM call ("do not initially ask an LLM to freely invent
- * a pipeline"). Heuristic and imperfect by nature (keyword/shape matching on
- * a short query string can't really "understand" intent), but deterministic
- * and testable, which is the actual requirement for Phase 3's router: same
- * input always produces the same plan.
+ * La clasificación de la tarea, por reglas deterministas.
+ *
+ * No es una llamada al modelo: pedirle al modelo que se
+ * invente la ruta sería lento, caro y distinto cada vez,
+ * y lo que esta puerta necesita es lo contrario — la
+ * misma entrada da siempre la misma clase, y la clase se
+ * puede probar en una batería. Es heurística por
+ * naturaleza (casar palabras y formas sobre una consulta
+ * corta no «entiende» la intención), y se acepta así: lo
+ * que se le pide es determinación y ser comprobable.
  */
-const PATTERNS: Array<{ type: TaskType; test: RegExp }> = [
+interface PatternRule {
+  type: TaskType;
+  test: RegExp;
+}
+
+const PATTERNS: PatternRule[] = [
   // Núcleo 3 · N-06 (auditoría 2026-11-01): gemelos es/pt de cada
   // patrón, con el inventario cerrado de la preparación. Solo
   // `translate` y `code` cambian CONDUCTA (están en
@@ -46,31 +55,38 @@ const PATTERNS: Array<{ type: TaskType; test: RegExp }> = [
   { type: "extract", test: /\b(extract|list all|pull out|find every)\b|\b(extrae|extraer|extraia|extrair)\b|\b(saca|lista|encuentra|liste|puxe)\s+todas\b/i },
 ];
 
-// Matches ONE greeting phrase, trailing punctuation only - not the whole
-// query. Anchored per-segment (see isGreeting below), not per-query: "hi,
-// can you compare X and Y" must NOT classify as greeting overall, but a
-// literal single phrase like "hi" must. Bilingual EN/ES: the app UI is
-// Spanish-first and "Hola" must not fall through to knowledge retrieval
-// (T-saludo-2026-10-06). Leading ¡/¿ allowed for Spanish usage ("¡Hola!").
+// Casa UNA frase de saludo, con su puntuación final y
+// nada más: no casa la consulta entera. El ancla es por
+// segmento (ver isGreeting), no por consulta: «hi, can you
+// compare X and Y» no debe salir saludo en conjunto, y un
+// «hi» a secas sí. Bilingüe EN/ES: la superficie de la app
+// es español primero y un «Hola» no puede caer a la
+// recuperación de conocimiento (T-saludo-2026-10-06). Se
+// admiten ¡ y ¿ iniciales, como se escriben en español.
 const GREETING_PHRASE_RE =
   /^[¡¿]?(hi|hello|hey|hey there|yo|sup|wake up|good (morning|afternoon|evening|night)|how(?:'s| is| are) it going|how are you|what'?s up|thanks?( you)?|thank you|bye|goodbye|see ya|see you|ok(ay)?|cool|nice|hola|buen(os|as) d[ií]as|buen d[ií]a|buenas (tardes|noches)|buenas|qu[eé] tal|c[oó]mo (est[aá]s|est[aá]|vas?|te va)|qu[eé] (pasa|hay|cuentas)|saludos|adi[oó]s|hasta luego|nos vemos|hasta pronto|gracias|muchas gracias|mil gracias|de nada)[!.?~]*$/i;
 
 /**
- * A query counts as a pure greeting if it's made up ENTIRELY of greeting
- * phrases - including a compound one like "hey, what's up?" (two phrases
- * joined by a comma), not just a single literal match. Splitting on common
- * connectors (comma/semicolon/"and") and requiring every resulting segment
- * to independently match GREETING_PHRASE_RE generalizes to any combination
- * of the known phrases without hardcoding each combination as its own
- * literal string - "hi, can you compare X and Y" still correctly fails,
- * since "can you compare X" isn't a greeting segment.
+ * Una consulta es saludo puro si está hecha ENTERA de
+ * frases de saludo, también compuesta: «hey, what's up?»
+ * son dos frases unidas por una coma, no una sola frase
+ * literal. Partir por los conectores comunes (coma, punto
+ * y coma, «and», «y») y exigir que cada segmento case por
+ * su cuenta generaliza a cualquier combinación de las
+ * frases conocidas sin escribir cada combinación como su
+ * propia cadena; y «hi, can you compare X and Y» sigue
+ * fallando, porque «can you compare X» no es un segmento
+ * de saludo.
  */
-function isGreeting(trimmed: string): boolean {
-  const segments = trimmed
-    .split(/[,;]|\band\b|\by\b/i)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
-  return segments.length > 0 && segments.every((seg) => GREETING_PHRASE_RE.test(seg));
+function isGreeting(text: string): boolean {
+  let segments = 0;
+  for (const raw of text.split(/[,;]|\band\b|\by\b/i)) {
+    const seg = raw.trim();
+    if (seg.length === 0) continue;
+    if (!GREETING_PHRASE_RE.test(seg)) return false;
+    segments += 1;
+  }
+  return segments > 0;
 }
 
 const CONVERSATION_RE =
@@ -106,10 +122,11 @@ const BARE_TIME_DATE_RE = new RegExp(
 );
 
 /**
- * A query counts as conversation (chit-chat) if it matches conversational
- * patterns about the assistant itself, jokes, or the BARE time/date
- * question (anchored set above) - things that never benefit from
- * knowledge-base retrieval.
+ * Una consulta es conversación si casa los patrones de
+ * charla sobre el propio asistente o de bromas, o la
+ * pregunta DESNUDA de hora/fecha del conjunto anclado de
+ * arriba: cosas que nunca ganan nada trayendo trozos de
+ * la base de conocimiento.
  */
 function isConversation(trimmed: string): boolean {
   return CONVERSATION_RE.test(trimmed) || BARE_TIME_DATE_RE.test(trimmed);
@@ -181,43 +198,54 @@ export function isCreativeRequest(query: string): boolean {
   return CREATIVE_RE.test((query ?? "").trim());
 }
 
+const LOOKUP_OPENING_RE = /^(who|what|when|where|which)\b/i;
+const RESEARCH_SIGNAL_RE =
+  /\b(research|analyze|analyse|investigate|explore|explain in depth)\b/i;
+
 export function classifyTask(query: string): TaskType {
   const trimmed = query.trim();
-  if (!trimmed) return "unknown";
+  if (trimmed.length === 0) return "unknown";
 
-  if (isGreeting(trimmed)) return "greeting";
-  if (isConversation(trimmed)) return "conversation";
-  if (CREATIVE_RE.test(trimmed)) return "conversation";
+  // Lo social primero: saludo, charla y creación no
+  // llegan nunca a los patrones de tarea.
+  const social: TaskType | null = isGreeting(trimmed)
+    ? "greeting"
+    : isConversation(trimmed) || CREATIVE_RE.test(trimmed)
+      ? "conversation"
+      : null;
+  if (social !== null) return social;
 
-  for (const { type, test } of PATTERNS) {
-    if (test.test(trimmed)) return type;
+  for (const rule of PATTERNS) {
+    if (rule.test.test(trimmed)) return rule.type;
   }
 
-  const wordCount = trimmed.split(/\s+/).length;
-  if (/^(who|what|when|where|which)\b/i.test(trimmed) && wordCount <= 12) {
-    return "lookup";
-  }
-  if (wordCount > 25 || /\b(research|analyze|analyse|investigate|explore|explain in depth)\b/i.test(trimmed)) {
-    return "research";
-  }
+  // Sin patrón: la forma de la pregunta decide entre la
+  // búsqueda puntual y la investigación, y el resto es
+  // el cajón de charla.
+  const words = trimmed.split(/\s+/).length;
+  if (words <= 12 && LOOKUP_OPENING_RE.test(trimmed)) return "lookup";
+  if (words > 25 || RESEARCH_SIGNAL_RE.test(trimmed)) return "research";
   return "chat";
 }
 
 /**
- * Whether local-knowledge-base retrieval is genuinely irrelevant for this
- * task type - shared between the (unwired) router and the live chat path
- * (`ChatScreen.tsx`) so the rule lives in exactly one place. A translation,
- * calculation, code request, pure greeting, or conversational chit-chat
- * doesn't get better by retrieving unrelated knowledge-base chunks; every
- * other task type (including the broad "chat" fallback, which also catches
- * real informational requests phrased as commands) still retrieves.
+ * Si la recuperación en la base local es de verdad
+ * irrelevante para esta clase de tarea. La regla vive en
+ * un solo sitio y la comparten el enrutador y la vía viva
+ * de chat: una traducción, una cuenta, una petición de
+ * código, un saludo puro o la charla no mejoran trayendo
+ * trozos sin relación; cualquier otra clase (también el
+ * cajón amplio de «chat», que recoge peticiones de
+ * información dichas como orden) sigue recuperando.
  */
+const RETRIEVAL_IRRELEVANT: ReadonlySet<TaskType> = new Set([
+  "calculate",
+  "translate",
+  "code",
+  "greeting",
+  "conversation",
+]);
+
 export function isRetrievalIrrelevant(taskType: TaskType): boolean {
-  return (
-    taskType === "calculate" ||
-    taskType === "translate" ||
-    taskType === "code" ||
-    taskType === "greeting" ||
-    taskType === "conversation"
-  );
+  return RETRIEVAL_IRRELEVANT.has(taskType);
 }

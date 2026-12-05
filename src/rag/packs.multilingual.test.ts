@@ -124,10 +124,16 @@ vi.mock("../models/packCatalog.js", async (importOriginal) => {
       "Introductions of Wikipedia's ~50,000 Vital Articles (level 5), searchable offline. ~164MB.",
     required: false,
   };
+  // Composición idempotente (dirimen de la parada de la tanda Vital):
+  // si el catálogo real ya trae una entrada con el id de la fixture,
+  // la fixture la sustituye en vez de duplicarla; con el catálogo en
+  // 18 (sin el Vital) la composición vale lo mismo que antes.
+  const sinFixture = <T extends { id: string }>(entries: readonly T[]): T[] =>
+    entries.filter((e) => e.id !== vitalFixture.id);
   return {
     ...real,
-    PACK_CATALOG: [...real.PACK_CATALOG, vitalFixture],
-    CORPUS_CATALOG: [...real.CORPUS_CATALOG, vitalFixture],
+    PACK_CATALOG: [...sinFixture(real.PACK_CATALOG), vitalFixture],
+    CORPUS_CATALOG: [...sinFixture(real.CORPUS_CATALOG), vitalFixture],
   };
 });
 

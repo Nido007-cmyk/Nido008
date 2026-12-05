@@ -56,6 +56,20 @@
  *   la conducta de asentamiento de los gestos conserva su
  *   forma: la cura no la reescribe ni deja una puerta sin
  *   sellar.
+ *
+ * Sucesión (cargo 3 de la cadena pre-E12, dirimen
+ * H-1 × UI-15, 2026-11-25): el caso de guarda fijaba
+ * como aserción de fuente el literal viejo del
+ * nacimiento del error de carga, `setLoadError({ id,
+ * message:`; el dirimen del coordinador sustituye ese
+ * nacimiento por la forma reconciliada — la cara
+ * nombra por el mapa en el campo `note`, nacido de
+ * `loadErrorText`, y el crudo queda en `message` solo
+ * para el gesto de detalle — y la guarda cobra ahora
+ * la forma nueva, `setLoadError({ id, note:`. La
+ * sustancia de la guarda no cambia: el asentamiento
+ * conserva su forma y no hay un tercer escritor; la
+ * forma nueva es la gobernada por el dirimen.
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -71,6 +85,7 @@ vi.mock("electron", () => ({
     getPath: (_name: string) => harness.userData,
     getAppPath: () => harness.userData,
     getVersion: () => "0.1.0",
+    getLocale: () => "es",
     on: () => undefined,
   },
   BrowserWindow: {
@@ -395,7 +410,7 @@ describe.skipIf(SCENE_OFF)("AU-2 · la vista no aplica fotos viejas sobre operac
     const load = tabSrc.slice(loadStart, loadEnd);
     expect(load).toContain("setLoadError(null)");
     expect(load).toContain("void refresh();");
-    expect(load).toContain("setLoadError({ id, message:");
+    expect(load).toContain("setLoadError({ id, note: loadErrorText(");
     const gestureBounds: Array<[string, string]> = [
       ["const download = async (id: string) => {", "const discard = async"],
       ["const discard = async (id: string) => {", "const load = async"],

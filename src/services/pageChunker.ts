@@ -28,7 +28,7 @@
  * vive aquí porque el ancla lo envuelve.
  */
 
-const CHARS_PER_TOKEN = 4; // rough English-text heuristic, no tokenizer on-device
+const CHARS_PER_TOKEN = 4; // heurística aproximada para texto en inglés, sin tokenizador en el dispositivo
 export const CHUNK_CHARS = 500 * CHARS_PER_TOKEN;
 export const OVERLAP_CHARS = 50 * CHARS_PER_TOKEN;
 

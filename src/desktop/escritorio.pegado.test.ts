@@ -39,7 +39,7 @@ describe("escritorio.pegado · el gesto y sus tres materias", () => {
   it("el texto pegado entra como texto, entero y sin tocar", () => {
     const m = P();
     const r = m.acceptPaste({ text: "  una frase con  espacios  " });
-    expect(r).toEqual({ kind: "text", text: "  una frase con  espacios  " });
+    expect(r).toEqual({ kind: "text", text: "  una frase con  espacios  ", rejected: [] });
   });
 
   it("la imagen pegada entra como adjunto de su clase", () => {
@@ -64,8 +64,47 @@ describe("escritorio.pegado · el gesto y sus tres materias", () => {
 
   it("un pegado sin contenido útil no cambia nada: ni texto, ni adjunto, ni error", () => {
     const m = P();
-    expect(m.acceptPaste({})).toEqual({ kind: "none" });
-    expect(m.acceptPaste({ text: "" })).toEqual({ kind: "none" });
+    expect(m.acceptPaste({})).toEqual({ kind: "none", rejected: [] });
+    expect(m.acceptPaste({ text: "" })).toEqual({ kind: "none", rejected: [] });
+  });
+
+  it("el fichero no soportado pegado se nombra en los rechazos, con su razón (A-1)", () => {
+    const m = P();
+    const ZIP = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+    const r = m.acceptPaste({ files: [{ name: "cosas.zip", bytes: ZIP }] });
+    expect(r.kind).toBe("none");
+    expect(r.rejected).toEqual([{ name: "cosas.zip", reason: "archive" }]);
+  });
+
+  it("la mezcla sano y malo entra el sano y nombra el malo (A-1)", () => {
+    const m = P();
+    const ZIP = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+    const r = m.acceptPaste({
+      files: [
+        { name: "nota.txt", bytes: TXT },
+        { name: "cosas.zip", bytes: ZIP },
+      ],
+    });
+    expect(r.kind).toBe("attachments");
+    if (r.kind === "attachments") {
+      expect(r.chips.length).toBe(1);
+      expect(r.chips[0].name).toBe("nota.txt");
+    }
+    expect(r.rejected).toEqual([{ name: "cosas.zip", reason: "archive" }]);
+  });
+
+  it("la imagen BMP pegada se nombra en los rechazos con su nombre sintetizado (A-1)", () => {
+    const m = P();
+    const BMP = new Uint8Array([0x42, 0x4d, 0x36, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0x00, 0x00, 0x00]);
+    const r = m.acceptPaste({ image: BMP });
+    expect(r.kind).toBe("none");
+    expect(r.rejected).toEqual([{ name: "imagen-pegada.png", reason: "unknown" }]);
+  });
+
+  it("el pegado vacío de verdad trae la lista de rechazos vacía (A-1)", () => {
+    const m = P();
+    expect(m.acceptPaste({}).rejected).toEqual([]);
+    expect(m.acceptPaste({ files: [] }).rejected).toEqual([]);
   });
 
   it("sin gesto no hay lectura: el preload no expone lectura del portapapeles y la única costura de la superficie es onPaste", () => {

@@ -33,7 +33,12 @@ import Database from "better-sqlite3-multiple-ciphers";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { renameDurable } from "./durableFs.js";
-import { FormatMarkerError, assertFormatMarkerCompatible, writeFormatMarker } from "./formatMarker.js";
+import {
+  FormatMarkerError,
+  assertFormatMarkerCompatible,
+  markerSealPending,
+  writeFormatMarker,
+} from "./formatMarker.js";
 
 export type SecureDb = Database.Database;
 
@@ -144,6 +149,17 @@ export function openSecureDatabase(dbPath: string, dek: Buffer): SecureDb {
         marker.pageSize,
         `el pageSize del marcador (${marker.pageSize}) no coincide con el de la base (${realPageSize})`,
       );
+    }
+    // BSMC: el sello de una base admitida se reescribe SOLO aquí,
+    // dentro de la puerta única, y solo ahora: la base ya abrió, ya
+    // verificó (lectura real + integrity_check) y su pageSize ya
+    // contrastó. Si algo de eso hubiera fallado, la función ya cerró
+    // y lanzó sin tocar el fichero: el marcador quedaría en su
+    // versión anterior y la base seguiría siendo de aquella versión
+    // a todos los efectos. La subida de sello es por base y perezosa,
+    // en su primera apertura con éxito bajo la librería vigente.
+    if (markerSealPending(marker)) {
+      writeFormatMarker(dbPath, realPageSize);
     }
   }
   if (!existed) {
@@ -597,7 +613,3 @@ export function deleteManagedDatabase(dir: string, name: string): void {
   rmSync(`${p.main}.format.json`, { force: true });
 }
 
-/** Lectura de bytes de un fichero (para huellas y barridos de canarios). */
-export function readFileBytes(p: string): Buffer {
-  return readFileSync(p);
-}

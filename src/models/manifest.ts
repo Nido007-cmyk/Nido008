@@ -79,16 +79,16 @@ export interface CatalogModel {
   /** Revisión fijada del publicador a la que se verificó la entrada. */
   revision?: string;
   license: string;
-  description: string;
   /** Debe estar presente para que la app se pueda usar; el modelo por defecto de su clase. */
   required: boolean;
   /**
-   * Which adaptive-routing roles this model is hand-curated as suitable
-   * for (see src/routing/types.ts's ModelCapabilities doc comment — a
-   * maintainer's judgment call based on parameter count/class, not a
-   * benchmark result). Absent/undefined for entries added before this field
-   * existed — routing resolution must treat "no capabilities" as "not yet
-   * assessed", never assume a role.
+   * Para qué roles del enrutado adaptativo está este modelo curado
+   * a mano como apto (el comentario de `ModelCapabilities`, en
+   * `src/routing/types.ts`): es juicio del mantenedor según el
+   * tamaño y la clase del modelo, no el resultado de ningún
+   * benchmark. Las entradas anteriores a este campo lo traen
+   * ausente, y la resolución de rutas lee «sin capacidades» como
+   * «aún no evaluado», nunca como un rol supuesto.
    */
   capabilities?: ModelCapabilities;
   /**
@@ -144,7 +144,6 @@ export const MODEL_CATALOG: CatalogModel[] = DESKTOP_CATALOG.map((entry) => ({
   sourceUrl: entry.sourceUrl,
   revision: entry.revision,
   license: entry.license,
-  description: entry.note,
   required: entry.kind === "embedding",
   capabilities: CURATED_CAPABILITIES[entry.id],
   arch: { nLayer: entry.arch.layers, nKvHeads: entry.arch.kvHeads, headDim: entry.arch.headDim },

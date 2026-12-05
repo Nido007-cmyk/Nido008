@@ -79,10 +79,6 @@ export function configureNoticeAgenda(cfg: NoticeAgendaConfig | null): void {
   config = cfg;
 }
 
-export function noticeAgendaConfigured(): boolean {
-  return config !== null;
-}
-
 const EMPTY: NoticeAgendaData = { entries: [], pending: [], preFiredFor: {} };
 
 /**
@@ -120,6 +116,29 @@ export async function readNoticeAgenda(): Promise<NoticeAgendaData> {
   } catch {
     return { entries: [], pending: [], preFiredFor: {} };
   }
+}
+
+/**
+ * El próximo vencimiento contra el que el reloj
+ * arma: el mínimo de las entradas que NO están ya
+ * anotadas en `pending`. Una entrada vencida y
+ * anotada ya despertó al reloj y ya tiene su
+ * asiento; armar contra ella otra vez es el bucle
+ * de la caza ronda 4 (la rama bloqueada no puede
+ * avanzar la entrada que la despierta, porque la
+ * agenda solo avanza cuando la base se escribe).
+ * Sin entradas armables, null: el reloj desarma y
+ * lo rearma el poke del desbloqueo, cuya pasada
+ * presenta lo anotado y sincroniza la agenda.
+ */
+export function nextArmDueAt(agenda: NoticeAgendaData): number | null {
+  const noted = new Set(agenda.pending);
+  let min: number | null = null;
+  for (const e of agenda.entries) {
+    if (noted.has(e.id)) continue;
+    if (min === null || e.nextFireAt < min) min = e.nextFireAt;
+  }
+  return min;
 }
 
 /** Escribe la agenda entera, atómico por renombre. */

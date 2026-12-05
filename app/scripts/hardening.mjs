@@ -116,24 +116,29 @@ const benchDir = path.join(appDir, "bench-results");
 // "net:<dirección>:<puerto>" para conexiones y envíos.
 //
 // Residuo firmado por D-3 en la tanda de arreglos de la carcasa
-// (2026-11-16): la maquinaria de actualización de componentes de
-// Chromium consulta redirector.gvt1.com al arrancar y abre su
-// conexión TLS, y ninguna de las dos palancas de la decisión la
-// apaga en Electron 45.3.3 (disable-component-update y
-// disable-background-networking, agotadas y medidas sobre la app
-// viva). El residuo es esa consulta y nada más: la pregunta al
-// resolvedor del sistema (198.19.0.1:53 en esta VM), el nombre
-// preguntado y su extremo :443 (198.18.205.53 es la dirección
-// sintética que el resolvedor de esta VM asigna al nombre; en
-// otra red el extremo llevará la dirección real del servicio).
-// El DoH integrado sí quedó apagado (ningún extremo :443 de
-// resolvedores de terceros en el censo). Cualquier destino nuevo
-// fuera de estos tres vuelve a poner el check en rojo.
-const ALLOWED_OUTBOUND_DESTINATIONS = [
-    "dns:redirector.gvt1.com",
-    "net:198.18.205.53:443",
-    "net:198.19.0.1:53"
-];
+// (2026-11-16) y RETIRADO por medición el 2026-12-04: la
+// maquinaria de actualización de componentes de Chromium
+// consultaba redirector.gvt1.com al arrancar y abría su conexión
+// TLS; las dos palancas de la decisión no lo apagaban en Electron
+// 45.3.3 y la tercera (el corrector de ventana) quedó excluida
+// como causa por medición. La cuarta palanca, aplicada en código
+// el 2026-12-04 (cura F-03 de la segunda auditoría de Claude), lo
+// apagó: la superficie de SESIÓN del corrector —
+// setSpellCheckerEnabled(false), setSpellCheckerLanguages([]) y
+// la URL de descarga de diccionarios a un destino que no resuelve
+// (installSessionSpellcheckOff en la carcasa, antes de crear
+// ventanas). El censo de cierre de la Fase A, sobre el paquete
+// reconstruido de la punta curada, midió el conjunto VACÍO en
+// todas sus piernas (banco outbound dos veces, primera
+// conversación en modo full bajo strace, y la corrida
+// independiente del verificador sobre otra copia con Xvfb y
+// extractor propios; en ninguna traza cruda aparece una sola
+// operación de la familia INET). Con el conjunto vacío, la
+// excepción de D-3 se retira y la lista vuelve a su forma de
+// nacimiento: vacía. Cualquier destino futuro vuelve a poner el
+// check en rojo, y esta lista solo vuelve a crecer con el residuo
+// que una decisión firmada nombre, con su nombre.
+const ALLOWED_OUTBOUND_DESTINATIONS = [];
 
 const results = [];
 function check(name, ok, detail = "") {
@@ -234,6 +239,20 @@ async function main() {
         /autoInstallOnAppQuit\s*=\s*(false|!1)/.test(mainBundle));
     check("verifyUpdateCodeSignature jamás en false (bundle principal)",
         !/verifyUpdateCodeSignature\s*[:=]\s*(false|!1)/.test(mainBundle));
+    // D-8 (enmienda, la guarda del censo del paquete): la
+    // comprobación de actualizaciones es una ruta de egreso
+    // con su productor en el registro de red. Sin fuente en
+    // el paquete no hay egreso que contar y el check pasa;
+    // el día que el paquete traiga app-update.yml junto a
+    // los recursos, el bundle principal tiene que traer el
+    // productor (su marca es la cadena del tipo,
+    // update_check, que el asentamiento deja como literal),
+    // o la construcción se rompe aquí y el paquete no sale
+    // con una tarjeta que mentiría por omisión.
+    const updateYmlPath = path.join(appDir, "release", "linux-unpacked", "resources", "app-update.yml");
+    check("fuente de actualización con su productor: si el paquete trae app-update.yml, el bundle principal trae el productor de la comprobación del registro de red",
+        !fs.existsSync(updateYmlPath) || mainBundle.includes("update_check"),
+        fs.existsSync(updateYmlPath) ? "app-update.yml presente junto a los recursos" : "sin app-update.yml en el paquete");
 
     // 2b · Ventana (VENTANA-LINUX-T14 §4.2, registros 3(a) y 8(a)+(c),
     // tanda 14): el censo de código sobre el mismo bundle principal.
@@ -298,6 +317,22 @@ async function main() {
     const builderConfig = fs.readFileSync(path.join(appDir, "electron-builder.ts"), "utf8");
     check("verifyUpdateCodeSignature ausente de la configuración de construcción",
         !builderConfig.includes("verifyUpdateCodeSignature"));
+
+    // Vigilancia de la política de datos al desinstalar
+    // (E12, cura C-4): el constructor no borra datos por su
+    // cuenta (C-1) y la entrada de producción deja userData
+    // dentro de la carpeta declarada antes de que ninguna
+    // pieza la lea (C-2: presencia, destino y orden).
+    const mainEntry = fs.readFileSync(path.join(appDir, "electron", "index.ts"), "utf8");
+    const setPathAt = mainEntry.indexOf('setPath("userData"');
+    check("E12-DATOS: la desinstalación no borra datos por defecto y userData vive en la carpeta declarada",
+        /deleteAppDataOnUninstall:\s*false/.test(builderConfig) &&
+        !/deleteAppDataOnUninstall:\s*true/.test(builderConfig) &&
+        setPathAt >= 0 &&
+        mainEntry.includes("LOCALAPPDATA") &&
+        /join\([^)]*"NIDO"\)/.test(mainEntry) &&
+        setPathAt < mainEntry.indexOf("installServices()"),
+        `setPath en ${setPathAt}`);
 
     check("CARCASA-BANCO-FUERA: el bundle principal de producción no contiene NIDO_BENCH",
         !mainBundle.includes("NIDO_BENCH"));
@@ -466,12 +501,25 @@ async function main() {
         const query = probe.permissions?.query ?? {};
         const permissionNames = ["microphone", "camera", "geolocation", "notifications", "midi", "clipboard-read"];
         // E9 paso 1: «media» es el único permiso de la allowlist
-        // (para el dictado, y solo desde su gesto); el micrófono
-        // puede leerse granted y es el único que puede. Todo lo
-        // demás sigue denegado por defecto.
-        check("S-PERM: ningún permiso consultado se lee granted salvo el micrófono (media, E9)",
-            permissionNames.every((name) => query[name] != null && (name === "microphone" || query[name] !== "granted")),
+        // (para el dictado, y solo desde su gesto). Dirimen del
+        // hallazgo F (reempaque, 2026-11-28): la letra de este
+        // check se ajusta a su verdad medible — la consulta no
+        // distingue la captura (el manejador de comprobación
+        // recibe solo el nombre del permiso, y micrófono y
+        // cámara se resuelven juntos por «media», medido por
+        // la sonda anticipada de S-PERM), así que las dos caras
+        // consultables del único permiso pueden leerse granted;
+        // la guarda vive en la petición, por mediaTypes, y es
+        // el check compañero de debajo quien la cobra. Esta
+        // letra nueva solo es honesta con la guarda y el
+        // compañero en su sitio: re-letrar sin ellos sería
+        // rebajar el check para que pase.
+        check("S-PERM: ningún permiso consultado se lee granted salvo el micrófono y la cámara, las dos caras consultables del único permiso «media» (E9)",
+            permissionNames.every((name) => query[name] != null && (name === "microphone" || name === "camera" || query[name] !== "granted")),
             permissionNames.map((name) => `${name}=${query[name]}`).join(", "));
+        check("S-PERM: la captura de vídeo se deniega en petición (la guarda de mediaTypes de la carcasa)",
+            probe.permissions?.getUserMediaVideoError === "NotAllowedError",
+            `vídeo: ${probe.permissions?.getUserMediaVideoError}, audio: ${probe.permissions?.getUserMediaError}`);
         check("S-PERM: notificaciones denegadas y getUserMedia ya no muere por permiso (media concedido; en el banco sin micrófono muere por dispositivo)",
             probe.permissions?.notificationRequest === "denied" &&
             probe.permissions?.getUserMediaError != null &&

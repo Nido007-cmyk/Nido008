@@ -8,7 +8,7 @@
     "@tesseract.js-data/eng": "1.0.0",
     "@tesseract.js-data/por": "1.0.0",
     "@tesseract.js-data/spa": "1.0.0",
-    "better-sqlite3-multiple-ciphers": "13.1.1",
+    "better-sqlite3-multiple-ciphers": "13.2.0",
     "classnames": "^2.5.1",
     "electron-updater": "7.0.0-alpha.13",
     "highlight.js": "^11.12.0",

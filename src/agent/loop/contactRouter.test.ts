@@ -307,6 +307,47 @@ describe("runContactAction", () => {
     expect(out.response).toContain("“find_contact” tool is turned off");
   });
 
+  // Curas #115 (auditoría profunda, H-5): la línea de «desactivada» de
+  // este enrutador no la ejercía ninguna batería: si regresara a la
+  // casa vieja, la suite entera seguiría verde. Los tres casos afirman
+  // la frase ENTERA asentada (con «find_contact» rendido), uno por
+  // idioma; nacen verdes y quedan como guardas permanentes.
+  it("find_contact apagada: la frase entera de desactivada, en español", async () => {
+    const { d, searched } = deps({
+      contacts: [{ name: "Ana", phones: ["1"] }],
+      isDisabled: (t) => t === "find_contact",
+    });
+    const out = await runContactAction({ kind: "find", query: "Ana", lang: "es" }, d);
+    expect(searched).toHaveLength(0);
+    expect(out.response).toBe(
+      "La herramienta «find_contact» está desactivada. Puedes activarla en Ajustes, en los permisos del agente."
+    );
+  });
+
+  it("find_contact apagada: la frase entera de desactivada, en inglés", async () => {
+    const { d, searched } = deps({
+      contacts: [{ name: "Ana", phones: ["1"] }],
+      isDisabled: (t) => t === "find_contact",
+    });
+    const out = await runContactAction({ kind: "find", query: "Ana", lang: "en" }, d);
+    expect(searched).toHaveLength(0);
+    expect(out.response).toBe(
+      "The “find_contact” tool is turned off. You can turn it on in Settings, in the agent permissions."
+    );
+  });
+
+  it("find_contact apagada: la frase entera de desactivada, en portugués", async () => {
+    const { d, searched } = deps({
+      contacts: [{ name: "Ana", phones: ["1"] }],
+      isDisabled: (t) => t === "find_contact",
+    });
+    const out = await runContactAction({ kind: "find", query: "Ana", lang: "pt" }, d);
+    expect(searched).toHaveLength(0);
+    expect(out.response).toBe(
+      "A ferramenta “find_contact” está desativada. Você pode ativá-la nos Ajustes, nas permissões do agente."
+    );
+  });
+
   it("SMS: resuelve el número y lo enseña para escribir desde el teléfono (sin despachar nada)", async () => {
     const { d } = deps({ contacts: [{ name: "Ana", phones: ["555 000 1111"] }] });
     const out = await runContactAction(

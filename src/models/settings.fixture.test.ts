@@ -16,6 +16,14 @@
  * the REAL read path — the fixture, not an in-memory imitation, is the
  * input under test.
  *
+ * E13 note (2026-11-26): the reader/writer vehicle was setThemeId when
+ * the corpus was captured; themeId retired in the dead-letter opening
+ * (no surface reads it on PC), so the vehicle is now getFontScale /
+ * setFontScale, an accessor of the same shape with a constant default.
+ * The fixture BYTES are untouched historical artifacts: their themeId
+ * now rides as a tolerated unknown key, which is part of what this
+ * corpus exists to prove.
+ *
  * Encoded L1 semantics (do not "fix" here):
  * - v1 / pre-L1-no-field / v1+unknown-keys → ACCEPT (grandfathering of
  *   field-less files is the deliberate L1 deviation, documented not fixed).
@@ -56,7 +64,7 @@ vi.mock("../security/fileSystem.js", () => ({
 }));
 
 import { SettingsVersionError } from "../security/formatVersion.js";
-import { getThemeId, setThemeId } from "./settings.js";
+import { getFontScale, setFontScale } from "./settings.js";
 
 const SETTINGS_PATH = `${fx.DOC}settings.json`;
 
@@ -72,7 +80,7 @@ beforeEach(() => {
 describe("settings.json fixture corpus — longevity contract", () => {
   it("v1 fixture opens with current code → ACCEPT", async () => {
     seedFixture("settings.v1.json");
-    await expect(getThemeId()).resolves.toBe("daylight");
+    await expect(getFontScale()).resolves.toBe("standard");
   });
 
   it("pre-L1 fixture (no format_version field) → ACCEPT as v1 (documented grandfathering)", async () => {
@@ -80,8 +88,8 @@ describe("settings.json fixture corpus — longevity contract", () => {
     // stamped on next write — literal fail-closed would brick every
     // existing install on update with no recovery path.
     seedFixture("settings.pre-l1.json");
-    await expect(getThemeId()).resolves.toBe("daylight");
-    await setThemeId("nightgarden");
+    await expect(getFontScale()).resolves.toBe("standard");
+    await setFontScale("large");
     expect(JSON.parse(fx.files.get(SETTINGS_PATH) ?? "null")).toMatchObject({
       format_version: 1,
     });
@@ -89,23 +97,23 @@ describe("settings.json fixture corpus — longevity contract", () => {
 
   it("v1 fixture with unknown extra keys → ACCEPT (forward tolerance preserved)", async () => {
     seedFixture("settings.unknown-keys.v1.json");
-    await expect(getThemeId()).resolves.toBe("daylight");
+    await expect(getFontScale()).resolves.toBe("standard");
   });
 
   it("v99 fixture → REJECT with SettingsVersionError (exact named error)", async () => {
     seedFixture("settings.v99.json");
-    const err = await getThemeId().catch((e) => e);
+    const err = await getFontScale().catch((e) => e);
     expect(err).toBeInstanceOf(SettingsVersionError);
     expect((err as Error).name).toBe("SettingsVersionError");
   });
 
   it("v2 fixture (newer than this reader) → REJECT with SettingsVersionError", async () => {
     seedFixture("settings.v2.json");
-    await expect(getThemeId()).rejects.toBeInstanceOf(SettingsVersionError);
+    await expect(getFontScale()).rejects.toBeInstanceOf(SettingsVersionError);
   });
 
   it("corrupt version value → REJECT with SettingsVersionError", async () => {
     seedFixture("settings.corrupt-version.json");
-    await expect(getThemeId()).rejects.toBeInstanceOf(SettingsVersionError);
+    await expect(getFontScale()).rejects.toBeInstanceOf(SettingsVersionError);
   });
 });

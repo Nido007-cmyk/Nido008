@@ -29,6 +29,8 @@ export interface ReembedProgress {
   done: number;
   total: number;
   running: boolean;
+  /** Trozos saltados en la corrida por lanzar por su contenido (unidad 19). */
+  skipped: number;
 }
 
 const BATCH = 24;
@@ -36,7 +38,30 @@ const BATCH = 24;
 type Listener = (p: ReembedProgress) => void;
 const listeners = new Set<Listener>();
 let current: Promise<ReembedProgress> | null = null;
-let last: ReembedProgress = { done: 0, total: 0, running: false };
+let last: ReembedProgress = { done: 0, total: 0, running: false, skipped: 0 };
+
+/**
+ * El conjunto de trozos saltados de la última corrida completada,
+ * con el sello y la época a los que pertenece (unidad 19). Nace y
+ * muere en memoria: ninguna lista negra toca el disco, y la
+ * apertura siguiente rejuzga cada saltado con el tokenizador del
+ * modelo que esté cargado entonces.
+ */
+let lastSkipped: { sha: string; epoch: number; ids: ReadonlySet<string> } | null = null;
+const EMPTY_SKIPPED: ReadonlySet<string> = new Set();
+
+/**
+ * Los ids saltados en la última corrida completada, si esa corrida
+ * juzgó con el modelo cargado ahora y bajo la época de base
+ * vigente; bajo otro sello u otra época el conjunto no dice nada
+ * de este mundo y el lector devuelve vacío.
+ */
+export function lastReembedSkipped(): ReadonlySet<string> {
+  if (!lastSkipped) return EMPTY_SKIPPED;
+  if (lastSkipped.sha !== embeddingEngine.loadedModelSha256) return EMPTY_SKIPPED;
+  if (lastSkipped.epoch !== getDbEpoch()) return EMPTY_SKIPPED;
+  return lastSkipped.ids;
+}
 
 function emit(p: ReembedProgress) {
   last = p;
@@ -92,7 +117,7 @@ async function run(): Promise<ReembedProgress> {
   let done = counts.withVector;
   const total = counts.chunks;
   if (done >= total) {
-    emit({ done, total, running: false });
+    emit({ done, total, running: false, skipped: 0 });
     return last;
   }
   // M1 (crash nativo): con una generación en vuelo, este arranque no
@@ -101,20 +126,35 @@ async function run(): Promise<ReembedProgress> {
   // deuda sigue ahí y el siguiente arranque la recoge, como tras
   // cualquier parada.
   if (isNativeGateTaken()) return last;
-  emit({ done, total, running: true });
+  emit({ done, total, running: true, skipped: 0 });
+  // Unidad 19: los trozos que esta corrida salta por su contenido.
+  // El conjunto es de la corrida: la siguiente apertura los
+  // rejuzga todos, sin memoria entre aperturas.
+  const skipped = new Set<string>();
   let previousFirst: string | null = null;
   try {
     for (;;) {
       // Clear All Data or a model switch since we started: stop; the next
       // start picks up whatever is still missing.
       if (getDbEpoch() !== epoch || embeddingEngine.loadedModelSha256 !== sha) break;
-      const batch = await listChunksWithoutEmbedding(BATCH);
+      // La ventana descuenta los saltados de esta corrida: siguen
+      // sin vector y encabezan la lista por rowid, así que sin el
+      // descuento la tanda nunca vería más allá de ellos. La tanda
+      // sigue siendo de BATCH trozos frescos por rowid.
+      const batch = await listChunksWithoutEmbedding(BATCH + skipped.size);
       if (batch.length === 0) break;
+      const firstLive = batch.find((c) => !skipped.has(c.chunkId));
+      // Terminación (unidad 19): si la tanda ya no trae ningún
+      // trozo fuera de skipped, solo queda lo saltado en esta
+      // corrida: la pasada termina en vez de girar sobre ellos.
+      if (!firstLive) break;
       // A chunk that keeps coming back means its vector isn't being stored:
-      // stop instead of looping forever.
-      if (batch[0].chunkId === previousFirst) break;
-      previousFirst = batch[0].chunkId;
+      // stop instead of looping forever. La guarda se computa sobre
+      // el primer trozo NO saltado, para que las dos no se pisen.
+      if (firstLive.chunkId === previousFirst) break;
+      previousFirst = firstLive.chunkId;
       for (const chunk of batch) {
+        if (skipped.has(chunk.chunkId)) continue;
         // M1: si una generación arrancó a mitad de tanda, aparcarse
         // ANTES del siguiente embedding y reanudar cuando la puerta
         // se libere. La generación nunca espera a este bucle: cede
@@ -123,25 +163,56 @@ async function run(): Promise<ReembedProgress> {
           await waitForNativeGateFree();
           // La espera pudo cruzar un borrado total o un cambio de
           // modelo: revalidar con la misma regla del bucle exterior.
-          if (getDbEpoch() !== epoch || embeddingEngine.loadedModelSha256 !== sha) return finish(done, total);
+          if (getDbEpoch() !== epoch || embeddingEngine.loadedModelSha256 !== sha) return finish(done, total, skipped, sha, epoch);
         }
-        const vec = await embeddingEngine.embedPassage(`${chunk.title}\n${chunk.body}`);
-        if (embeddingEngine.loadedModelSha256 !== sha) return finish(done, total);
+        // Unidad 19: la captura por trozo envuelve SOLO esta
+        // llamada. Lo que lanza se clasifica con el par gobernado
+        // del importador (documentImporter.ts): lo ambiental
+        // («native embedding unavailable», «model not loaded») se
+        // relanza a la captura de pasada y para en silencio como
+        // hoy — el motor caído no es un trozo malo —; lo de
+        // contenido se salta, se cuenta y se nombra, y la tanda
+        // sigue con el siguiente trozo. Fuera de la captura
+        // quedan el control de sello, el false de la inserción y
+        // un lanzamiento de la propia inserción, que sigue
+        // parando la pasada: un error de escritura de la base no
+        // es envenenamiento por contenido.
+        let vec: Float32Array;
+        try {
+          vec = await embeddingEngine.embedPassage(`${chunk.title}\n${chunk.body}`);
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          if (/native embedding unavailable/i.test(msg) || /model not loaded/i.test(msg)) throw e;
+          skipped.add(chunk.chunkId);
+          console.warn(`[reembed] skipped ${chunk.chunkId}:`, msg);
+          continue;
+        }
+        if (embeddingEngine.loadedModelSha256 !== sha) return finish(done, total, skipped, sha, epoch);
         const ok = await insertEmbeddingForModel(chunk.chunkId, vec, sha, { lifecycleEpoch: epoch });
-        if (!ok) return finish(done, total);
+        if (!ok) return finish(done, total, skipped, sha, epoch);
         done += 1;
       }
-      emit({ done: Math.min(done, total), total, running: true });
+      emit({ done: Math.min(done, total), total, running: true, skipped: skipped.size });
     }
   } catch (e) {
     // Native embeddings unavailable, DB reset mid-run, etc.: stop quietly,
     // keyword search is unaffected and the next start retries.
     console.warn("[reembed] stopped:", e instanceof Error ? e.message : String(e));
   }
-  return finish(done, total);
+  return finish(done, total, skipped, sha, epoch);
 }
 
-function finish(done: number, total: number): ReembedProgress {
-  emit({ done: Math.min(done, total), total, running: false });
+function finish(
+  done: number,
+  total: number,
+  skipped: ReadonlySet<string>,
+  sha: string,
+  epoch: number,
+): ReembedProgress {
+  // La corrida completada deja su conjunto de saltados, sellado
+  // por su modelo y su época; una corrida nueva lo sustituye,
+  // nunca lo mezcla (unidad 19).
+  lastSkipped = { sha, epoch, ids: new Set(skipped) };
+  emit({ done: Math.min(done, total), total, running: false, skipped: skipped.size });
   return last;
 }

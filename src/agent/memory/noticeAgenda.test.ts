@@ -35,9 +35,11 @@ import { setAppStoreDekProvider, setAppStoreDir } from "../../security/appStore.
 import { closeDatabase } from "../../security/databaseManager.js";
 import {
   configureNoticeAgenda,
+  nextArmDueAt,
   readNoticeAgenda,
   syncNoticeAgenda,
   type NoticeAgendaCipher,
+  type NoticeAgendaData,
 } from "./noticeAgenda.js";
 import {
   armNotice,
@@ -244,5 +246,43 @@ describe("E8 paso 2 · la agenda de disparo", () => {
     } finally {
       setNoticeRuntimePoke(null);
     }
+  });
+});
+
+describe("Cura 1 de la ronda 4 · el suelo del armado salta lo ya anotado", () => {
+  const past = new Date(2027, 5, 8, 8, 0, 0, 0).getTime();
+  const future = new Date(2027, 5, 8, 10, 0, 0, 0).getTime();
+  const agenda = (
+    entries: Array<{ id: string; nextFireAt: number }>,
+    pending: string[],
+  ): NoticeAgendaData => ({
+    entries: entries.map((e) => ({ id: e.id, kind: "reminder" as const, nextFireAt: e.nextFireAt })),
+    pending,
+    preFiredFor: {},
+  });
+
+  it("el suelo salta lo anotado: con una vencida en pending y una futura, devuelve la futura", () => {
+    const a = agenda(
+      [
+        { id: "vencida", nextFireAt: past },
+        { id: "futura", nextFireAt: future },
+      ],
+      ["vencida"],
+    );
+    expect(nextArmDueAt(a)).toBe(future);
+  });
+
+  it("todo anotado desarma: sin entradas armables devuelve null", () => {
+    const a = agenda([{ id: "vencida", nextFireAt: past }], ["vencida"]);
+    expect(nextArmDueAt(a)).toBeNull();
+  });
+
+  it("guarda · lo vencido no anotado sigue armando a 0: devuelve su instante pasado", () => {
+    const a = agenda([{ id: "vencida", nextFireAt: past }], []);
+    expect(nextArmDueAt(a)).toBe(past);
+  });
+
+  it("guarda · la agenda vacía devuelve null, como el nextDueAt de hoy", () => {
+    expect(nextArmDueAt(agenda([], []))).toBeNull();
   });
 });

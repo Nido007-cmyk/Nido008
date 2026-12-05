@@ -56,6 +56,3 @@ export async function rejectAgentTask(id: string): Promise<boolean> {
   return true;
 }
 
-export async function pendingAgentTaskCount(): Promise<number> {
-  return pending.length;
-}

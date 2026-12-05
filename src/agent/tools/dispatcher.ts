@@ -21,6 +21,7 @@
  */
 
 import { LOCAL_TOOLS, type ToolDefinition } from "./manifest.js";
+import { TOOL_DESCRIPTIONS_I18N } from "./toolDescriptions.js";
 import {
   evaluateAction,
   type LabeledContent,
@@ -95,6 +96,14 @@ export interface DispatchOptions {
    * LOCAL_TOOLS (nunca sumado a él). Sin él, manda LOCAL_TOOLS.
    */
   catalog?: readonly ToolDefinition[];
+  /**
+   * Curas #115 (auditoría profunda, H-1): la lengua del turno. El
+   * texto del resultado «disabled» es una instrucción al modelo, que
+   * la traslada al usuario como ruta: va en su idioma. Opcional para
+   * no romper llamadores; sin ella manda «es», la lengua de la casa
+   * (el mismo fallo cerrado que describeToolCompact).
+   */
+  lang?: "es" | "en" | "pt";
 }
 
 /**
@@ -252,6 +261,23 @@ export async function dispatchToolCall(
   return (await dispatchToolCallDetailed(call, handlers, options)).text;
 }
 
+/**
+ * Curas #115 (auditoría profunda, H-1): la instrucción al modelo
+ * cuando invoca una herramienta apagada. Es la cuarta copia de la
+ * línea de «desactivada»: su cláusula de ruta es la asentada de los
+ * enrutadores («en Ajustes, en los permisos del agente» y gemelas,
+ * la casa que guarda el interruptor), en la lengua del turno. La
+ * letra entera la afirman los casos de dispatcher.test.ts.
+ */
+const DISABLED_TEXT: Record<"es" | "en" | "pt", (name: string) => string> = {
+  es: (name) =>
+    `La herramienta "${name}" está desactivada por el usuario. No la uses; dile al usuario que puede activarla en Ajustes, en los permisos del agente.`,
+  en: (name) =>
+    `The "${name}" tool is turned off by the user. Do not use it; tell the user they can turn it on in Settings, in the agent permissions.`,
+  pt: (name) =>
+    `A ferramenta "${name}" está desativada pelo usuário. Não a uses; diz ao usuário que pode ativá-la nos Ajustes, nas permissões do agente.`,
+};
+
 /** Resultado de un despacho con su estado (para rutas deterministas). */
 export interface DispatchOutcome {
   status: "executed" | "invalid" | "disabled" | "blocked" | "cancelled" | "failed" | "denied";
@@ -280,7 +306,7 @@ export async function dispatchToolCallDetailed(
     actionLog.record(validated.tool.name, "disabled");
     return {
       status: "disabled",
-      text: `La herramienta "${validated.tool.name}" está desactivada por el usuario en los permisos del agente. No la uses; dile al usuario que puede activarla en Acerca de.`,
+      text: DISABLED_TEXT[options.lang ?? "es"](validated.tool.name),
     };
   }
 
@@ -405,7 +431,12 @@ export async function dispatchToolCallDetailed(
     actionLog.record(validated.tool.name, "cancelled", false, undefined, decision.injectionOrigin);
     return {
       status: "cancelled",
-      text: `Ejecución de "${validated.tool.name}" interrumpida: el usuario detuvo el turno.`,
+      // Curas de la auditoría de #116 (V-3): el aborto lleva
+      // la misma cláusula de desconocido que el plazo. Ningún
+      // handler recibe la señal, así que su efecto puede
+      // completar tarde igual que tras un plazo vencido;
+      // afirmar solo la interrupción era afirmar de menos.
+      text: `Ejecución de "${validated.tool.name}" interrumpida: el usuario detuvo el turno. Su resultado es DESCONOCIDO: puede haber completado tarde. No la reintentes a ciegas.`,
     };
   }
   if (outcome.kind === "error") {
@@ -442,12 +473,23 @@ export async function dispatchToolCallDetailed(
  */
 export function describeToolsForPrompt(
   intent?: "recordar" | "actuar" | "conversar",
-  catalog?: readonly ToolDefinition[]
+  catalog?: readonly ToolDefinition[],
+  // Bloque 4 (auditoría de la 0.1.112): el idioma del turno, para que
+  // el catálogo entre en su lengua. Va tras el catálogo inyectado de
+  // la tanda 13, que se conserva: los llamadores de la política
+  // (intent, catálogo) no se mueven.
+  lang: "es" | "en" | "pt" = "es"
 ): string {
   const tools =
     catalog ??
     (intent ? LOCAL_TOOLS.filter((t) => TOOLS_BY_INTENT[intent].includes(t.name)) : LOCAL_TOOLS);
-  return tools.map(describeToolCompact).join("\n");
+  return tools.map((t) => describeToolCompact(t, lang)).join("\n");
+}
+
+/** La descripción de la herramienta en el idioma del turno (bloque 4, 0.1.112). */
+export function toolDescriptionFor(t: ToolDefinition, lang: "es" | "en" | "pt"): string {
+  if (lang === "es") return t.description;
+  return TOOL_DESCRIPTIONS_I18N[t.name]?.[lang] ?? t.description;
 }
 
 /**
@@ -459,11 +501,11 @@ export function describeToolsForPrompt(
  * the ~1,790-token old prompt. The dispatcher still validates full args
  * at call time.
  */
-function describeToolCompact(t: ToolDefinition): string {
+function describeToolCompact(t: ToolDefinition, lang: "es" | "en" | "pt" = "es"): string {
   const params = Object.entries(t.parameters)
     .map(([n, p]) => `${n}${p.required ? "*" : ""}:${p.type}`)
     .join(", ");
-  return `- ${t.name}${params ? `(${params})` : ""}: ${t.description}`;
+  return `- ${t.name}${params ? `(${params})` : ""}: ${toolDescriptionFor(t, lang)}`;
 }
 
 /**
@@ -493,16 +535,6 @@ function describeToolMinimal(t: ToolDefinition): string {
   return `- ${t.name}${params ? `(${params})` : ""}`;
 }
 
-/** Full rendering (with per-param docs) — kept for debugging/inspection, not the prompt. */
-export function describeToolsForPromptVerbose(): string {
-  return LOCAL_TOOLS.map((t) => {
-    const params = Object.entries(t.parameters)
-      .map(([n, p]) => `${n}${p.required ? "*" : ""}:${p.type}: ${p.description}`)
-      .join("; ");
-    return `- ${t.name}: ${t.description}${params ? ` (${params})` : ""}`;
-  }).join("\n");
-}
-
 /**
  * P1.3-2026-10-08: which tools each intent may use. Explicit allowlists
  * (not denylists) so a new tool never leaks into a trimmed prompt by
@@ -524,6 +556,7 @@ const TOOLS_BY_INTENT: Record<"recordar" | "actuar" | "conversar", string[]> = {
     "create_calendar_event",
     "list_calendar_events",
     "find_contact",
+    "find_help_nearby",
     "read_picked_file",
     "use_skill",
     "analyze_table",

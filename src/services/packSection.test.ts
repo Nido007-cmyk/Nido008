@@ -19,6 +19,15 @@
  * por la costura de la casa (setPacksDataDir), con los paquetes
  * sintéticos de la forma de la batería dueña de la puerta de
  * fichero (esquema v2, clave fixture en memoria).
+ *
+ * Nota de sucesión (2026-11-25, cargo 4 · P-L1): quitar una
+ * fila de catálogo con fichero dejó de no existir: la puerta
+ * ganó la retirada de catálogo y canRemove de catálogo pasó
+ * a ser «hay fichero». B1 y B2 cobran ahora canRemove true,
+ * C4 se reescribió a su verdad nueva (la puerta real retira
+ * la fila y el fichero cae) y el doble de C1 se completó con
+ * removeCatalog. Δ +0 casos en estas enmiendas; la sustancia
+ * de la guarda (sin fichero no hay quitar: B3) queda intacta.
  */
 import { createHash, generateKeyPairSync, sign as cryptoSign, type KeyObject } from "node:crypto";
 import {
@@ -268,7 +277,7 @@ describe("grupo B · el estado derivado de su fuente", () => {
     const rows = await derivePackSectionRows([entry]);
     expect(rows[0].state).toBe("current");
     expect(rows[0].canInstall).toBe(false);
-    expect(rows[0].canRemove).toBe(false);
+    expect(rows[0].canRemove).toBe(true);
   });
 
   it("B2 · versión anterior en uso: outdated contra la prueba del diario, con actualizar disponible", async () => {
@@ -282,7 +291,7 @@ describe("grupo B · el estado derivado de su fuente", () => {
     const rows = await derivePackSectionRows([entry]);
     expect(rows[0].state).toBe("outdated");
     expect(rows[0].canInstall).toBe(true);
-    expect(rows[0].canRemove).toBe(false);
+    expect(rows[0].canRemove).toBe(true);
   });
 
   it("B3 · disponible, sin fichero: ofrece instalar, no quitar, y no se presenta como instalada", async () => {
@@ -341,6 +350,7 @@ describe("grupo C · las acciones por la puerta", () => {
       },
       importFile: async () => ({ status: "cancelled" }) as const,
       remove: async () => {},
+      removeCatalog: async () => {},
     };
     await installPackRow(rows[0], door);
     expect(seen).toHaveLength(1);
@@ -387,13 +397,13 @@ describe("grupo C · las acciones por la puerta", () => {
     expect(diary["local-quemadura"]).toBeUndefined();
   });
 
-  it("C4 · quitar no existe en filas de catálogo: la acción se niega y el fichero queda intacto", async () => {
+  it("C4 · quitar SÍ existe en filas de catálogo con fichero: la puerta real la retira y el fichero cae", async () => {
     const entry = catalogEntry({ id: "intocable" });
     seedCatalogFile(entry, Buffer.alloc(entry.sizeBytes, 4));
     const rows = await derivePackSectionRows([entry]);
-    expect(rows[0].canRemove).toBe(false);
-    expect(await removePackRow(rows[0])).toBe(false);
-    expect(existsSync(join(root, entry.filename))).toBe(true);
+    expect(rows[0].canRemove).toBe(true);
+    expect(await removePackRow(rows[0])).toBe(true);
+    expect(existsSync(join(root, entry.filename))).toBe(false);
   });
 
   it("C5 · un rechazo se enseña con su razón y sin residuo", async () => {
@@ -457,13 +467,26 @@ describe("grupo D · la nota de SALVORA en su segunda sede", () => {
 // Grupo E · El Vital en sus dos formas (3)
 // ---------------------------------------------------------------------------
 
+const VITAL_REED_DIR = join(process.env.HOME ?? "", "workspace", "vital-reedicion-tmp");
+const VITAL_E5_SRC = join(VITAL_REED_DIR, "wiki-vital5-e5.sqlite");
+const VITAL_BASE_SRC = join(VITAL_REED_DIR, "wiki-vital5.sqlite");
+const VITAL_ARTIFACTS_PRESENT = existsSync(VITAL_E5_SRC) && existsSync(VITAL_BASE_SRC);
+if (!VITAL_ARTIFACTS_PRESENT) {
+  // Declared skip, never a failure: case E1 below is skipped by
+  // it.runIf and this line is the visible notice.
+  console.warn(
+    `[packSection.test] re-edited Vital artifacts NOT found (e5: ${VITAL_E5_SRC}; base: ${VITAL_BASE_SRC})` +
+      " — case E1 SKIPPED. The re-edition artifacts live in the house workspace, not in the repo.",
+  );
+}
+
 describe("grupo E · el Vital en sus dos formas", () => {
   const VITAL_E5_PIN = "15cd1b2a2b5e3ec141778a1b5fe943f0f1bbe91bcf5131df86ab36274b74e4d2";
   const VITAL_BASE_PIN = "c5f32a6ed86aa5d0ec7211ae53ac52811b8b63f74ba52232d1aea97ac98d2996";
   const VITAL_SIZE = 163647488;
 
   function seedVitalArtifact(filename: string, sourceName: string): void {
-    const src = join(process.env.HOME ?? "", "workspace", "vital-reedicion-tmp", sourceName);
+    const src = join(VITAL_REED_DIR, sourceName);
     const dst = join(corpus, filename);
     try {
       linkSync(src, dst);
@@ -472,7 +495,7 @@ describe("grupo E · el Vital en sus dos formas", () => {
     }
   }
 
-  it("E1 · forma reedición: con los pines nuevos y el artefacto reeditado en el sitio, el Vital entra al día", async () => {
+  it.runIf(VITAL_ARTIFACTS_PRESENT)("E1 · forma reedición: con los pines nuevos y el artefacto reeditado en el sitio, el Vital entra al día", async () => {
     const e5 = catalogEntry({
       id: "wiki-vital5-e5",
       filename: "corpus/wiki-vital5-e5.sqlite",
@@ -508,5 +531,79 @@ describe("grupo E · el Vital en sus dos formas", () => {
     expect(derivationSource()).not.toContain(legacy);
     const ownSource = readFileSync(fileURLToPath(import.meta.url), "utf8");
     expect(ownSource).not.toContain(legacy);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Grupo F · Quitar alcanza a las filas de catálogo (cargo 4 · P-L1, 3)
+// ---------------------------------------------------------------------------
+
+describe("grupo F · quitar en filas de catálogo (cargo 4)", () => {
+  it("F1 · el despacho por clase: una fila de catálogo va a removeCatalog con su entrada, no a remove", async () => {
+    const entry = catalogEntry({ id: "despacho-catalogo" });
+    seedCatalogFile(entry, Buffer.alloc(entry.sizeBytes, 6));
+    const rows = await derivePackSectionRows([entry]);
+    expect(rows[0].kind).toBe("catalog");
+    const seenCatalog: PackCatalogEntry[] = [];
+    let removeCalled = false;
+    const door = {
+      download: async () => ({ file: entry.filename, bytes: entry.sizeBytes, resumedFrom: 0 }),
+      importFile: async () => ({ status: "cancelled" }) as const,
+      remove: async () => {
+        removeCalled = true;
+      },
+      removeCatalog: async (e: PackCatalogEntry) => {
+        seenCatalog.push(e);
+      },
+    } as unknown as PackSectionDoor;
+    expect(await removePackRow(rows[0], door)).toBe(true);
+    expect(seenCatalog).toEqual([rows[0].entry]);
+    expect(removeCalled).toBe(false);
+  });
+
+  it("F2 · la derivación cobra quitar donde hay fichero: al día y desactualizada sí, disponible no", async () => {
+    const current = catalogEntry({ id: "f-al-dia" });
+    seedCatalogFile(current, Buffer.alloc(current.sizeBytes, 1));
+    const rowsCurrent = await derivePackSectionRows([current]);
+    expect(rowsCurrent[0].state).toBe("current");
+    expect(rowsCurrent[0].canRemove).toBe(true);
+
+    const old = catalogEntry({ id: "f-anterior", sizeBytes: 1000 });
+    const oldBytes = Buffer.alloc(900, 5);
+    seedCatalogFile(old, oldBytes);
+    const mtimeMs = statSync(join(root, old.filename)).mtimeMs;
+    writeDiary({
+      "f-anterior": { sizeBytes: 900, sha256: sha256Hex(oldBytes), mtimeMs, filename: old.filename },
+    });
+    const rowsOld = await derivePackSectionRows([old]);
+    expect(rowsOld[0].state).toBe("outdated");
+    expect(rowsOld[0].canRemove).toBe(true);
+
+    const absent = catalogEntry({ id: "f-ausente" });
+    const rowsAbsent = await derivePackSectionRows([absent]);
+    expect(rowsAbsent[0].state).toBe("available");
+    expect(rowsAbsent[0].canRemove).toBe(false);
+  });
+
+  it("F3 · con la puerta real, quitar una fila de catálogo retira el fichero y limpia su asiento del diario", async () => {
+    const entry = catalogEntry({ id: "f-real" });
+    seedCatalogFile(entry, Buffer.alloc(entry.sizeBytes, 7));
+    const mtimeMs = statSync(join(root, entry.filename)).mtimeMs;
+    writeDiary({
+      "f-real": {
+        sizeBytes: entry.sizeBytes,
+        sha256: sha256Hex(Buffer.alloc(entry.sizeBytes, 7)),
+        mtimeMs,
+        filename: entry.filename,
+      },
+    });
+    const rows = await derivePackSectionRows([entry]);
+    expect(rows[0].kind).toBe("catalog");
+    expect(await removePackRow(rows[0])).toBe(true);
+    expect(existsSync(join(root, entry.filename))).toBe(false);
+    const diary = existsSync(diaryPath())
+      ? (JSON.parse(readFileSync(diaryPath(), "utf8")) as Record<string, unknown>)
+      : {};
+    expect(diary["f-real"]).toBeUndefined();
   });
 });

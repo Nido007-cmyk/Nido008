@@ -84,6 +84,12 @@ export const LOCAL_TOOLS: ToolDefinition[] = [
     parameters: {
       text: { type: "string", description: "Qué recordar", required: true },
       at: { type: "string", description: "Fecha/hora ISO local", required: true, format: "iso-datetime" },
+      // Porte del lote 0.1.132 del móvil (S-E1; en PC,
+      // hallazgo F-12 de la auditoría de Claude): la
+      // repetición declarada también en el esquema; sin
+      // este parámetro el modelo no podía ni pedirla y
+      // «cada día» nacía como aviso único.
+      repeat: { type: "string", description: "Repetición opcional: day, week, month o year" },
     },
   },
   {
@@ -172,6 +178,24 @@ export const LOCAL_TOOLS: ToolDefinition[] = [
     },
   },
   {
+    name: "find_help_nearby",
+    description:
+      "Busca ayuda cerca de un lugar nombrado en el paquete de lugares instalado (agua potable, hospitales, clínicas, farmacias, bomberos, policía y refugios de asistencia o de intemperie): devuelve lo más cercano en línea recta con la fecha de los datos. Sin paquete instalado o sin lugar nombrado, lo dice y no inventa nada.",
+    parameters: {
+      category: {
+        type: "string",
+        description: "La clase de ayuda buscada",
+        required: true,
+        enum: ["water", "hospital", "clinic", "pharmacy", "fire_station", "police", "shelter_assistance", "shelter_weather"],
+      },
+      origin: {
+        type: "string",
+        description: "El lugar nombrado desde el que buscar (una población del paquete). Sin origen, se usa la población guardada de la persona; si no hay ninguna, la herramienta pide el lugar.",
+      },
+      radius_km: { type: "number", description: "El radio de búsqueda en kilómetros (por defecto, 25)", min: 1, max: 30 },
+    },
+  },
+  {
     name: "read_picked_file",
     description:
       "Lee el contenido como texto de un archivo que el usuario elija (máx. 200 KB). " +
@@ -223,13 +247,14 @@ export const LOCAL_TOOLS: ToolDefinition[] = [
   {
     name: "nido_my_code",
     description:
-      "Muestra tu código de emparejamiento NIDO (para que el otro teléfono lo escanee como QR) y tu huella para verificarla en persona.",
+      "Muestra tu código de emparejamiento NIDO y tu huella para verificar en persona. " +
+      "En PC todavía no hay transporte NIDO a NIDO: nadie puede escanearlo y la identidad vive solo con la app abierta.",
     parameters: {},
   },
   {
     name: "nido_pair",
     description:
-      "Empareja un contacto NIDO escaneando su código (el texto del QR que te muestra su NIDO). Solo así se aceptan contactos: opt-in mutuo. Si el código colisiona en nombre con otro contacto vivo de OTRA identidad, debes pedir al usuario una elección explícita (ver disambiguation): sin elección, el emparejamiento se cancela; jamás asumas «replace».",
+      "Empareja un contacto NIDO pegando su código (el texto del QR que te muestra su NIDO). Solo así se aceptan contactos: opt-in mutuo. Si el código colisiona en nombre con otro contacto vivo de OTRA identidad, debes pedir al usuario una elección explícita (ver disambiguation): sin elección, el emparejamiento se cancela; jamás asumas «replace».",
     parameters: {
       code: { type: "string", description: "Texto del código QR del otro NIDO (empieza con «NIDO1:»)", required: true },
       disambiguation: {

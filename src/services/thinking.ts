@@ -5,63 +5,104 @@
  */
 
 /**
- * Reasoning models put their thinking before the answer, marked in a
- * model-specific way: <think>...</think> (LFM2.5, Qwen3 and others) or
- * <|channel>thought ... <channel|> (Gemma 4). This separates the two so the
- * chat can hide the reasoning behind a toggle and keep it out of copied
- * text and history.
+ * Separar el razonamiento de la respuesta.
+ *
+ * Los modelos que razonan escriben primero su cadena de
+ * pensamiento y después la respuesta, y cada familia lo
+ * marca a su manera: unos con <think>…</think> (LFM2.5,
+ * Qwen3) y otros con el canal de Gemma 4
+ * (<|channel>thought … <channel|>). Este módulo parte el
+ * texto en las dos piezas para que el chat pueda esconder
+ * el razonamiento tras su interruptor y para que ni el
+ * texto copiado ni el historial carguen con él.
  */
 export interface SplitThinking {
-  /** The answer shown to the user. */
+  /** La respuesta que se enseña. */
   answer: string;
-  /** The reasoning text, or null if the model didn't reason. */
+  /** El razonamiento, o null si el modelo no razonó. */
   thinking: string | null;
-  /** Still streaming the reasoning: the block opened but hasn't closed yet. */
+  /** El bloque abrió y aún no ha cerrado: el razonamiento sigue llegando. */
   thinkingInProgress: boolean;
 }
 
-const MARKERS: Array<{ open: string; close: string }> = [
-  { open: "<think>", close: "</think>" },
-  { open: "<|channel>thought", close: "<channel|>" },
+/** Un par apertura/cierre, como tupla [apertura, cierre]. */
+type MarkerPair = readonly [open: string, close: string];
+
+// Las marcas son dato de los modelos, no elección de la
+// casa: así las escriben las plantillas de cada familia.
+const MARKER_PAIRS: MarkerPair[] = [
+  ["<think>", "</think>"],
+  ["<|channel>thought", "<channel|>"],
 ];
 
-function split(text: string, open: string, close: string): SplitThinking | null {
-  const o = text.indexOf(open);
-  if (o === -1) {
-    // Some templates open the block in the prompt, so only the closing marker is generated.
-    const c = text.indexOf(close);
-    if (c === -1) return null;
+const NO_THINKING: Omit<SplitThinking, "answer"> = {
+  thinking: null,
+  thinkingInProgress: false,
+};
+
+/** El texto de un tramo, recortado; vacío a null. */
+function trimmedOrNull(text: string): string | null {
+  const trimmed = text.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Parte el texto con un par de marcas concreto, o
+ * devuelve null si ese par no aparece en ninguna de sus
+ * formas. Hay dos formas con apertura y una sin ella:
+ * algunas plantillas abren el bloque en el propio prompt
+ * y del modelo solo llega el cierre, con el razonamiento
+ * delante.
+ */
+function splitWithPair(text: string, pair: MarkerPair): SplitThinking | null {
+  const [open, close] = pair;
+  const openAt = text.indexOf(open);
+  if (openAt === -1) {
+    const closeAt = text.indexOf(close);
+    if (closeAt === -1) return null;
     return {
-      answer: text.slice(c + close.length).trim(),
-      thinking: text.slice(0, c).trim() || null,
-      thinkingInProgress: false,
+      ...NO_THINKING,
+      answer: text.slice(closeAt + close.length).trim(),
+      thinking: trimmedOrNull(text.slice(0, closeAt)),
     };
   }
-  const before = text.slice(0, o);
-  const rest = text.slice(o + open.length);
-  const c = rest.indexOf(close);
-  if (c === -1) return { answer: before.trim(), thinking: rest.trim() || null, thinkingInProgress: true };
+  const before = text.slice(0, openAt);
+  const body = text.slice(openAt + open.length);
+  const closeAt = body.indexOf(close);
+  if (closeAt === -1) {
+    // Abierto y sin cierre: lo que hay es razonamiento en curso.
+    return {
+      answer: before.trim(),
+      thinking: trimmedOrNull(body),
+      thinkingInProgress: true,
+    };
+  }
   return {
-    answer: `${before}${rest.slice(c + close.length)}`.trim(),
-    thinking: rest.slice(0, c).trim() || null,
-    thinkingInProgress: false,
+    ...NO_THINKING,
+    answer: `${before}${body.slice(closeAt + close.length)}`.trim(),
+    thinking: trimmedOrNull(body.slice(0, closeAt)),
   };
 }
 
 export function splitThinking(text: string): SplitThinking {
-  for (const { open, close } of MARKERS) {
-    const result = split(text, open, close);
-    if (result) return result;
+  for (const pair of MARKER_PAIRS) {
+    const result = splitWithPair(text, pair);
+    if (result !== null) return result;
   }
-  // Mid-stream, only part of an opening marker may have arrived ("<|chan").
-  const start = text.trimStart();
-  if (start.length > 0 && MARKERS.some((m) => m.open.startsWith(start))) {
-    return { answer: "", thinking: null, thinkingInProgress: true };
+  // A mitad de la emisión puede haber llegado solo un
+  // trozo de la marca de apertura («<|chan»): si el texto
+  // entero es prefijo de alguna apertura, el razonamiento
+  // está empezando y aún no hay respuesta.
+  const head = text.trimStart();
+  const partialOpen =
+    head.length > 0 && MARKER_PAIRS.some(([open]) => open.startsWith(head));
+  if (partialOpen) {
+    return { answer: "", ...NO_THINKING, thinkingInProgress: true };
   }
-  return { answer: text, thinking: null, thinkingInProgress: false };
+  return { answer: text, ...NO_THINKING };
 }
 
-/** The answer alone, for copying and conversation history. */
+/** Solo la respuesta, para copiar y para el historial. */
 export function stripThinking(text: string): string {
   return splitThinking(text).answer;
 }

@@ -47,8 +47,8 @@ vi.mock("../security/fileSystem.js", () => ({
 
 import { SettingsVersionError } from "../security/formatVersion.js";
 import {
-  getThemeId,
-  setThemeId,
+  getFontScale,
+  setFontScale,
   getLanguageId,
   clearSettings,
 } from "./settings.js";
@@ -69,50 +69,50 @@ beforeEach(() => {
 
 describe("settings.json version contract", () => {
   it("fichero inexistente → defaults", async () => {
-    await expect(getThemeId()).resolves.toBe("daylight");
+    await expect(getFontScale()).resolves.toBe("standard");
   });
 
   it("cada escritura estampa format_version=1", async () => {
-    await setThemeId("nightgarden");
-    expect(readRaw()).toMatchObject({ format_version: 1, themeId: "nightgarden" });
+    await setFontScale("large");
+    expect(readRaw()).toMatchObject({ format_version: 1, fontScale: "large" });
   });
 
   it("fichero pre-versionado (sin format_version) se acepta y se estampa al escribir", async () => {
-    writeRaw(JSON.stringify({ themeId: "nightgarden", someFutureKey: "kept" }));
+    writeRaw(JSON.stringify({ fontScale: "large", someFutureKey: "kept" }));
     // Claves desconocidas se toleran; la lectura no falla.
-    await expect(getThemeId()).resolves.toBe("nightgarden");
-    await setThemeId("daylight");
+    await expect(getFontScale()).resolves.toBe("large");
+    await setFontScale("standard");
     expect(readRaw()).toMatchObject({ format_version: 1 });
   });
 
   it("format_version=1 se lee con normalidad", async () => {
-    writeRaw(JSON.stringify({ format_version: 1, themeId: "nightgarden" }));
-    await expect(getThemeId()).resolves.toBe("nightgarden");
+    writeRaw(JSON.stringify({ format_version: 1, fontScale: "large" }));
+    await expect(getFontScale()).resolves.toBe("large");
   });
 
   it("format_version=2 (más nuevo) falla cerrado con SettingsVersionError", async () => {
-    writeRaw(JSON.stringify({ format_version: 2, themeId: "nightgarden" }));
-    const err = await getThemeId().catch((e) => e);
+    writeRaw(JSON.stringify({ format_version: 2, fontScale: "large" }));
+    const err = await getFontScale().catch((e) => e);
     expect(err).toBeInstanceOf(SettingsVersionError);
     expect((err as Error).name).toBe("SettingsVersionError");
     expect((err as Error).message).toContain("settings.json");
   });
 
   it("format_version corrupta falla cerrada (no degrada a defaults)", async () => {
-    writeRaw(JSON.stringify({ format_version: "banana", themeId: "nightgarden" }));
-    await expect(getThemeId()).rejects.toBeInstanceOf(SettingsVersionError);
-    writeRaw(JSON.stringify({ format_version: null, themeId: "nightgarden" }));
+    writeRaw(JSON.stringify({ format_version: "banana", fontScale: "large" }));
+    await expect(getFontScale()).rejects.toBeInstanceOf(SettingsVersionError);
+    writeRaw(JSON.stringify({ format_version: null, fontScale: "large" }));
     await expect(getLanguageId()).rejects.toBeInstanceOf(SettingsVersionError);
   });
 
   it("JSON ilegible → defaults (sin cambios respecto a antes)", async () => {
     writeRaw("{no es json");
-    await expect(getThemeId()).resolves.toBe("daylight");
+    await expect(getFontScale()).resolves.toBe("standard");
   });
 
   it("clearSettings deja el fichero inexistente → defaults", async () => {
-    await setThemeId("nightgarden");
+    await setFontScale("large");
     await clearSettings();
-    await expect(getThemeId()).resolves.toBe("daylight");
+    await expect(getFontScale()).resolves.toBe("standard");
   });
 });

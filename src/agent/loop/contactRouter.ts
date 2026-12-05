@@ -44,7 +44,8 @@ export type RouterLang = "es" | "en" | "pt";
 export type ContactAction =
   | { kind: "find"; query: string | null; lang: RouterLang }
   | { kind: "call"; target: string | null; lang: RouterLang }
-  | { kind: "sms"; target: string | null; message: string | null; lang: RouterLang };
+  | { kind: "sms"; target: string | null; message: string | null; lang: RouterLang }
+  | { kind: "save"; name: string; phone: string | null; lang: RouterLang };
 
 /** Palabras que no son un nombre: "busca mis contactos", "find all contacts". */
 const GENERIC_QUERY_RE =
@@ -117,6 +118,64 @@ const NOT_A_NAME_RE =
 
 function isPlausibleBareName(query: string): boolean {
   return query.split(/\s+/).length <= 3 && !NOT_A_NAME_RE.test(query);
+}
+
+// ------------------------------------------------------------------ SAVE
+
+/**
+ * Segunda auditoría de PC (F-7, la raíz): el marco explícito de
+ * guardar un contacto («Guarda el contacto de X con teléfono Y»)
+ * no tenía ruta determinista: dependía de que el modelo emitiera
+ * save_person, y medido en superficie (0.6B en escena fresca,
+ * 1.5B en la primera pasada) el modelo repite la petición y
+ * ninguna ficha nace, mientras buscar/llamar/SMS sí tenían su
+ * vía. El marco es estrecho a propósito: verbo de guardado +
+ * «contacto» + nombre, con la cola de teléfono opcional; si la
+ * cola viene y no parece un número, no se extrae (la frase cae
+ * al flujo normal en vez de guardar una ficha malformada).
+ */
+const SAVE_PATTERNS: Array<{ lang: RouterLang; re: RegExp; nameGroup: number; phoneGroup: number }> = [
+  // es: "guarda el contacto de Laura Vega con teléfono 555 123 456"
+  {
+    lang: "es",
+    re: /^(?:por favor,?\s+)?(?:guarda(?:r)?|añade|añadir|agrega(?:r)?|apunta(?:r)?|anota(?:r)?)\s+(?:el\s+|un\s+)?contacto\s+de\s+(.+?)(?:\s+con\s+(?:el\s+)?(?:teléfono|telefono|número|numero|celular)\s+(.+))?$/i,
+    nameGroup: 1,
+    phoneGroup: 2,
+  },
+  // en: "save the contact Ana Ruiz with phone 555 987 654"
+  {
+    lang: "en",
+    re: /^(?:please,?\s+)?(?:save|add|store)\s+(?:the\s+|a\s+)?contact\s+(.+?)(?:\s+with\s+(?:phone|number|cell)\s+(.+))?$/i,
+    nameGroup: 1,
+    phoneGroup: 2,
+  },
+  // en: "add Bruno Lima as a contact with number 555 111 222"
+  {
+    lang: "en",
+    re: /^(?:please,?\s+)?(?:save|add)\s+(.+?)\s+as\s+a\s+contact(?:\s+with\s+(?:phone|number|cell)\s+(.+))?$/i,
+    nameGroup: 1,
+    phoneGroup: 2,
+  },
+  // pt: "guarda o contato de Maria Silva com telefone 555 222 333"
+  {
+    lang: "pt",
+    re: /^(?:por favor,?\s+)?(?:guarda(?:r)?|salva(?:r)?|adiciona(?:r)?|anota(?:r)?)\s+(?:o\s+|um\s+)?contato\s+de\s+(.+?)(?:\s+com\s+(?:o\s+)?(?:telefone|número|numero|celular)\s+(.+))?$/i,
+    nameGroup: 1,
+    phoneGroup: 2,
+  },
+];
+
+function extractContactSave(t: string): ContactAction | null {
+  for (const { lang, re, nameGroup, phoneGroup } of SAVE_PATTERNS) {
+    const m = re.exec(t);
+    if (!m) continue;
+    const name = cleanTarget(m[nameGroup]);
+    if (!name) continue;
+    const rawPhone = m[phoneGroup]?.trim();
+    if (rawPhone !== undefined && !looksLikePhone(rawPhone)) continue;
+    return { kind: "save", name, phone: rawPhone ?? null, lang };
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ FIND
@@ -252,6 +311,11 @@ export function extractContactAction(userText: string): ContactAction | null {
   // Mensajería NIDO (la costura en memoria de PC, sin transporte en esta etapa) tiene su propio flujo: no tocarla.
   if (/\bnido\b/i.test(t)) return null;
 
+  // El guardado primero: su marco («guarda el contacto de…») es el
+  // más específico y ningún patrón de búsqueda lo reclama.
+  const save = extractContactSave(t);
+  if (save) return save;
+
   for (const { lang, re } of SMS_PATTERNS) {
     const m = re.exec(t);
     if (!m) continue;
@@ -356,9 +420,9 @@ const MESSAGES: Record<Msg, Record<RouterLang, string>> = {
     pt: "Vários contatos correspondem. Qual deles? Diga o nome completo ou o número.",
   },
   disabled: {
-    es: "La herramienta «{{tool}}» está desactivada. Puedes activarla en Acerca de → Permisos del agente.",
-    en: "The “{{tool}}” tool is turned off. You can turn it on in About → Agent permissions.",
-    pt: "A ferramenta “{{tool}}” está desativada. Você pode ativá-la em Sobre → Permissões do agente.",
+    es: "La herramienta «{{tool}}» está desactivada. Puedes activarla en Ajustes, en los permisos del agente.",
+    en: "The “{{tool}}” tool is turned off. You can turn it on in Settings, in the agent permissions.",
+    pt: "A ferramenta “{{tool}}” está desativada. Você pode ativá-la nos Ajustes, nas permissões do agente.",
   },
   callNumber: {
     es: "Desde la computadora no puedo hacer llamadas. El número es {{phone}}: márcalo desde tu teléfono.",
@@ -472,6 +536,16 @@ export interface ContactActionDeps {
   isDisabled: (tool: string) => boolean;
   /** Registro de auditoría de la búsqueda (solo lectura, sin despacho). */
   recordFind?: (status: "executed" | "failed" | "disabled") => void;
+  /**
+   * Guardado de la ficha: el mismo destino que el handler de
+   * save_person (la ficha en la agenda y su espejo de memoria),
+   * que devuelve su texto ya compuesto. Sin él, la acción de
+   * guardar no se ejecuta por esta vía (el llamante lo sabe y
+   * no extrae el marco).
+   */
+  save?: (input: { name: string; phone?: string }) => Promise<string>;
+  /** Registro de auditoría del guardado. */
+  recordSave?: (status: "executed" | "failed" | "disabled") => void;
 }
 
 export interface ContactActionOutcome {
@@ -496,6 +570,25 @@ export async function runContactAction(
   });
 
   try {
+    // ---- save: la ficha nace por el mismo destino que el
+    // handler de save_person; su texto compuesto es la respuesta.
+    if (action.kind === "save") {
+      if (deps.isDisabled("save_person")) {
+        deps.recordSave?.("disabled");
+        return say(contactMessage("disabled", lang, { tool: "save_person" }));
+      }
+      if (!deps.save) {
+        deps.recordSave?.("failed");
+        return say(contactMessage("failed", lang, { reason: "save unavailable" }));
+      }
+      const text = await deps.save({
+        name: action.name,
+        ...(action.phone ? { phone: action.phone } : {}),
+      });
+      deps.recordSave?.("executed");
+      return say(text, [{ name: "save_person", result: text }]);
+    }
+
     // ---- find
     if (action.kind === "find") {
       if (!action.query) return say(contactMessage("askFind", lang));

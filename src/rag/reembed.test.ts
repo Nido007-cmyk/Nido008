@@ -32,7 +32,9 @@ type World = {
   engineSha: string | null;
   epoch: number;
   embedded: string[];
+  attempts: string[];
   failEmbedAt: number | null;
+  failOnBody: string | null;
   switchAfter: number | null;
   ignoreWrites: boolean;
 };
@@ -46,8 +48,18 @@ vi.mock("./embed.js", () => ({
     },
     embedPassage: async (text: string) => {
       const w = W();
+      w.attempts.push(text);
       if (w.failEmbedAt !== null && w.embedded.length === w.failEmbedAt) {
         throw new Error("EmbeddingEngine: native embedding unavailable in this build");
+      }
+      // Perilla de la unidad 19 (el reindexado): lanzar POR
+      // CONTENIDO, con un mensaje que no casa con las regex
+      // ambientales gobernadas («tokenizer rejected this
+      // input»): el trozo cuyo texto contiene la marca lanza
+      // en cada intento, como lanzaría un tokenizador que
+      // rechaza esa entrada concreta.
+      if (w.failOnBody !== null && text.includes(w.failOnBody)) {
+        throw new Error("tokenizer rejected this input");
       }
       w.embedded.push(text);
       if (w.switchAfter !== null && w.embedded.length === w.switchAfter) w.engineSha = "other";
@@ -87,7 +99,9 @@ beforeEach(() => {
     engineSha: E5,
     epoch: 1,
     embedded: [],
+    attempts: [],
     failEmbedAt: null,
+    failOnBody: null,
     switchAfter: null,
     ignoreWrites: false,
   });
@@ -100,7 +114,7 @@ describe("reembedMissing", () => {
     const off = m.onReembedProgress((p) => seen.push(p.done));
     const result = await m.reembedMissing();
     off();
-    expect(result).toEqual({ done: 60, total: 60, running: false });
+    expect(result).toEqual({ done: 60, total: 60, running: false, skipped: 0 });
     expect(W().vectors.size).toBe(60);
     expect(W().embedded).toHaveLength(59);
     expect(W().embedded[0]).toBe("T1\nB1");
@@ -168,7 +182,7 @@ describe("reembedMissing", () => {
     }
     expect(isNativeGateTaken()).toBe(false);
     const done = await m.reembedMissing();
-    expect(done).toEqual({ done: 60, total: 60, running: false });
+    expect(done).toEqual({ done: 60, total: 60, running: false, skipped: 0 });
     expect(W().embedded).toHaveLength(60);
     expect(W().vectors.size).toBe(60);
   });
@@ -185,7 +199,54 @@ describe("reembedMissing", () => {
     }
     expect(isBackgroundIndexingHeld()).toBe(false);
     const done = await m.reembedMissing();
-    expect(done).toEqual({ done: 60, total: 60, running: false });
+    expect(done).toEqual({ done: 60, total: 60, running: false, skipped: 0 });
     expect(W().embedded).toHaveLength(60);
+  });
+
+  // Unidad 19 (el reindexado): la captura por trozo. Un trozo
+  // que lanza SIEMPRE por su contenido ya no mata la pasada:
+  // se salta, se cuenta y se nombra, y la cola sigue. Los tres
+  // casos nacen en rojo contra la pasada de una sola captura.
+  it("Un trozo que siempre lanza no detiene la pasada", async () => {
+    W().failOnBody = "B30"; // el cuerpo de c30: el texto es «T30\nB30»
+    const result = await m.reembedMissing();
+    expect(result).toEqual({ done: 59, total: 60, running: false, skipped: 1 });
+    expect(W().vectors.size).toBe(59);
+    expect(W().vectors.has("c30")).toBe(false);
+    // Los 29 de detrás del trozo malo sí se incrustan: la
+    // cola ya no se congela en el rowid envenenado.
+    expect(W().embedded).toHaveLength(59);
+    expect(W().embedded).toContain("T31\nB31");
+    expect(W().embedded.at(-1)).toBe("T59\nB59");
+    // El conjunto de la última corrida nombra al saltado, y
+    // dentro de la corrida se intentó una sola vez.
+    expect([...m.lastReembedSkipped()]).toEqual(["c30"]);
+    expect(W().attempts.filter((t) => t === "T30\nB30")).toHaveLength(1);
+  });
+
+  it("La corrida siguiente reintenta el saltado una vez y termina", async () => {
+    W().failOnBody = "B30";
+    const first = await m.reembedMissing();
+    expect(first).toEqual({ done: 59, total: 60, running: false, skipped: 1 });
+    const attemptsBefore = W().attempts.length;
+    const second = await m.reembedMissing();
+    // Sin lista negra: el saltado se rejuzga una vez en la
+    // apertura siguiente; sin la regla de terminación, esta
+    // segunda corrida giraría sobre él para siempre.
+    expect(second).toEqual({ done: 59, total: 60, running: false, skipped: 1 });
+    expect(W().vectors.size).toBe(59);
+    expect(W().attempts.slice(attemptsBefore)).toEqual(["T30\nB30"]);
+    expect([...m.lastReembedSkipped()]).toEqual(["c30"]);
+  });
+
+  it("Una tanda entera de trozos malos no entra en bucle", async () => {
+    W().failOnBody = "\nB"; // todo texto «T{i}\nB{i}» lo contiene
+    const result = await m.reembedMissing();
+    expect(result).toEqual({ done: 0, total: 60, running: false, skipped: 60 });
+    expect(W().vectors.size).toBe(0);
+    expect(W().embedded).toHaveLength(0);
+    expect(m.lastReembedSkipped().size).toBe(60);
+    // Cada trozo se intentó una sola vez en la corrida.
+    expect(W().attempts).toHaveLength(60);
   });
 });

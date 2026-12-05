@@ -58,7 +58,9 @@ import { retrieve } from "./retrieve.js";
 import { buildEvidenceCard } from "./evidenceCard.js";
 import {
   countCollectionVectors,
+  getDb,
   getEmbeddingStamp,
+  listCustomCollections,
   resetDatabase,
   resetEmbeddingsForModel,
   setCustomCollectionActive,
@@ -136,6 +138,39 @@ describe("paso 5 · la pregunta y el interruptor", () => {
     expect(await retrieve(SYNONYM_QUERY)).toEqual([]);
     await setCustomCollectionActive(collectionId, true);
     expect((await retrieve(QUERY)).length).toBeGreaterThan(0);
+  }, 30_000);
+});
+
+describe("ronda 15 · la marca de incompleta y el toque de uso", () => {
+  it("H-1: sembrada una colección incompleta con trozos en FTS y con vectores, retrieve no devuelve ninguno por ninguno de los dos brazos", async () => {
+    const collectionId = await importManual();
+    // La muerte simulada (ronda 15, H-1): la importación murió
+    // en el bucle y la vuelta de la marca nunca corrió; el
+    // cuerpo parcial queda dentro, marcado.
+    const db = await getDb();
+    await db.runAsync(`UPDATE custom_collections SET import_complete = 0 WHERE id = ?`, [collectionId]);
+    // La pregunta de siempre (brazo léxico) y la de sinónimos
+    // (brazo semántico): ninguna sirve el cuerpo parcial.
+    expect(await retrieve(QUERY)).toEqual([]);
+    expect(await retrieve(SYNONYM_QUERY)).toEqual([]);
+  }, 30_000);
+
+  it("H-2: un turno que sirve un trozo de una colección deja su last_accessed avanzado", async () => {
+    const collectionId = await importManual();
+    const db = await getDb();
+    await db.runAsync(`UPDATE custom_collections SET last_accessed = 1 WHERE id = ?`, [collectionId]);
+    const hits = await retrieve(QUERY);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.every((h) => h.collectionId === collectionId)).toBe(true);
+    // El toque corre en vuelo olvidado tras servir: se espera
+    // a que aterrice, sin juzgar el instante exacto.
+    let lastAccessed = 1;
+    for (let i = 0; i < 50 && lastAccessed <= 1; i++) {
+      lastAccessed =
+        (await listCustomCollections()).find((c) => c.id === collectionId)?.lastAccessed ?? 1;
+      if (lastAccessed <= 1) await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(lastAccessed).toBeGreaterThan(1);
   }, 30_000);
 });
 

@@ -47,6 +47,7 @@ export type GuideRouteClass =
   | "convert-units"
   | "tool"
   | "agent-loop"
+  | "places"
   | "guide-literal"
   | "semantic-judged"
   | "model-judged"
@@ -85,10 +86,44 @@ export const GUIDE_MODULES: { id: string }[] = [
 
 export const lessons: GuideLessonDecl[] = [
   {
+    // A24 (pieza 7 de la ronda de guía completa, dirimen
+    // (b) de MEDICION-GUIA-A24): el borrado de una
+    // conversación con su deshacer vive como frase en el
+    // `what` de esta lección, en la forma de la frase de
+    // Press, y sus dos etiquetas se declaran aquí para
+    // que el cobro 5 las cobre en la letra: la papelera
+    // de la fila y el «Deshacer» del aviso, con su
+    // ventana de 8 segundos (DELETE_UNDO_WINDOW_MS en
+    // la carcasa), pasados la cual el borrado es
+    // definitivo y sin papelera.
     id: "hablar-con-nido",
     module: "empezar",
-    labels: ["pcSurface.judgeFull", "pcSurface.judgeLexical"],
+    labels: [
+      "pcSurface.judgeFull",
+      "pcSurface.judgeLexical",
+      "pcSurface.exportConversation",
+      "pcSurface.deleteChat",
+      "pcSurface.undoAction",
+    ],
     examples: [{ route: "canned" }, { route: "model-judged" }],
+  },
+  {
+    id: "editar-una-respuesta",
+    module: "empezar",
+    labels: ["pcSurface.editAnswer", "pcSurface.editAnswerSave", "pcSurface.answerEdited"],
+    examples: [{ route: "model-judged" }],
+  },
+  {
+    // Ronda de guía completa (pieza 6): la lectura al
+    // lado, una superficie del chat (otro botón, otro
+    // panel, otra idea: leer sin perder el hilo), lección
+    // propia y no una frase en hablar-con-nido. Sin
+    // ejemplos de chat: gesto puro de la superficie,
+    // precedente emergencias.
+    id: "lectura-al-lado",
+    module: "empezar",
+    labels: ["pcSurface.splitOpen", "pcSurface.splitReadBeside"],
+    examples: [],
   },
   {
     id: "elegir-modelo",
@@ -142,7 +177,18 @@ export const lessons: GuideLessonDecl[] = [
     // desbloqueada; si estaba cerrado, al abrir).
     id: "tareas-programadas",
     module: "cada-dia",
-    labels: ["scheduledTasks.title"],
+    labels: ["scheduledTasks.title", "noticesSettings.residentTitle", "noticesSettings.autostartTitle"],
+    examples: [],
+  },
+  {
+    // Ronda de guía completa (pieza 4): la bandeja de
+    // avisos de la Agenda, la otra mitad de la pestaña
+    // que tareas-programadas enseña por su tarjeta de
+    // Ajustes. Sin ejemplos de chat: la bandeja se
+    // ejerce tocándola, como su lección vecina.
+    id: "bandeja-de-avisos",
+    module: "cada-dia",
+    labels: ["noticesView.waiting", "noticesView.snooze", "noticesView.done", "noticesView.discard"],
     examples: [],
   },
   {
@@ -164,9 +210,68 @@ export const lessons: GuideLessonDecl[] = [
     examples: [],
   },
   {
+    // E14: la lección de la capa de lugares, en el módulo de
+    // seguridad tras la de emergencias (su materia es buscar
+    // ayuda). Su ejemplo cobra la ruta nueva del turno
+    // («places», la vía determinista sobre el paquete
+    // instalado): la lección promete solo lo que esa ruta
+    // sirve, medido contra el turno real.
+    id: "buscar-ayuda-cerca",
+    module: "seguridad",
+    tools: ["find_help_nearby"],
+    labels: ["pcSurface.navLibrary"],
+    examples: [{ route: "places" }],
+  },
+  {
+    // D-8: la lección del registro de red nace con la tanda
+    // que construye la tarjeta. Sin ejemplos de chat: su
+    // ejemplo es la propia tarjeta (abrir Ajustes, entrar en
+    // Seguridad y mirar el registro), una ruta real de PC.
+    // Su prosa nombra solo lo que el registro recoge de
+    // verdad: la comprobación de actualizaciones salió de
+    // su letra con la cura F-07 de la segunda auditoría
+    // (el instalado no tiene fuente y nada la lanza), y la
+    // frase de la lista vacía dice lo medido, no la prueba
+    // absoluta que el residuo de arranque desmiente.
+    id: "el-registro-de-red",
+    module: "seguridad",
+    labels: ["settingsMore.checkSection", "networkLog.title"],
+    examples: [],
+  },
+  {
+    // Ronda de guía completa (pieza 2, en su forma
+    // re-firmada): la tarjeta de estado de la pestaña de
+    // Seguridad y su botón «Bloquear». El id firmado,
+    // comprobacion-de-seguridad, nombraba una función que
+    // PC no tiene (no hay tarjeta de comprobación ni
+    // activación de protección por hardware: el censo de
+    // la re-firma, §3); el id nuevo nombra el gesto vivo.
+    // Solo dos etiquetas declaradas: las demás claves de
+    // la tarjeta son frases enteras y el catálogo no
+    // declara etiquetas de frase entera.
+    id: "bloquear-la-boveda",
+    module: "seguridad",
+    labels: ["pcSurface.security", "pcSurface.vaultLock"],
+    examples: [],
+  },
+  {
     id: "memoria-cifrada-y-su-puerta",
     module: "seguridad",
     examples: [],
+  },
+  {
+    // Ronda de guía completa (pieza 1): la tarjeta vive en
+    // Ajustes › Tono, pero su materia es seguridad (la bóveda
+    // guarda los datos; esta lección guarda las acciones) y
+    // cierra el módulo, tras la de la puerta. Sin `tools`
+    // declaradas: declararlas encendería el aviso de
+    // herramienta apagada sobre la propia lección que enseña
+    // a apagarlas. Su ejemplo se cobra medido al nacer, en
+    // la forma de Editar: la declaración sigue a la medición.
+    id: "permisos-del-agente",
+    module: "seguridad",
+    labels: ["agentPermissions.toolsTitle", "agentPermissions.historyTitle", "agentPermissions.undo"],
+    examples: [{ route: "model-judged" }],
   },
   {
     id: "preguntar-sin-internet",
@@ -198,7 +303,7 @@ export const lessons: GuideLessonDecl[] = [
     // que no entran (HEIC/HEIF/AVIF quedan fuera en v1).
     id: "documentos-personales",
     module: "conocimiento",
-    labels: ["pcSurface.packsTab", "pcSurface.docsTitle", "pcSurface.docsAdd"],
+    labels: ["pcSurface.packsTab", "pcSurface.docsTitle", "pcSurface.docsAdd", "pcSurface.attachedMaterial"],
     examples: [],
   },
   {
@@ -227,6 +332,8 @@ export const lessons: GuideLessonDecl[] = [
     module: "la-app",
     labels: [
       "pcSurface.about",
+      "pcSurface.updatesManualLine",
+      "pcSurface.updatesNoSource",
       "aboutScreen.developmentTitle",
       "aboutScreen.developmentCopy",
       "aboutScreen.developmentCopied",
@@ -251,6 +358,27 @@ export const lessons: GuideLessonDecl[] = [
     examples: [{ route: "model-judged-tone" }],
   },
   {
+    // Ronda de guía completa (pieza 3, en su forma
+    // corregida): los cuatro ajustes de la tarjeta
+    // «Historial de chat y memoria» con la que abre la
+    // vista de Memoria. La forma firmada primera
+    // enseñaba una fila de borrado total que la tarjeta
+    // no tiene (su cadena era letra heredada del porte
+    // E3, nunca cableada): la corrección de la prep la
+    // retiró antes de construir, y la pieza firma 5
+    // etiquetas y 4 pasos, sin esa fila.
+    id: "ajustes-de-memoria",
+    module: "la-app",
+    labels: [
+      "memorySettings.title",
+      "memorySettings.autoSummarizeLabel",
+      "memorySettings.autoTitlesLabel",
+      "memorySettings.maxSavedSessions",
+      "memorySettings.turnsBeforeSummarizing",
+    ],
+    examples: [],
+  },
+  {
     // E11 (paleta M-2): nace con la paleta crecida, en la
     // misma tanda que la construye.
     id: "paleta-de-comandos",
@@ -264,6 +392,36 @@ export const lessons: GuideLessonDecl[] = [
     id: "atajos-de-teclado",
     module: "la-app",
     labels: ["pcSurface.shortcutsTitle"],
+    examples: [{ route: "model-judged" }],
+  },
+  {
+    // Ronda de guía completa (pieza 5, re-derivada en la
+    // re-firma): la tarjeta de Apariencia con sus etiquetas
+    // reales de pcSurface. Las firmadas primero
+    // (themeSelector.paletteTitle / textTitle) vivían en
+    // una sección que la ronda de huérfanas del bucle
+    // retiró como letra muerta; la tarjeta viva pinta
+    // pcSurface y la pieza declara las dos equivalentes
+    // (el título de la tarjeta y el nombre del ajuste),
+    // con su fórmula intacta. Los nombres de los temas
+    // van en la prosa, no declarados.
+    id: "apariencia",
+    module: "la-app",
+    labels: ["pcSurface.appearance", "pcSurface.fontSize"],
+    examples: [],
+  },
+  {
+    id: "idioma-de-la-app",
+    module: "la-app",
+    labels: ["pcSurface.language"],
+    examples: [],
+  },
+  {
+    // #118-B (GD-2): nace con la casa Evaluation, en la
+    // misma tanda que la construye.
+    id: "evaluacion-y-banco",
+    module: "la-app",
+    labels: ["pcSurface.evalTitle"],
     examples: [{ route: "model-judged" }],
   },
 ];

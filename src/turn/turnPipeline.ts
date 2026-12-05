@@ -71,10 +71,12 @@
  *      nunca carga el motor, devuelve el contexto o null; el
  *      resultado (o undefined) entra como ÚLTIMO argumento del
  *      juez. Sin e5 residente, el juez juzga en su modo léxico
- *      válido y el turno responde igual. La descarga por
- *      inactividad del e5 se decide con `embeddingIdleUnloadDue`
- *      en `maybeUnloadEmbeddings` (cláusula H-1/E-1), que la
- *      carcasa invoca en su pulso.
+ *      válido y el turno responde igual. La política de
+ *      descarga por inactividad del e5 vive en
+ *      `embeddingIdleUnloadDue` (cláusula H-1/E-1) como
+ *      decisión gobernada con su batería; en PC ningún pulso
+ *      la invoca, así que el e5 residente no se descarga por
+ *      inactividad.
  *  11. Los post-chequeos (solo si el turno no fue de
  *      investigación servida): primero el de sin fuentes
  *      (`noSourcesOutcome` con la misma unión lista/significado)
@@ -97,16 +99,21 @@ import { totalmem } from "node:os";
 import { join } from "node:path";
 import { runAgentLoop, type AgentEngine, type AgentLoopOptions } from "../agent/loop/agentLoop.js";
 import { matchCanned } from "../agent/loop/cannedResponses.js";
-import { matchSafetyAnswer } from "../agent/loop/safetyAnswers.js";
+import {
+  emergencyTableTextForRegion,
+  matchSafetyAnswer,
+  unknownCountryText,
+} from "../agent/loop/safetyAnswers.js";
 import {
   applyContextBudget,
   budgetConfigFor,
+  ContextOverflowError,
   type BudgetMessage,
 } from "../agent/loop/contextBudget.js";
 import { classifyIntent } from "../agent/loop/intent.js";
 import { isGenericMemoryQuestionShape, memoryGateHit, type MemoryQueryData } from "../agent/loop/memoryQuery.js";
 import { extractRememberFact } from "../agent/loop/rememberRouter.js";
-import { choiceTurnKind, type ChoiceStore } from "../agent/loop/toolRouter.js";
+import { chatChoiceStore, choiceTurnKind } from "../agent/loop/toolRouter.js";
 import { describePolicyConfirmation } from "../agent/policy/confirmText.js";
 import type { PolicyDecision } from "../agent/policy/policyEngine.js";
 import type { ToolHandler } from "../agent/tools/dispatcher.js";
@@ -115,7 +122,11 @@ import { productionAgentEngine } from "../inference/agentEngine.js";
 import { llamaEngine, llamaModelsDir } from "../inference/LlamaEngine.js";
 import { MODEL_CATALOG } from "../models/manifest.js";
 import {
+  DEFAULT_MAX_TOKENS,
   getActiveModelId,
+  getAdaptiveRoutingEnabled,
+  getChosenEmergencyRegion,
+  getMaxTokens,
   getModelRoleAssignments,
   getRoutingPreset,
 } from "../models/settings.js";
@@ -126,15 +137,17 @@ import {
   type ResearchStyle,
 } from "../services/orchestrator.js";
 import { researchBudget } from "../services/researchBudgets.js";
-import type { ResearchPlan } from "../services/researchPlan.js";
+import { planCoverage, type ResearchPlan } from "../services/researchPlan.js";
 import { renderReportStyle, type ResearchReceipt } from "../services/researchReport.js";
 import { embeddingEngine } from "../rag/embed.js";
-import { embeddingIdleUnloadDue } from "../rag/embedPolicy.js";
-import { buildEvidenceCard, type EvidenceCardData } from "../rag/evidenceCard.js";
+import { buildEvidenceCard, servedSourceIndex, type EvidenceCardData } from "../rag/evidenceCard.js";
 import { verifyGroundedAnswer, type GroundingChunk, type GroundingResult } from "../rag/grounding.js";
 import { answerFromGuide, answerFromGuideKey, coherenceSubstitute, type GuideAnswer } from "../rag/guideAnswerRun.js";
 import {
   composeFactsAnswer,
+  composeFactsAnswerForRegion,
+  crisisQuestionKind,
+  emergencyRegions,
   type PackFact,
   type PackRegion,
 } from "../rag/packFacts.js";
@@ -153,6 +166,7 @@ import {
   shouldSubstituteSafeText,
 } from "../routing/emergencyGate.js";
 import { executeRoutingPlan, type ExecutableModel } from "../routing/executor.js";
+import { classifyTask, isCreativeRequest, isRetrievalIrrelevant } from "../routing/classify.js";
 import { buildModelProfiles, type AvailableModel } from "../routing/profiles.js";
 import { planRoute } from "../routing/router.js";
 import type { ModelRole, RoutingPreset, TaskType } from "../routing/types.js";
@@ -217,16 +231,19 @@ export interface TurnInput {
   onToken?: (chunk: string) => void;
   /**
    * C-4 del cableado de chat: el aviso de fase del turno.
-   * Hoy declara una sola fase, «searching», emitida una
-   * vez al entrar en el bloque de recuperación (paso 6),
-   * antes del presupuesto y de la generación: es el único
-   * sitio de emisión, y todo turno que llega a generación
-   * lo atraviesa (los que vuelven antes — rutas fijas,
-   * guía forzada, la bifurcación del agente — no hacen
-   * recuperación de fuentes y nunca lo emiten). Opcional:
+   * «searching» se emite una vez al entrar en el bloque de
+   * recuperación (paso 6), antes del presupuesto y de la
+   * generación: todo turno que llega a generación lo
+   * atraviesa (los que vuelven antes — rutas fijas, guía
+   * forzada, la bifurcación del agente — no hacen
+   * recuperación de fuentes y nunca lo emiten). ARRANQUE-1b
+   * suma «model-loading», la ventana de carga fría: la
+   * emite el ejecutor antes de cargar el LLM (por la
+   * devolución onModelLoading) y el ayudante de la garantía
+   * del e5 cuando la sonda dice que no reside. Opcional:
    * sin el gancho, el turno corre idéntico.
    */
-  onPhase?: (phase: "searching") => void;
+  onPhase?: (phase: "searching" | "model-loading") => void;
   /** La fecha del turno (el juez juzga las fechas contra ella). */
   now?: Date;
 }
@@ -252,6 +269,23 @@ export interface TurnDeps {
    * modelo (el defecto R-4/R-5.3 que VERIFICACION-E7 cobró).
    */
   contactSearch?: AgentLoopOptions["contactSearch"];
+  /**
+   * El guardado de contactos del turno (la vía determinista de
+   * «guarda el contacto de X»): la trae el adaptador de
+   * producción sobre el handler de save_person. Sin ella la
+   * vía queda cerrada por su propia puerta y la frase cae al
+   * modelo.
+   */
+  contactSave?: AgentLoopOptions["contactSave"];
+  /**
+   * La vía determinista de lugares (E14): el bloque de datos
+   * de «buscar ayuda cerca de» para el turno, o null si el
+   * texto no es una petición de esa vía. La traen los deps de
+   * producción (el enrutador de lugares sobre el paquete
+   * instalado); sin ella, la composición de lugares no corre y
+   * el turno sigue su camino ordinario.
+   */
+  placesNearby?: (query: string, lang: TurnLang) => Promise<string | null>;
   /**
    * Las dependencias de memoria del bucle (notas, recordatorios,
    * recuerdos y la elección pendiente): el móvil las pasa todas
@@ -288,6 +322,15 @@ export interface TurnDeps {
   preset?: RoutingPreset;
   /** Las asignaciones de rol de la persona (Ajustes), leídas al construir los deps. */
   roleAssignments?: Partial<Record<ModelRole, string>>;
+  /**
+   * AJ-3: el tope de tokens de salida de la persona
+   * (Ajustes, la tarjeta de Tono), leído al construir los
+   * deps por la fábrica: es el presupuesto del plan. Sin
+   * él, el plan cae al defecto del módulo (1024), el del
+   * móvil; el 2048 duro que la base traía en la línea del
+   * presupuesto deja de existir con este lector.
+   */
+  maxTokens?: number;
   /** Hechos de los packs instalados, leídos frescos en cada turno. */
   packFacts: () => Promise<{ regions: PackRegion[]; facts: PackFact[] }>;
   /** Conteo real de tokens (el del motor residente; si no, el estimador). */
@@ -296,6 +339,15 @@ export interface TurnDeps {
   modelResident: () => boolean;
   /** Garantiza la residencia del e5; false si no se pudo. */
   ensureEmbeddings: () => Promise<boolean>;
+  /**
+   * ARRANQUE-1b: la sonda de residencia del e5, síncrona y
+   * sin efectos (la carcasa la sirve desde el motor). El
+   * ayudante la lee antes de cobrar la garantía: sin
+   * residencia, la espera que viene es una carga y la fase
+   * del turno lo dice. Opcional: sin sonda, ninguna fase de
+   * carga sale por esta ventana (la conducta de antes).
+   */
+  embeddingsResident?: () => boolean;
   /** El constructor del contexto semántico (nunca carga el motor). */
   buildSemanticContext: (args: {
     answer: string;
@@ -322,7 +374,8 @@ export type TurnRoute =
   | "safe-text"
   | "model"
   | "model-safe-substituted"
-  | "deep-research";
+  | "deep-research"
+  | "places";
 
 export interface TurnResult {
   /** El texto servido, ya juzgado y con las sustituciones aplicadas. */
@@ -356,7 +409,16 @@ export interface TurnResult {
    * modelo no cargó, «generate-step-failed-no-model» cuando el paso
    * de generación no tuvo modelo, y «no-generate-step:no-model-
    * available» (señal del propio pipeline) cuando el plan ni
-   * siquiera traía paso de generación. Una generación no ejecutada nunca
+   * siquiera traía paso de generación. El vocabulario entero son
+   * seis códigos (censo de avisos, cerrado): a esos tres se suman
+   * «embeddings-not-loaded» (del propio pipeline, cuando la
+   * garantía de residencia del modelo de búsqueda no cargó),
+   * «context-overflow» (del propio pipeline, ronda 10: el
+   * mensaje de la persona excede la ventana y el turno se
+   * declara sin generar) y
+   * «unhandled-step-type:<tipo>» (del ejecutor, para un tipo de
+   * paso que el enrutador no conoce; la única exención nombrada
+   * de la capa de texto). Una generación no ejecutada nunca
    * se presenta con la forma de una ejecutada: la superficie lee
    * estas señales y enseña su estado (S-8), no un turno vacío.
    */
@@ -396,12 +458,42 @@ function modelOnDisk(modelId: string): boolean {
 /**
  * La elección pendiente del chat («¿cuál nota?»), una por
  * proceso: los deps se reconstruyen en cada turno y la
- * pregunta tiene que sobrevivir entre envíos, así que el
- * almacén vive en el módulo y `productionTurnDeps` lo pasa
- * siempre. Es la forma del ref que la pantalla del móvil
- * crea una vez y pasa en cada envío.
+ * pregunta tiene que sobrevivir entre envíos, así que
+ * `productionTurnDeps` pasa siempre el almacén del enrutador
+ * (`chatChoiceStore` en toolRouter.ts, junto a su tipo y a su
+ * escritura). Curas de la auditoría de #116 (V-1): el almacén
+ * se mudó allí para que resetConversationState() lo olvide
+ * como su cuarto estado; cuando vivía en este módulo, el
+ * reinicio no lo conocía y la elección sobrevivía al cambio
+ * de conversación y de idioma.
  */
-const chatChoiceStore: ChoiceStore = { current: null };
+
+/**
+ * La puerta de memoria de los turnos «recordar» (H-GUIA-1,
+ * pasada de la guía, 2026-11-20): la puerta de las preguntas
+ * de memoria no puede cerrar una ORDEN explícita de guardar
+ * un dato. «remember that…» y «lembra que…» clasifican
+ * «recordar» y morían aquí (la puerta exige la sonda de
+ * memoria, que ningún llamador de producción provee),
+ * mientras su gemela española («recuerda que…») clasifica
+ * «actuar» y se guarda. La medida de la orden es el propio
+ * extractor: si el loop va a extraer un dato, la orden
+ * entra; las preguntas («do you remember when…?») no casan
+ * con sus patrones anclados y siguen por su puerta.
+ *
+ * Cura 9 de la ronda 2 (H-7): la puerta vive en este
+ * ayudante ÚNICO que comparten runTurn y planTurn — el
+ * plan espeja la puerta entera, no solo el clasificador,
+ * para que la divergencia no vuelva a nacer.
+ */
+async function memoryGateOpens(query: string, deps: TurnDeps): Promise<boolean> {
+  const mem = deps.loadMemoryQueryData ? await deps.loadMemoryQueryData().catch(() => null) : null;
+  return (
+    isGenericMemoryQuestionShape(query) ||
+    (mem !== null && memoryGateHit(query, mem)) ||
+    extractRememberFact(query) !== null
+  );
+}
 
 /** Las dependencias de producción, sobre las piezas reales del árbol. */
 export async function productionTurnDeps(
@@ -420,6 +512,27 @@ export async function productionTurnDeps(
   const roleAssignments = await getModelRoleAssignments().catch(
     () => ({}) as Partial<Record<ModelRole, string>>,
   );
+  const maxTokens = await getMaxTokens().catch(() => DEFAULT_MAX_TOKENS);
+  const adaptiveRoutingEnabled = await getAdaptiveRoutingEnabled().catch(
+    () => true,
+  );
+  // F-20: la perilla del enrutado adaptativo se honra AQUÍ, en
+  // la fábrica, que es donde PC construye lo que el plan ve (en
+  // el móvil la honra la pantalla por turno). APAGADA y con un
+  // modelo activo declarado, la foto de presentes se restringe
+  // al solo activo, el preset pasa a «simple» y las
+  // asignaciones quedan vacías: con un solo presente
+  // alcanzable, el rol general resuelve a ese modelo y
+  // responde siempre el que la persona tiene activo, sin
+  // roles y sin cambio de modelo. La restricción vive en los
+  // deps del turno, no en el almacén: al reencender la
+  // perilla, el preset y las asignaciones guardados siguen
+  // donde la persona los dejó. Sin activo declarado la
+  // restricción NO se aplica (el activo aún no existe y la
+  // red del paso 9 resuelve a un presente, como hoy). Si la
+  // lectura falla manda el defecto, encendida: la conducta de
+  // hoy intacta.
+  const restrictToActive = !adaptiveRoutingEnabled && activeModelId !== null;
   return {
     engine: productionAgentEngine,
     onConfirmTool: undefined,
@@ -448,6 +561,25 @@ export async function productionTurnDeps(
       const { searchContacts } = await import("../agent/memory/contactStore.js");
       return { ok: true, matches: await searchContacts(query) };
     },
+    // El guardado determinista de contactos (segunda auditoría,
+    // F-7): el mismo handler que el despacho de save_person, para
+    // que la ficha nazca con su aviso y su espejo de memoria
+    // idénticos por las dos vías.
+    contactSave: async ({ name, phone }) => {
+      const { buildToolHandlers } = await import("../agent/tools/handlers.js");
+      return buildToolHandlers().save_person({ name, ...(phone ? { phone } : {}) });
+    },
+    // La vía de lugares de producción (E14): el enrutador
+    // determinista sobre el paquete instalado, con la
+    // población guardada leída de la memoria local y la
+    // herramienta apagada si la persona la apagó. La
+    // extracción manda: un texto que no es petición de la vía
+    // devuelve null y el turno no cambia en nada.
+    placesNearby: async (query) => {
+      const { placesTurnText, savedHomePlace } = await import("../agent/loop/placesRouter.js");
+      const { isToolDisabled } = await import("../agent/tools/toolPermissions.js");
+      return placesTurnText(query, { homePlace: savedHomePlace, isDisabled: isToolDisabled });
+    },
     // Las dependencias de memoria del bucle, en la forma del
     // móvil (su pantalla de chat) y de las tareas programadas
     // de este árbol (runScheduled): los listadores leen el
@@ -470,7 +602,10 @@ export async function productionTurnDeps(
     },
     listMemories: async () => {
       const { getOwnerFacts, getPeople } = await import("../agent/memory/memoryStore.js");
-      const [facts, people] = await Promise.all([getOwnerFacts(500), getPeople()]);
+      // Cura 14 de la ronda 2 (H-16): la lista del olvido
+      // lee el almacén entero: un hecho que existe y no
+      // está en la lista no se puede olvidar.
+      const [facts, people] = await Promise.all([getOwnerFacts(), getPeople()]);
       return [
         ...facts.map((f) => ({ id: f.id, kind: "fact" as const, label: f.content })),
         ...people.map((p) => ({
@@ -480,8 +615,8 @@ export async function productionTurnDeps(
         })),
       ];
     },
-    // La elección pendiente es la del módulo: la misma en
-    // cada turno del proceso (ver chatChoiceStore arriba).
+    // La elección pendiente es la del enrutador: la misma en
+    // cada turno del proceso (chatChoiceStore en toolRouter).
     choiceStore: chatChoiceStore,
     resolveModel: (modelId) => {
       const entry = MODEL_CATALOG.find((m) => m.id === modelId);
@@ -502,7 +637,12 @@ export async function productionTurnDeps(
     // modelo se servía vacío y en silencio.
     availableModels: MODEL_CATALOG.filter((m) => m.kind === "llm").map((model) => ({
       model,
-      present: modelOnDisk(model.id),
+      // La presencia se mide contra el disco como siempre; con
+      // la restricción de F-20, solo el activo conserva su
+      // presente en la foto que el plan ve (la medida de disco
+      // de los demás no se toca, se restringe la foto).
+      present:
+        modelOnDisk(model.id) && (!restrictToActive || model.id === activeModelId),
     })),
     // El respaldo del planificador es el modelo ACTIVO de la
     // persona, en la forma del móvil (su ruta adaptativa
@@ -519,8 +659,9 @@ export async function productionTurnDeps(
     // ningún nombre ausente gobierna el plan, y la red del
     // paso 9 resuelve el rol de generación a un presente.
     fallbackModelId: activeModelId ?? undefined,
-    preset: routingPreset,
-    roleAssignments,
+    preset: restrictToActive ? "simple" : routingPreset,
+    roleAssignments: restrictToActive ? {} : roleAssignments,
+    maxTokens,
     countTokens: (text) => {
       // El conteo real manda cuando el motor reside; sin motor, el
       // estimador del presupuesto (el de contextBudget por defecto
@@ -531,6 +672,7 @@ export async function productionTurnDeps(
     },
     modelResident: () => llamaEngine.isLoaded,
     ensureEmbeddings: () => embeddingEngine.ensureLoaded(),
+    embeddingsResident: () => embeddingEngine.isLoaded,
     buildSemanticContext: (args) =>
       buildJudgeSemanticContext({
         answer: args.answer,
@@ -544,23 +686,6 @@ export async function productionTurnDeps(
     },
     ...partial,
   };
-}
-
-/**
- * La decisión de descarga del e5 por inactividad (H-1/E-1): el
- * mismo cableado que garantiza su residencia antes de juzgar
- * decide su descarga con la política portada, en la forma del
- * pulso del móvil (EMBED_IDLE_MS = 600_000).
- */
-export const EMBED_IDLE_MS = 600_000;
-
-export async function maybeUnloadEmbeddings(
-  nowMs: number,
-  lastBackgroundDoneAtMs: number | null,
-): Promise<boolean> {
-  const due = embeddingIdleUnloadDue(nowMs, embeddingEngine.lastUsedAtMs, lastBackgroundDoneAtMs, EMBED_IDLE_MS);
-  if (due) await embeddingEngine.unload();
-  return due;
 }
 
 /** El diálogo de confirmación de política, construido por H-3. */
@@ -577,6 +702,9 @@ function toGroundingChunks(chunks: readonly RetrievedChunk[]): GroundingChunk[] 
 }
 
 export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnResult> {
+  // OPT-1: la caché del vector de consulta del motor muere con el
+  // turno; esta es una de sus dos entradas (la otra, planTurn).
+  embeddingEngine.clearQueryVectorCache();
   const { query, lang } = input;
   // I18N-2: el idioma del turno (el prefs.lang que la carcasa pasa
   // en cada envío) fija el módulo i18n del núcleo a la entrada:
@@ -616,6 +744,12 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   // misma ruta sin capa semántica —: lo que muere es el silencio.
   let embeddingsNotLoaded = false;
   const ensureEmbeddings = async (): Promise<void> => {
+    // ARRANQUE-1b: si la sonda dice que el e5 no reside, la
+    // garantía que viene es una carga fría y la fase la
+    // anuncia antes de la espera; residente, no emite.
+    if (deps.embeddingsResident && !deps.embeddingsResident()) {
+      input.onPhase?.("model-loading");
+    }
     const ok = await deps.ensureEmbeddings().catch(() => false);
     if (!ok) embeddingsNotLoaded = true;
   };
@@ -638,7 +772,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   // 1. Las respuestas fijas de seguridad, con su orden interno.
   //    La clase del número espera al paso 3 (manda el pack).
   const safety = matchSafetyAnswer(query, lang);
-  if (safety && safety.kind !== "emergency-number") {
+  if (safety && safety.kind !== "emergency-number" && safety.kind !== "emergency-panic") {
     return finish({ text: safety.text, route: "safety" });
   }
 
@@ -651,9 +785,51 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   // 3. Los hechos de los packs, frescos en este turno; sin pack,
   //    el número de la tabla de seguridad como respaldo.
   const { regions, facts } = await deps.packFacts().catch(() => ({ regions: [], facts: [] }));
-  const factsAnswer = composeFactsAnswer(query, lang, regions, facts);
+  // AJ-1: la elección de país de la sección Emergencia manda
+  // cuando la pregunta no nombra ninguno (la gemela
+  // composeFactsAnswerForRegion; el país nombrado sigue
+  // mandando, RC-AJ1). La lectura cae a null con la bóveda
+  // bloqueada o el almacén degradado, y el turno compone
+  // como hasta hoy.
+  const chosenRegion = await getChosenEmergencyRegion().catch(() => null);
+  const factsAnswer = composeFactsAnswerForRegion(query, lang, regions, facts, chosenRegion);
   if (factsAnswer) return finish({ text: factsAnswer.text, route: "pack-facts" });
-  if (safety) return finish({ text: safety.text, route: "safety" });
+  if (safety) {
+    // Ronda 11 (H-2): la rama hermana de la §2.4 para la
+    // cara de pánico. Sin país nombrado y con región
+    // elegida con entrada en la tabla, el texto servido
+    // se compone con el número de esa región. Sin región
+    // servible cae a la devolución de la cola, que sirve
+    // el texto de pánico solo: a un pánico no se le
+    // responde «¿en qué país estás?».
+    if (safety.kind === "emergency-panic" && safety.countryUnknown && chosenRegion) {
+      const tableHit = emergencyTableTextForRegion(lang, chosenRegion);
+      if (tableHit) {
+        return finish({ text: `${safety.text}\n\n${tableHit.text}`, route: "safety" });
+      }
+    }
+    // AJ-1: la caída del número sin país servible, con sus
+    // dos forks. §2.4: si no nombró país y la elección tiene
+    // entrada en la tabla fija, se sirve esa entrada (la
+    // misma letra que el país nombrado compondría). §2.3:
+    // si no, el texto se recompone con los países de los
+    // packs cuando los hay — la forma del móvil, llevada al
+    // sitio donde PC compone: su pipeline.
+    if (safety.kind === "emergency-number" && safety.countryUnknown) {
+      if (!safety.countryUnknown.asked && chosenRegion) {
+        const tableHit = emergencyTableTextForRegion(lang, chosenRegion);
+        if (tableHit) return finish({ text: tableHit.text, route: "safety" });
+      }
+      const packNames = emergencyRegions(lang, regions, facts).map((r) => r.name);
+      if (packNames.length > 0) {
+        return finish({
+          text: unknownCountryText(lang, safety.countryUnknown.asked, packNames),
+          route: "safety",
+        });
+      }
+    }
+    return finish({ text: safety.text, route: "safety" });
+  }
 
   // La guía forzada de los botones de Emergencia (§1 pieza A
   // del bloque del loop): el botón ya dijo su tema con su
@@ -681,6 +857,53 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     }
   }
 
+  // La capa de lugares (E14), en su composición sellada: tras
+  // la puerta de emergencias (los pasos 1 a 3 ya respondieron
+  // lo fijo, sin bloque interpuesto ni retraso de esa vía) y
+  // junto a la guía fundamentada. Si el turno trae una
+  // petición de ayuda cercana en su forma, su bloque de datos
+  // con su fecha se sirve: solo, cuando la guía no responde, y
+  // AL LADO de la guía cuando la guía también responde a lo
+  // suyo (la pregunta mixta), nunca en vez de la guía ni de
+  // los números verificados. Sin la dependencia inyectada, el
+  // turno corre como siempre. Bloque sin número, como el de la
+  // guía forzada: los doce pasos quedan intactos y en su orden.
+  if (deps.placesNearby) {
+    // La puerta de emergencias manda también aquí: una
+    // situación viva (el olor a gas) o una crisis con cola de
+    // lugares no se sirve de la lista — el bloque cede y el
+    // turno sigue su composición, donde la puerta responde.
+    // La cesión es estrecha a propósito, medida contra los
+    // clasificadores de la puerta: el suceso vivo y la crisis
+    // (isEmergencySituation, crisisQuestionKind). La pregunta
+    // de salud que la guía responde (la quemadura de la
+    // pregunta mixta) NO cede: su composición sellada es la
+    // guía con la ayuda cercana al lado.
+    const placesText =
+      isEmergencySituation(query) || crisisQuestionKind(query)
+        ? null
+        : await deps.placesNearby(query, lang).catch(() => null);
+    if (placesText) {
+      const historyForPlaces = {
+        summary: input.summary ?? null,
+        turns: (input.history ?? []).map((t) => ({ role: t.role, text: t.content })),
+      };
+      const guide = await answerFromGuide(query, lang, contextualizeQuery(query, historyForPlaces)).catch(
+        () => ({ answer: null, retrieved: null }),
+      );
+      if (guide.answer) {
+        return finish({
+          text: `${guide.answer.text}\n\n${placesText}`,
+          route: "guide-literal",
+          sources: guide.answer.chunks,
+          evidence: buildEvidenceCard(guide.answer.chunks, query),
+          researchPreempted: false,
+        });
+      }
+      return finish({ text: placesText, route: "places" });
+    }
+  }
+
   // 4. La bifurcación del agente (clasificación + sonda de memoria).
   let intent = classifyIntent(query);
   // 0.1.25 (la puerta de la elección, en la forma del móvil en
@@ -704,21 +927,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   if (intent === "actuar" || intent === "recordar") {
     let gateOpen = intent === "actuar";
     if (!gateOpen) {
-      const mem = deps.loadMemoryQueryData ? await deps.loadMemoryQueryData().catch(() => null) : null;
-      // H-GUIA-1 (pasada de la guía, 2026-11-20): la puerta de las
-      // preguntas de memoria no puede cerrar una ORDEN explícita
-      // de guardar un dato. «remember that…» y «lembra que…»
-      // clasifican «recordar» y morían aquí (la puerta exige la
-      // sonda de memoria, que ningún llamador de producción
-      // provee), mientras su gemela española («recuerda que…»)
-      // clasifica «actuar» y se guarda. La medida de la orden es
-      // el propio extractor: si el loop va a extraer un dato, la
-      // orden entra; las preguntas («do you remember when…?») no
-      // casan con sus patrones anclados y siguen por su puerta.
-      gateOpen =
-        isGenericMemoryQuestionShape(query) ||
-        (mem !== null && memoryGateHit(query, mem)) ||
-        extractRememberFact(query) !== null;
+      gateOpen = await memoryGateOpens(query, deps);
     }
     if (gateOpen) {
       const loopResult = await runAgentLoop(query, {
@@ -727,6 +936,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         lang,
         loadMemory: deps.loadMemory,
         contactSearch: deps.contactSearch,
+        contactSave: deps.contactSave,
         listNoteTitles: deps.listNoteTitles,
         listNotesFull: deps.listNotesFull,
         listReminders: deps.listReminders,
@@ -736,7 +946,15 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         signal: input.signal,
         onToken: input.onToken,
       });
-      return finish({ text: loopResult.response, route: "agent-loop" });
+      // Cura 7 de la ronda 2 (H-2): el finish cobra las
+      // marcas del bucle, la misma línea con la que la
+      // ruta del modelo copia las del ejecutor.
+      return finish({
+        text: loopResult.response,
+        route: "agent-loop",
+        stopped: loopResult.stopped,
+        timedOut: loopResult.timedOut,
+      });
     }
   }
 
@@ -790,6 +1008,13 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
               plan: {
                 subQuestions: input.researchPlan.subQuestions,
                 scope: input.researchPlan.scope,
+                // Cura 6 de la ronda 8: la puerta recalcula
+                // los huecos de cobertura sobre la lista
+                // final que va a correr, con la función pura
+                // del núcleo: ninguna versión de la
+                // cobertura del renderizador gobierna lo
+                // que la corrida declara.
+                planGaps: planCoverage(query, input.researchPlan.subQuestions).gaps,
               },
               contrast: true,
             }
@@ -801,9 +1026,30 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         // E10 (paso 6): la sesión de la corrida, si la carcasa
         // la abrió para este turno.
         session: input.researchSession,
+        // Cura 3 de la ronda 2 (H-1): el getter de la señal
+        // del turno, para que las generaciones de la
+        // corrida la lleven y una parada a mitad de
+        // generación corte de verdad.
+        signal: () => input.signal,
       },
     );
     if (!deep.emergencyIntercepted) {
+      // Cura 3 de la ronda 2 (H-1): la corrida parada se
+      // asienta como parada: el parcial se sirve llano,
+      // sin estilos ni recibo (la corrida parada no
+      // construye ninguno), y el turno lleva su marca
+      // para que la carcasa lo persista como parado.
+      if (deep.stopped) {
+        return finish({
+          text: deep.answer,
+          route: "deep-research",
+          sources: deep.citations,
+          evidence: buildEvidenceCard(deep.citations, query),
+          researchPreempted: false,
+          timedOut: deep.timedOut ?? false,
+          stopped: true,
+        });
+      }
       // E10 (paso 5): las cuatro formas de lectura del mismo
       // material viajan con el resultado, y el texto servido
       // es la forma del estilo elegido (la de por defecto es
@@ -822,12 +1068,24 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         evidence: buildEvidenceCard(deep.citations, query),
         researchPreempted: false,
         timedOut: deep.timedOut ?? false,
+        stopped: deep.stopped ?? false,
         research: deep.receipt ? { style, styles, receipt: deep.receipt } : undefined,
       });
     }
     deepTurn = false;
     researchPreempted = true;
   }
+
+  // Cura 8 de la ronda 2 (H-4): la clasificación del
+  // turno se calcula UNA vez, aquí, antes del paso 6 —
+  // la forma del móvil, donde ChatScreen envía la
+  // consulta a classifyTask. Gobierna el plan del paso
+  // 9 (el tope de saludo y el paso verify por fin
+  // cobran), la relevancia de la recuperación del paso
+  // 6 y la guarda creativa tras el juez. Corre DESPUÉS
+  // de las rutas fijas y las puertas de los pasos 1 a
+  // 5: su precedencia sellada no se mueve.
+  const taskType: TaskType = classifyTask(query);
 
   // 6. La guía literal, con la recuperación reutilizable.
   // C-4: al entrar en este bloque el turno pasa a buscar en
@@ -852,7 +1110,14 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       researchPreempted,
     });
   }
-  const retrieved: RetrievedChunk[] = guide.retrieved ?? [];
+  // Cura 8 de la ronda 2 (H-4): si la recuperación es
+  // irrelevante para el tipo del turno (traducción,
+  // cálculo, código, saludo, charla), los fragmentos de
+  // la guía no se reutilizan como fuentes: ni alimentan
+  // la generación ni pasan por el juez como respaldo.
+  // La respuesta literal de la guía (arriba) no se toca:
+  // su precedencia es la sellada.
+  const retrieved: RetrievedChunk[] = isRetrievalIrrelevant(taskType) ? [] : guide.retrieved ?? [];
 
   // 7. La puerta previa sin fuentes.
   let preGated = false;
@@ -879,14 +1144,32 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     content: t.content,
   }));
   const currentMsg: BudgetMessage = { role: "user", content: query };
-  let budgeted = applyContextBudget(systemMsg, historyMsgs, currentMsg, budgetConfigFor(nCtx, reserveGeneration), deps.countTokens);
+  // Ronda 10, cura 4: el desborde de la ventana se declara, no
+  // revienta. Si ni el sistema y el mensaje actual caben, el
+  // presupuesto lanza su tipo y el turno se asienta como el
+  // del sin-modelo (precedente sellado S-8): par asentado con
+  // su aviso, sin marca de fallo, y la superficie restaura el
+  // borrador y conserva los adjuntos. Cualquier otro error
+  // del presupuesto sigue su camino de hoy.
+  let budgeted: ReturnType<typeof applyContextBudget>;
+  try {
+    budgeted = applyContextBudget(systemMsg, historyMsgs, currentMsg, budgetConfigFor(nCtx, reserveGeneration), deps.countTokens);
+  } catch (e) {
+    if (e instanceof ContextOverflowError) {
+      return finish({ text: "", route: "model", warnings: ["context-overflow"], researchPreempted });
+    }
+    throw e;
+  }
   const contextNote = {
     droppedTurns: budgeted.droppedTurns,
     fractionUsed: budgeted.estimatedTotalTokens / nCtx,
   };
 
   // 9. La generación por el ejecutor (elige plan, no juzga).
-  const taskType: TaskType = deepTurn ? "research" : "chat";
+  // El tipo es el calculado antes del paso 6 (cura 8 de
+  // la ronda 2): la forma fingida «research si profundo,
+  // chat si no» murió con la cura, porque aquí deepTurn
+  // ya es siempre falso y todo turno nacía «chat».
   const preset = deps.preset ?? DEFAULT_PRESET;
   let profiles = buildModelProfiles(
     preset,
@@ -934,7 +1217,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     retrievalAvailable: true,
     availableModels: profiles,
     preset,
-    budget: { maxTokens: 2048, maxTotalLatencyMs: 120_000, allowVerification: true, allowRetrieval: true },
+    budget: { maxTokens: deps.maxTokens ?? DEFAULT_MAX_TOKENS, maxTotalLatencyMs: 120_000, allowVerification: true, allowRetrieval: true },
   });
   const execResult = await executeRoutingPlan(
     plan,
@@ -953,6 +1236,9 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     deps.resolveModel,
     {
       onToken: input.onToken,
+      // ARRANQUE-1b: la ventana de carga fría del ejecutor
+      // sale por la misma fase del turno.
+      onModelLoading: () => input.onPhase?.("model-loading"),
       shouldStop: () => input.signal?.aborted ?? false,
       // §3.4 del bloque del loop: la señal misma, en forma getter,
       // para que el ejecutor la entregue a sus llamadas a generate
@@ -961,6 +1247,84 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     },
   );
   const sources = execResult.citations.length > 0 ? execResult.citations : retrieved;
+
+  // Cura 10 de la ronda 2 (H-6): la nota de contexto se
+  // re-mide contra la ventana de la generación REAL. La
+  // del paso 8 nació con la ventana supuesta (sin modelo
+  // cargado aún, caía a 4096) y la reserva fija de 512,
+  // así que declaraba ~25 % y cero cedidos mientras el
+  // ensamblado del ejecutor, con el modelo servido a
+  // 1024 por la escalera, cedía historial en silencio.
+  // Los insumos son los del ejecutor (executor.ts): la
+  // ventana cargada de la misma fuente, ya con el modelo
+  // cargado por la ejecución, con su misma caída (el
+  // defaultNCtx del modelo y 4096), y la reserva real,
+  // el máximo entre el tope del paso de generación y el
+  // suelo del modelo. Si el plan no trajo paso de
+  // generación no hay ventana real que medir y se
+  // conserva la nota del paso 8. Si ni lo fijo cabe en
+  // la ventana real, la nota declara la verdad física:
+  // ventana llena e historial cedido entero.
+  let servedContextNote = contextNote;
+  const genStep = plan.steps.find((s) => s.type === "generate");
+  if (genStep) {
+    const genModel = MODEL_CATALOG.find((m) => m.id === genStep.modelId);
+    const realNCtx = llamaEngine.getModelInfo()?.nCtx ?? genModel?.defaultNCtx ?? 4096;
+    const genTokens = Math.max(genStep.maxTokens ?? 512, genModel?.capabilities?.minGenerationTokens ?? 0);
+    try {
+      const rebudgeted = applyContextBudget(
+        systemMsg,
+        historyMsgs,
+        currentMsg,
+        budgetConfigFor(realNCtx, genTokens),
+        deps.countTokens,
+      );
+      servedContextNote = {
+        droppedTurns: rebudgeted.droppedTurns,
+        fractionUsed: rebudgeted.estimatedTotalTokens / realNCtx,
+      };
+    } catch {
+      servedContextNote = { droppedTurns: historyMsgs.length, fractionUsed: 1 };
+    }
+  }
+
+  // Ronda 10, curas 1 y 2: el gobierno de la parada. «Parado»
+  // es un acto de la persona, no un estado del sistema, y su
+  // contrato es quedarse con lo visto: nada tras el corte
+  // cambia el texto ni empieza trabajo nuevo. La consulta se
+  // lee en un solo sitio lógico con dos momentos: aquí, a la
+  // entrada del paso 10 (cobra `execResult.stopped` y la señal
+  // ya abortada), y tras cada espera de los pasos 10 y 11
+  // (tras el contexto semántico, tras la lectura fresca de
+  // packs y tras el sustituto de coherencia). Si cobra, se
+  // asienta el parcial del ejecutor tal como se sirvió en
+  // vivo, con su marca, su ruta y su tarjeta sin índice de
+  // frases juzgadas, y los productos del juicio ya corridos
+  // se descartan enteros. El `timedOut` NO entra en la regla:
+  // es un corte del sistema, sin letra que prometa su parcial
+  // sin juzgar, bajo la divergencia conocida D-2(b); su marca
+  // viaja como hoy en el finish ordinario. (La nota que se
+  // sirve es la re-medida de la cura 10 de la ronda 2, que es
+  // aritmética sobre lo ya conocido y no trabajo nuevo; la
+  // prep de la ronda citaba la del paso 8 porque su base es
+  // anterior a esa cura.)
+  const stopCharged = (): boolean =>
+    execResult.stopped || (input.signal?.aborted ?? false);
+  const finishStopped = (): TurnResult =>
+    finish({
+      text: execResult.answer,
+      route: "model",
+      stopped: true,
+      warnings: plan.steps.some((s) => s.type === "generate")
+        ? execResult.warnings
+        : [...execResult.warnings, "no-generate-step:no-model-available"],
+      sources,
+      evidence: buildEvidenceCard(sources, query, null, { lang }),
+      contextNote: servedContextNote,
+      researchPreempted,
+    });
+  if (stopCharged()) return finishStopped();
+
   let servedText = execResult.answer;
   let judge: GroundingResult | undefined;
 
@@ -976,6 +1340,10 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         .buildSemanticContext({ answer: servedText, chunks: groundingChunks, query })
         .catch(() => null);
     }
+    // Ronda 10, cura 2: la misma consulta tras la espera del
+    // contexto semántico; si la parada llegó dentro, el
+    // parcial se asienta sin juzgar.
+    if (stopCharged()) return finishStopped();
     judge = verifyGroundedAnswer(
       servedText,
       groundingChunks,
@@ -987,22 +1355,37 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     servedText = judge.text;
   }
 
+  // Cura 8 de la ronda 2 (H-4): la guarda creativa, la
+  // forma del móvil que el comentario de classify.ts
+  // declara. Si la petición es de creación, el texto
+  // servido vuelve a ser el generado: el juez sigue
+  // corriendo y su estado se asienta igual, pero su
+  // sustitución por la abstención no puede caer sobre
+  // una creación. El paso 11 no se toca: su sustitución
+  // exige salud o emergencia, y ahí manda la red
+  // sellada, no esta guarda.
+  if (isCreativeRequest(query)) {
+    servedText = execResult.answer;
+  }
+
   // 11. Los post-chequeos (nunca sobre un turno de investigación servida).
+  // Cura D-3 de la ronda 2 (hallazgo 8): la rama «espejo»
+  // que vivía aquí (`sources.length === 0 && !preGated`)
+  // era inalcanzable y su comentario mentía: la puerta
+  // previa del paso 7 hace la misma comprobación antes
+  // de generar — sin fuentes, o el turno ya volvió con
+  // el texto seguro, o `preGated` quedó puesto. La rama
+  // se borra; la puerta que manda es la del paso 7.
   let substituted = false;
   let coherence: GuideAnswer | null = null;
   if (!deepTurn && servedText.trim().length > 0) {
-    if (sources.length === 0 && !preGated) {
-      // El espejo de la puerta previa para la ruta sin pre-puerta.
-      const lexical = isHealthQuestion(query) || isEmergencySituation(query);
-      let danger = lexical;
-      if (!danger) danger = await deps.semanticDanger(query).catch(() => false);
-      if (noSourcesOutcome({ isHealth: danger, isEmergency: isEmergencySituation(query) }) === "safe-text") {
-        servedText = healthSafeText(lang);
-        substituted = true;
-      }
-    }
     if (!substituted && sources.length > 0 && judge) {
       const imported = await deps.verifiedImportedPackIds().catch(() => new Set<string>());
+      // Ronda 10, cura 2: la misma consulta tras la lectura
+      // fresca de packs; si la parada llegó dentro, los
+      // post-chequeos no corren y el texto que se asienta es
+      // el del ejecutor, no el producto del juicio.
+      if (stopCharged()) return finishStopped();
       if (
         shouldSubstituteSafeText({
           deepTurn: false,
@@ -1032,6 +1415,10 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         sentences: judge.sentences ?? [],
         status: judge.status,
       }).catch(() => null);
+      // Ronda 10, cura 2: la misma consulta tras el sustituto
+      // de coherencia; si la parada llegó dentro de su espera,
+      // también su producto se descarta entero.
+      if (stopCharged()) return finishStopped();
     }
   }
 
@@ -1040,7 +1427,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     ? buildEvidenceCard(coherence.chunks, query, null, { lang })
     : substituted
       ? buildEvidenceCard(sources, query, null, { servedFixedText: true })
-      : buildEvidenceCard(sources, query, null, { lang });
+      : buildEvidenceCard(sources, query, servedSourceIndex(judge?.sentences, sources), { lang });
 
   return finish({
     text: coherence ? coherence.text : servedText,
@@ -1050,7 +1437,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     judgeMode: judge?.judgeMode,
     judgeStatus: judge?.status,
     researchPreempted,
-    contextNote,
+    contextNote: servedContextNote,
     // H-3: las señales del ejecutor viajan en el resultado; un
     // modelo que no cargó se declara, no se sirve como turno vacío.
     // Y si el plan ni siquiera traía paso de generación (ningún
@@ -1080,6 +1467,9 @@ export type ResearchPlanOutcome =
   | { kind: "not-deep" };
 
 export async function planTurn(input: TurnInput, deps: TurnDeps): Promise<ResearchPlanOutcome> {
+  // OPT-1: la segunda entrada que puede abrir trabajo de
+  // recuperación; la caché de consulta muere también aquí.
+  embeddingEngine.clearQueryVectorCache();
   const { query, lang } = input;
   if (!input.researchMode) return { kind: "not-deep" };
   // Los mismos cortes que el turno cobra en sus pasos 1 a 5,
@@ -1090,10 +1480,25 @@ export async function planTurn(input: TurnInput, deps: TurnDeps): Promise<Resear
   if (answerKnowledgeQuery(query, lang)) return { kind: "preempted" };
   if (matchCanned(query)) return { kind: "preempted" };
   const { regions, facts } = await deps.packFacts().catch(() => ({ regions: [], facts: [] }));
-  if (composeFactsAnswer(query, lang, regions, facts)) return { kind: "preempted" };
+  // AJ-1: el espejo cobra la misma composición que el paso 3
+  // del turno (la gemela con la elección leída con su caída
+  // honesta), para que la preempción siga siendo exacta.
+  const chosenRegion = await getChosenEmergencyRegion().catch(() => null);
+  if (composeFactsAnswerForRegion(query, lang, regions, facts, chosenRegion)) return { kind: "preempted" };
   if (safety) return { kind: "preempted" };
-  const intent = classifyIntent(query);
-  if (intent === "actuar" || intent === "recordar") return { kind: "not-deep" };
+  // Curas de la auditoría de #116 (V-4): el plan clasifica
+  // ojeando (peek): su sonda no consume la anulación de una
+  // pregunta abierta si el envío no ocurre; el turno real
+  // clasifica en su forma por defecto y sí la consume.
+  const intent = classifyIntent(query, { peek: true });
+  if (intent === "actuar") return { kind: "not-deep" };
+  // Cura 9 de la ronda 2 (H-7): «recordar» solo aparta el
+  // turno del plan si la puerta de memoria de runTurn se
+  // ABRE (el mismo ayudante): con la puerta cerrada el
+  // turno sigue su camino en runTurn, y el plan sigue
+  // con él — antes todo «recordar» se declaraba not-deep
+  // y un dato suelto con el modo activo no traía plan.
+  if (intent === "recordar" && (await memoryGateOpens(query, deps))) return { kind: "not-deep" };
   if (gatePreemptsDeepResearch(query, lang)) return { kind: "preempted" };
   await deps.ensureEmbeddings().catch(() => false);
   const plan = await planResearch(query, lang, "both");

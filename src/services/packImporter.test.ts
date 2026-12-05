@@ -373,6 +373,35 @@ describe("la puerta de fichero · los rechazos, con la carpeta inspeccionada", (
     await expectNothingCopied("nido-esencial-e5.sqlite");
   });
 
+  it("R1 · ronda 14 (H-4): la variante de caso del nombre de catálogo cae en la misma guarda: hash-mismatch", async () => {
+    const kp = fixtureKeyPair();
+    const bytes = buildPack(join(staging, "build.sqlite"));
+    // En Windows NIDO-ESENCIAL-E5.sqlite y nido-esencial-e5.sqlite
+    // son el mismo fichero: la guarda juzga nombres, y un nombre
+    // que el sistema de ficheros confunde con el del catálogo ES
+    // el nombre del catálogo a efectos de la guarda. Hoy la
+    // comparación exacta no lo ve y la importación lo promueve
+    // como local.
+    const chosen = stage("NIDO-ESENCIAL-E5.sqlite", bytes, signedManifest("impostor", bytes, kp));
+    expect(await importPackFromFile(chosen, accept, kp.publicB64)).toEqual({
+      status: "rejected",
+      reason: "hash-mismatch",
+    });
+    await expectNothingCopied("NIDO-ESENCIAL-E5.sqlite");
+  });
+
+  it("V1 · ronda 14 (H-4): la variante de caso con los bytes exactos del pin de su entrada no sale rechazada por la guarda", async () => {
+    const kp = fixtureKeyPair();
+    // Los bytes del propio catálogo (el Esencial incluido en el
+    // árbol, cuya huella es el pin de su entrada): bajo la
+    // variante de caso su desenlace es el del nombre exacto con
+    // sus bytes — la vía de catálogo —, no un rechazo por caso.
+    const bytes = readFileSync(join(process.cwd(), "assets", "bundled-packs", "nido-esencial.sqlite"));
+    const chosen = stage("NIDO-ESENCIAL.sqlite", bytes, signedManifest("esencial", bytes, kp));
+    const outcome = await importPackFromFile(chosen, accept, kp.publicB64);
+    expect(outcome.status).toBe("imported");
+  });
+
   it("lo que no es un .sqlite no entra en la puerta: not-a-pack", async () => {
     const chosen = stage("pack.zip", Buffer.from("no es un paquete"), null);
     expect(await importPackFromFile(chosen, accept)).toEqual({
@@ -787,5 +816,45 @@ describe.runIf(REAL_ZIPS_PRESENT)("la puerta de fichero · bytes reales de la ti
       reason: "hash-mismatch",
     });
     await expectNothingCopied("nido-esencial-e5.sqlite");
+  });
+});
+
+describe("Cura 20 de la ronda 2 · la promoción del importado va con relevo (H-22)", () => {
+  it("el corte tras el relevo: la edición anterior vuelve byte a byte y la caída se propaga", { timeout: 180_000 }, async () => {
+    const kp = fixtureKeyPair();
+    const a = buildPack(join(staging, "build-a.sqlite"));
+    const chosenA = stage("quemadura.sqlite", a, signedManifest("quemadura", a, kp));
+    const first = await importPackFromFile(chosenA, accept, kp.publicB64);
+    expect(first.status).toBe("imported");
+    expect(readFileSync(join(corpus, "quemadura.sqlite"))).toEqual(a);
+
+    // La edición nueva, verificada y confirmada.
+    const b = buildPack(join(staging, "build-b.sqlite"), { body: CUERPO_B });
+    const chosenB = stage("quemadura.sqlite", b, signedManifest("quemadura", b, kp));
+    // El corte: el registro se vuelve un directorio, así
+    // que su escritura cae DESPUÉS de la promoción.
+    rmSync(join(corpus, "imported-packs.json"), { force: true });
+    mkdirSync(join(corpus, "imported-packs.json"));
+    await expect(importPackFromFile(chosenB, accept, kp.publicB64)).rejects.toThrow();
+    // La edición anterior, byte a byte bajo su nombre, y
+    // ningún relevo ni parcial a la vista.
+    expect(readFileSync(join(corpus, "quemadura.sqlite"))).toEqual(a);
+    expect(corpusListing()).not.toContain("quemadura.sqlite.prev");
+    expect(corpusListing()).not.toContain("quemadura.sqlite.part");
+  });
+
+  it("guarda · la reimportación sana sobre la edición anterior: la nueva sirve y no queda relevo", { timeout: 180_000 }, async () => {
+    const kp = fixtureKeyPair();
+    const a = buildPack(join(staging, "build-a.sqlite"));
+    const chosenA = stage("quemadura.sqlite", a, signedManifest("quemadura", a, kp));
+    await importPackFromFile(chosenA, accept, kp.publicB64);
+    const b = buildPack(join(staging, "build-b.sqlite"), { body: CUERPO_B });
+    const chosenB = stage("quemadura.sqlite", b, signedManifest("quemadura", b, kp));
+    const second = await importPackFromFile(chosenB, accept, kp.publicB64);
+    expect(second.status).toBe("imported");
+    expect(readFileSync(join(corpus, "quemadura.sqlite"))).toEqual(b);
+    expect(corpusListing()).not.toContain("quemadura.sqlite.prev");
+    expect(corpusListing()).not.toContain("quemadura.sqlite.part");
+    expect((await readImportedPacks())["quemadura.sqlite"]?.sha256).toBe(sha256Hex(b));
   });
 });

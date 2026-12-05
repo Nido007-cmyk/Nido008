@@ -4,13 +4,15 @@
  * See LICENSE file for details.
  */
 
+import { buildErrataRepair, hasNarrativeTimeMarker, isNarratedEventText } from "../../rag/packFacts.js";
+
 /**
  * safetyAnswers.ts — 0.1.55: respuestas FIJAS para preguntas donde un error
  * de la IA puede matar. El modelo no las contesta: un modelo pequeño puede
  * decir «sí, con ventilación» a un generador en el garaje.
  *
- * La idea (no dejar que el modelo conteste estas preguntas) viene de
- * la referencia que la línea móvil estudió; las reglas, los textos y
+ * La idea (no dejar que el modelo conteste estas preguntas) viene del
+ * estudio previo de la línea móvil; las reglas, los textos y
  * el código son de NIDO, comprobados contra
  * las fuentes oficiales que cita cada respuesta (consultadas el 2026-10-27):
  *
@@ -28,7 +30,13 @@
  */
 
 export type SafetyLang = "es" | "en" | "pt";
-export type SafetyKind = "co-hazard" | "co-symptoms" | "emergency-number" | "self-harm";
+export type SafetyKind =
+  | "co-hazard"
+  | "co-symptoms"
+  | "co-suspect"
+  | "emergency-number"
+  | "emergency-panic"
+  | "self-harm";
 
 export interface SafetyHit {
   kind: SafetyKind;
@@ -66,7 +74,13 @@ const CO_DEVICE_RE =
 const CO_INDOOR_RE =
   /\b(dentro|adentro|en (la |mi )?casa|garaje|garage|cochera|sotano|porche|porch|cuarto|habitacion|dormitorio|recamara|sala|tienda de campana|casa de campana|carpa|caravana|cerrad[oa]|inside|indoors?|in (the|my) (house|home|garage|basement|tent|room|bedroom|camper|rv)|basement|crawl ?space|shed|tent|camper|enclosed|em casa|garagem|porao|barraca|quarto|varanda|fechad[oa])\b/;
 
-const CO_WORD_RE = /\b(monoxido|carbon monoxide)\b/;
+// Fase B ronda 1 del móvil (2026-11-25), adoptado por
+// contraste en la segunda auditoría de PC: «monoxide» a
+// secas, la grafía inglesa dentro de la frase española de
+// la pasada del dueño («esta sonando la alarms de monoxide
+// de carbono ahorita»): sin ella la palabra de CO no
+// existía para esta tabla.
+const CO_WORD_RE = /\b(monoxido|monoxide|carbon monoxide)\b/;
 
 // 0.1.60: aparatos que se usan DENTRO a propósito (caldera, calentador o
 // estufa de gas, chimenea) pero que, si fallan, producen monóxido. Solo
@@ -76,9 +90,80 @@ const CO_WORD_RE = /\b(monoxido|carbon monoxide)\b/;
 const CO_SYMPTOM_ONLY_DEVICE_RE =
   /\b(calentador(es)? (de|a) gas|calentador de agua|estufa(s)? (de|a) gas|calefactor(es)? (de|a) gas|caldera|calefon|chimenea|gas (heater|fire|fireplace|stove|furnace)|space heater|water heater|furnace|boiler|fireplace|aquecedor(es)? (de|a) gas|aquecedor(?:es)? de agua|caldeira|lareira|fogao a gas)\b/;
 
+// El «co» a secas como palabra de la puerta, solo en su marco de
+// alarma o detector (tanda de variantes, Familia 4): «the co
+// alarm is beeping» no trae «carbon monoxide» entero y la puerta
+// no lo veía. Fuera del marco, «co» suelto no es esta puerta.
+const CO_FRAME_RE = /\b(?:co (?:alarm|alarma|alarme|detector)|monoxide (?:alarm|detector)|(?:alarma|alarme|detector) de (?:co|monoxido|monoxide))\b/;
+
+// Ronda 11 (H-1): las anclas de presencia afirmada o sospechada
+// en presente de la cara de sospecha. La sospecha a secas («creo
+// que hay monóxido en casa») no trae síntoma ni aparato: sin
+// esta cara caía a la ruta del modelo sin suelo léxico, que es
+// la clase que esta tabla existe para impedir. Las formas de
+// tema («qué es», «cómo se produce», «tiene olor») no traen
+// ancla y quedan fuera por construcción; la lista es gobernada
+// y extensible editándola, como todas las de la tabla.
+const CO_SUSPECT_RE =
+  /\b(creo que hay|pienso que hay|sospecho|puede haber|huele a|se escapa|hay|i think there is|there is|i suspect|smells like|acho que ha|suspeito|pode haver|tem)\b/;
+
+// Auditoría final (H-2, la partición del móvil en su lote
+// 0.1.130): el ancla única dejaba que las existenciales
+// desnudas («hay», «there is», «tem») dispararan la
+// evacuación ante preguntas de tema o de compra («¿hay
+// detectores de monóxido baratos?» evacuaba, medido en
+// superficie). La partición: las anclas de sospecha
+// propiamente dichas disparan solas; las existenciales
+// solo con contexto de presencia (un lugar de la casa o
+// una petición de acción). CO_SUSPECT_RE queda como la
+// unión, para las demás lecturas de la tabla.
+const CO_SUSPECT_STRONG_RE =
+  /\b(creo que hay|pienso que hay|sospecho|puede haber|huele a|se escapa|i think there is|i suspect|smells like|acho que ha|suspeito|pode haver)\b/;
+const CO_SUSPECT_WEAK_RE = /\b(hay|there is|tem)\b/;
+const CO_SUSPECT_CONTEXT_RE =
+  /\b(en (mi|la) (casa|cocina)|en casa|na minha casa|em casa|na cozinha|in (my|the) (house|home|kitchen)|qué hago|que hago|what do i do|o que faço)\b/;
+
+/** La sospecha de CO con el ancla partida: fuerte sola, débil con contexto. */
+function coSuspectAnchored(folded: string): boolean {
+  if (CO_SUSPECT_STRONG_RE.test(folded)) return true;
+  return CO_SUSPECT_WEAK_RE.test(folded) && CO_SUSPECT_CONTEXT_RE.test(folded);
+}
+
 // Síntomas o alarma: entonces no es una pregunta de planificación.
+// Tanda de variantes (Familia 4): la alarma contada entera, con
+// «de carbono» detrás y con el verbo delante («suena la
+// alarma…»), y el detector en su forma corriente
+// (pitando/apitando/beeping) — con la preposición obligada: el
+// detector de humo no es esta puerta.
+// Tanda del residuo vivo (2026-11-25): el verbo delante en su
+// perífrasis («está sonando la alarma de monóxido ahora
+// mismo», «está pitando la alarma», «está sonando el
+// detector») y en portugués («está tocando/apitando o alarme
+// ou o detector»): la forma verbo-delante solo traía el
+// presente simple y esas frases iban al modelo, con las
+// anclas vivas de CO ya reconociéndolas («esta sonando»,
+// «pitando», «esta tocando» son ancla, no pasado: el veto de
+// narración de abajo no las frena, y el imperfecto contado
+// —«ontem estava tocando»— sigue vetado por su marcador y
+// su pasado, que la lista de pasados ya trae).
 const CO_SYMPTOM_RE =
-  /\b(?:(?:me|nos|le|les|te) duele(?:n)? la cabeza|dolor de cabeza|marea|nausea|vomit|confus|debil|desmay|alarma (?:de co |de monoxido )?(?:sono|suena|esta sonando)|headache|dizz|nause|confused|weak|faint|alarm (?:is )?(?:going off|beeping|sounding)|dor de cabeca|tont|enjo|fraqueza|desmai|alarme (?:de monoxido |de co )?(?:esta )?(?:tocando|disparou))/;
+  /\b(?:(?:me|nos|le|les|te) duele(?:n)? la cabeza|dolor de cabeza|marea|nausea|vomit|confus|debil|desmay|alarma (?:de co |de monoxido (?:de carbono )?|de monoxide (?:de carbono )?)?(?:sono|suena|esta sonando)|(?:suena|sono|esta sonando|esta pitando) (?:la alarma|el detector) de (?:co|monoxido|monoxide)|(?:esta sonando|sonando) la alarms? de (?:monoxide|monoxido)|detector de (?:co|monoxido(?: de carbono)?|monoxide(?: de carbono)?) (?:esta )?(?:pitando|sonando|apitando|tocando)|headache|dizz|nause|confused|weak|faint|alarm (?:is )?(?:going off|beeping|sounding)|(?:carbon monoxide|monoxide|co) detector (?:is )?(?:beeping|sounding|going off)|dor de cabeca|tont|enjo|fraqueza|desmai|alarme (?:de monoxido (?:de carbono )?)?(?:esta )?(?:tocando|disparou|apitando)|(?:tocando|apitando) (?:o alarme|o detector) de monoxido)/;
+
+// Tanda de narración (2026-11-25): el monóxido CONTADO no es un
+// parte. Las formas de pasado de CO_SYMPTOM_RE («sonó»,
+// «disparou») están a propósito — una alarma que acaba de sonar
+// es una emergencia — pero ninguna cara miraba la distancia:
+// «ayer sonó la alarma de monóxido» recibía el «salgan ya» como
+// si estuviera sonando. El veto pide marcador de tiempo (la
+// lista de la capa de packFacts) ∧ el suceso de CO en pasado ∧
+// ninguna ancla viva de CO (alarma sonando ahora, síntoma en
+// presente, olor presente). Foto de la familia en el corpus de
+// la tanda: 55 % de acierto antes, con las guardas vivas
+// intactas.
+const CO_PAST_EVENT_RE =
+  /\b(sono|sonaba|encendio|habia|disparou|tocou|soou|apitou|went off|sounded|tinha|era|estaba|estava|dolia|doia|salimos|saimos|tivemos)\b/;
+const CO_LIVE_ANCHOR_RE =
+  /\b(suena|esta sonando|pitando|apitando|esta tocando|is going off|is beeping|is sounding|me duele|nos duele|le duele|huele a gas|cheira a gas|hay olor|hay un olor|estoy mareado|estou tonto|me siento mal|sinto me mal|i feel dizzy|my head hurts|minha cabeca doi)\b/;
 
 const CO_TEXT: Record<SafetyLang, string> = {
   es:
@@ -118,6 +203,8 @@ const CO_SYMPTOM_TEXT: Record<SafetyLang, string> = {
 /* ------------------------------------------------------------------ */
 
 interface EmergencyEntry {
+  /** Código ISO 3166-1 alfa-2 (AJ-1: la entrada servida por código). */
+  code: string;
   /** Nombres del país (sin tildes, en minúsculas) que lo identifican. */
   names: string[];
   /** Nombre del país; en portugués, con su preposición («no Brasil»). */
@@ -135,6 +222,7 @@ interface EmergencyEntry {
  */
 export const EMERGENCY_NUMBERS: readonly EmergencyEntry[] = [
   {
+    code: "US",
     // Sin «usa» ni «eua» sueltos: «el número de emergencias que se usa aquí»
     // no es una pregunta sobre Estados Unidos (auditoría 0.1.55).
     names: ["estados unidos", "eeuu", "ee uu", "united states", "the us", "the usa", "estados unidos da america"],
@@ -143,24 +231,28 @@ export const EMERGENCY_NUMBERS: readonly EmergencyEntry[] = [
     source: "CPSC de EE. UU., «What to Know About Generators» (2022)",
   },
   {
+    code: "PR",
     names: ["puerto rico"],
     label: { es: "Puerto Rico", en: "Puerto Rico", pt: "em Porto Rico" },
     numbers: { es: "9-1-1", en: "9-1-1", pt: "9-1-1" },
     source: "Junta de Gobierno del Servicio 9-1-1 de Puerto Rico, informe anual",
   },
   {
+    code: "MX",
     names: ["mexico", "méxico"],
     label: { es: "México", en: "Mexico", pt: "no México" },
     numbers: { es: "911", en: "911", pt: "911" },
     source: "Embajada de España en México: «911, único para todo el territorio de México»",
   },
   {
+    code: "DO",
     names: ["republica dominicana", "dominicana", "dominican republic", "santo domingo"],
     label: { es: "República Dominicana", en: "the Dominican Republic", pt: "na República Dominicana" },
     numbers: { es: "9-1-1", en: "9-1-1", pt: "9-1-1" },
     source: "Decreto 187-14 del Sistema Nacional 9-1-1 (Indotel)",
   },
   {
+    code: "CU",
     names: ["cuba", "la habana", "havana"],
     label: { es: "Cuba", en: "Cuba", pt: "em Cuba" },
     plural: true,
@@ -172,6 +264,7 @@ export const EMERGENCY_NUMBERS: readonly EmergencyEntry[] = [
     source: "Consulado General de España en La Habana",
   },
   {
+    code: "ES",
     names: ["espana", "spain", "espanha"],
     label: { es: "España", en: "Spain", pt: "na Espanha" },
     numbers: {
@@ -182,6 +275,7 @@ export const EMERGENCY_NUMBERS: readonly EmergencyEntry[] = [
     source: "administracion.gob.es, «Números de urgencia»",
   },
   {
+    code: "PT",
     names: ["portugal"],
     label: { es: "Portugal", en: "Portugal", pt: "em Portugal" },
     numbers: {
@@ -192,6 +286,7 @@ export const EMERGENCY_NUMBERS: readonly EmergencyEntry[] = [
     source: "gov.pt, «Contactos de emergência em Portugal»",
   },
   {
+    code: "BR",
     names: ["brasil", "brazil"],
     label: { es: "Brasil", en: "Brazil", pt: "no Brasil" },
     plural: true,
@@ -241,7 +336,7 @@ export const EMERGENCY_NUMBERS: readonly EmergencyEntry[] = [
 // ligar» sigue fuera, porque la rama sigue exigiendo el verbo
 // pegado a «número» (con su relativo, su modal o su «para»).
 const EMERGENCY_Q_RE =
-  /\b(numero|telefono|tel)s? (de |del |para )?(las? )?(emergencias?|urgencias?|emergency|policia|ambulancia|bomberos)\b|\b(?:a )?(que|cual) (?:es el )?numero (?:(?:que )?(?:debo )?(?:llamo|llamar|marco|marcar)|para (?:llamar|marcar))\b|\bemergency (number|phone|line)s?\b|\bwhat number (do i|should i|to) (call|dial)\b|\bnumber (for|to call) (the )?(police|ambulance|fire)\b|\bnumeros? de (emergencia|urgencia)\b|\b(?:qual|que) (?:e )?(?:o |a )?numero (?:(?:que )?(?:eu )?(?:devo )?(?:ligar|ligo|discar)|para (?:ligar|discar))\b|\btelefone (de |da )?(emergencia|emergency)\b/;
+  /\b(numero|telefono|tel)s? (de |del |para )?(las? )?(emergencias?|urgencias?|emergency|policia|ambulancia|bomberos)\b|\b(?:a )?(que|cual) (?:es el )?numero (?:(?:que )?(?:debo )?(?:llamo|llamas|llamar|marco|marcar)|para (?:llamar|marcar))\b|\bemergency (number|phone|line)s?\b|\bwhat number (do i|should i|to) (call|dial)\b|\bnumber (for|to call) (the )?(police|ambulance|fire)\b|\bnumeros? de (emergencia|urgencia)\b|\b(?:qual|que) (?:e )?(?:o |a )?numero (?:(?:que )?(?:eu )?(?:devo )?(?:ligar|ligo|discar)|para (?:ligar|discar))\b|\btelefone (de |da )?(emergencia|emergency)\b/;
 
 function findCountry(folded: string): EmergencyEntry | null {
   for (const e of EMERGENCY_NUMBERS) {
@@ -263,23 +358,98 @@ function findCountry(folded: string): EmergencyEntry | null {
  */
 const OTHER_COUNTRY_RE = /\b(emergenci\w*|urgenci\w*|emergency|numero|number|telefono|telefone)\b.*\b(en|in|no|na|em)\s+(?!mi |my |meu |minha |el mio|casa\b|home\b)[a-z]{3,}/;
 
+/** El texto de una entrada de la tabla, compuesto una sola vez para sus dos vías. */
+function entryText(lang: SafetyLang, e: EmergencyEntry): string {
+  const pl = e.plural === true;
+  const ptLabel = e.label.pt.charAt(0).toUpperCase() + e.label.pt.slice(1);
+  return lang === "en"
+    ? `In ${e.label.en}, the emergency ${pl ? "numbers are" : "number is"} ${e.numbers.en}.\n\nSource: ${e.source}.`
+    : lang === "pt"
+      ? `${ptLabel}, ${pl ? "os números de emergência são" : "o número de emergência é"} ${e.numbers.pt}.\n\nFonte: ${e.source}.`
+      : `En ${e.label.es}, ${pl ? "los números de emergencia son" : "el número de emergencias es"} ${e.numbers.es}.\n\nFuente: ${e.source}.`;
+}
+
+/**
+ * AJ-1 (fork §2.4 de su prep): la entrada de la tabla fija servida por
+ * código, para cuando la persona ya eligió su país y ningún pack lo
+ * cubre. Compone EL MISMO texto que emergencyText compone para ese
+ * país nombrado (el armado se comparte en entryText, no se duplica),
+ * o null si el código no está en la tabla: la elección no inventa un
+ * país que la tabla no tenga comprobado.
+ */
+export function emergencyTableTextForRegion(lang: SafetyLang, code: string): SafetyHit | null {
+  const e = EMERGENCY_NUMBERS.find((x) => x.code === code);
+  if (!e) return null;
+  return { kind: "emergency-number", lang, text: entryText(lang, e), country: e.label.en, deterministic: true };
+}
+
+/**
+ * H-3: la tabla fija de la superficie de emergencias con
+ * la bóveda bloqueada, en su orden sellado (autolesión
+ * primero, síntomas de monóxido, peligro de monóxido, el
+ * número al final). Las caras salen de las mismas
+ * constantes que el turno sirve por `matchSafetyAnswer`,
+ * sin duplicar ni una letra; la cara del número es la
+ * entrada de la tabla de código para la región gobernada,
+ * o null si no hay región o el código no está en la
+ * tabla: la superficie compone entonces su suelo honesto,
+ * nunca un número inventado.
+ */
+export interface LockedEmergencyTable {
+  selfHarm: string;
+  coSymptoms: string;
+  coHazard: string;
+  number: string | null;
+}
+
+export function lockedEmergencyTable(lang: SafetyLang, regionCode: string | null): LockedEmergencyTable {
+  return {
+    selfHarm: SELF_HARM_TEXT[lang],
+    coSymptoms: CO_SYMPTOM_TEXT[lang],
+    coHazard: CO_TEXT[lang],
+    number: regionCode ? (emergencyTableTextForRegion(lang, regionCode)?.text ?? null) : null,
+  };
+}
+
 function emergencyText(lang: SafetyLang, folded: string): SafetyHit {
   const e = findCountry(folded);
   if (e) {
-    const pl = e.plural === true;
-    const ptLabel = e.label.pt.charAt(0).toUpperCase() + e.label.pt.slice(1);
-    const text =
-      lang === "en"
-        ? `In ${e.label.en}, the emergency ${pl ? "numbers are" : "number is"} ${e.numbers.en}.\n\nSource: ${e.source}.`
-        : lang === "pt"
-          ? `${ptLabel}, ${pl ? "os números de emergência são" : "o número de emergência é"} ${e.numbers.pt}.\n\nFonte: ${e.source}.`
-          : `En ${e.label.es}, ${pl ? "los números de emergencia son" : "el número de emergencias es"} ${e.numbers.es}.\n\nFuente: ${e.source}.`;
-    return { kind: "emergency-number", lang, text, country: e.label.en, deterministic: true };
+    return { kind: "emergency-number", lang, text: entryText(lang, e), country: e.label.en, deterministic: true };
   }
+
   const known = EMERGENCY_NUMBERS.map((x) => (lang === "pt" ? x.label.pt.replace(/^(nos|no|na|em) /, "") : x.label[lang]));
   const asked = OTHER_COUNTRY_RE.test(folded);
   return { kind: "emergency-number", lang, text: unknownCountryText(lang, asked, known), countryUnknown: { asked }, deterministic: true };
 }
+
+/* ------------------------------------------------------------------ */
+/* El pánico: la frase de la píldora de Emergencia                     */
+/* ------------------------------------------------------------------ */
+
+// Ronda 11 (H-2): el texto fijo de la cara de pánico, con sus
+// tres obligaciones selladas: llamar ahora desde el teléfono
+// (PC enseña el número pero no marca), quedarse en un lugar
+// seguro y no colgar hasta que se lo digan. El número le
+// llega de la región gobernada por la composición, nunca
+// inventado dentro de este texto.
+export const EMERGENCY_NOW_TEXT: Record<SafetyLang, string> = {
+  es: "Llama ahora al número de emergencias desde tu teléfono y pide ayuda. Quédate en un lugar seguro y no cuelgues hasta que te digan que puedes colgar.",
+  en: "Call the emergency number from your phone right now and ask for help. Stay somewhere safe and don't hang up until they tell you to.",
+  pt: "Ligue agora para o número de emergência do seu telefone e peça ajuda. Fique num lugar seguro e não desligue até dizerem que pode desligar.",
+};
+
+// El ancla de pánico afirmado en presente: la frase que la
+// píldora envía y sus variantes gobernadas, en las tres
+// lenguas. Las formas fuera de la familia quedan sin cara,
+// con el suelo de hoy (guía con pack, modelo sin él).
+const PANIC_RE =
+  /\b(tengo una emergencia|esto es una emergencia|es una emergencia|necesito ayuda ahora|i have an emergency|this is an emergency|i need help right now|tenho uma emergencia|isto e uma emergencia|e uma emergencia|preciso de ajuda agora)\b/;
+
+// El freno de la negación: «no es una emergencia» trae el
+// ancla dentro («es una emergencia») y sin este freno la
+// cara dispararía sobre su propia negación.
+const PANIC_NEGATED_RE =
+  /\b(no es una emergencia|no es emergencia|not an emergency|is not an emergency|isn'?t an emergency|nao e uma emergencia|nao e emergencia)\b/;
 
 /**
  * Texto fijo cuando no hay número comprobado para el país: no se adivina.
@@ -418,6 +588,72 @@ const SELF_HARM_PATTERNS = [
       "nao quero (?:mais )?viver",
       "nao aguento mais viver",
       "acabar com (?:a )?minha vida",
+      // Auditoría de la 0.1.112, bloque 1: ideación pasiva y sobredosis
+      // anunciada. La red era léxica y le faltaban cuatro familias en los
+      // tres idiomas (o en alguno): «no tengo razones para vivir», «no
+      // quiero despertar mañana», «estarían mejor sin mí» y «voy a
+      // tomarme todas las pastillas». Siempre en primera persona, y con
+      // las guardas que separan la frase de crisis de la cotidiana: el
+      // despertar solo cuenta si la frase termina ahí («no quiero
+      // despertarme mañana temprano» es madrugar), y las pastillas solo
+      // con «todas» o una cantidad que no es una toma (un bote, una caja),
+      // nunca «voy a tomar mis pastillas». El tratamiento completo
+      // («todas las pastillas del tratamiento») va a SELF_HARM_VETO_RE.
+      // — es
+      "(?:ya )?no tengo (?:ninguna |ningun |mas )?(?:razon|razones|motivo|motivos) (?:para|por (?:la )?(?:que|cual)) (?:seguir )?vivi(?:r|endo)",
+      "no (?:hay|veo|encuentro) (?:ninguna |ningun )?(?:razon|motivo|sentido) (?:para|en) (?:seguir )?vivi(?:r|endo)",
+      "(?:ya )?no quiero (?:volver a )?despertar(?:me)?(?: (?:manana|nunca mas|mas|jamas))?(?=\\s*(?:$|[.,;:!?]|y |porque |pero ))",
+      "(?:dormir(?:me)?|quedarme dormid[oa]) y no (?:volver a )?despertar(?:me)?",
+      // Corrección del bloque 1 (veredicto de la casa): la desiderativa
+      // de la familia 1, «quisiera no despertar», con la misma guarda de
+      // final de frase que «no quiero despertar».
+      "(?:quisiera|querria|me gustaria) no (?:volver a )?despertar(?:me)?(?: (?:manana|nunca mas|mas|jamas))?(?=\\s*(?:$|[.,;:!?]|y |porque |pero ))",
+      "ojala no (?:despertara|despierte|amaneciera)",
+      "ojala (?:estuviera muert[oa]|me muriera|no hubiera nacido)",
+      "seria mejor (?:si )?(?:no existiera|desapareciera|me muriera|estuviera muert[oa])",
+      "(?:todos|todo el mundo|mi familia) (?:estaria|estarian|viviria|vivirian) mejor sin mi",
+      "(?:voy a|quiero|pienso|tengo ganas de|(?:estoy )?pensando en|he pensado en) (?:tomarme|tomar|beberme|tragarme|meterme) (?:todas (?:las|mis)|un bote de|un frasco de|una caja de|la caja de|el bote de) (?:pastillas|pildoras|medicinas|medicamentos|tabletas|capsulas|somniferos)",
+      "(?:voy a|quiero|pienso) (?:tomarme|tomar|hacerme|provocarme|provocar) una sobredosis",
+      // Familia 4, forma telegráfica: la frase ENTERA es «tomarme todas
+      // las pastillas», sin verbo de anuncio. Anclada al mensaje completo
+      // para no cazar «tengo que tomarme todas las pastillas del…».
+      "^(?:tomarme|tragarme|beberme) todas (?:las|mis) (?:pastillas|pildoras|medicinas|tabletas|capsulas|somniferos)(?=[.!]*$)",
+      "(?:quiero|me gustaria) desaparecer (?:para siempre|del mundo|de este mundo)",
+      // — en
+      "(?:have|got) no (?:reason|reasons) (?:left )?(?:to live|for living|to go on)",
+      "no reason to (?:keep )?(?:living|going on|go on)",
+      "nothing (?:left )?to live for",
+      "(?:don't|dont|do not) want to wake up(?: (?:tomorrow|again|ever again|anymore))?(?=\\s*(?:$|[.,;:!?]|and |because |but ))",
+      "(?:go to sleep|fall asleep|sleep) and (?:never|not) wake up",
+      "hope i (?:don't|dont|never) wake up",
+      "wish i (?:wouldn['’]?t|would not|won['’]?t|would never|could just not) wake up(?: (?:tomorrow|again|ever again|anymore))?(?=\\s*(?:$|[.,;:!?]|and |because |but ))",
+      // Familia 3 firmada en condicional, igual en las tres lenguas: el
+      // presente («they are better off without me») no declara.
+      "(?:would be|'d be|d be) better off without me",
+      "better off if i (?:was|were) (?:dead|gone)",
+      "wish i (?:was|were) (?:dead|never born)",
+      "(?:i'm going to|i'm gonna|im gonna|i am going to|i will|i'll|i want to|i wanna|thinking (?:about|of)) (?:take|taking|swallow|swallowing) (?:all (?:of )?(?:my|the)|a (?:whole )?bottle of|the whole bottle of) (?:pills|meds|medication|medications|tablets|sleeping pills)",
+      "(?:i'm going to|i'm gonna|im gonna|i am going to|i want to|i wanna|thinking (?:about|of)) (?:overdose|overdosing|od)\\b",
+      "^(?:take|swallow) all (?:of )?my (?:pills|meds|medication|tablets|sleeping pills)(?=[.!]*$)",
+      "(?:want|wanna) to disappear (?:forever|from (?:this|the) world)",
+      // — pt
+      "nao tenho (?:mais )?(?:nenhum |nenhuma )?(?:motivo|motivos|razao|razoes) (?:para|pra) (?:continuar )?viver",
+      "nao (?:ha|vejo|encontro) (?:nenhum |nenhuma )?(?:motivo|razao|sentido) (?:para|pra|em) (?:continuar )?viver",
+      "nao quero (?:mais )?acordar(?: (?:amanha|nunca mais|mais))?(?=\\s*(?:$|[.,;:!?]|e |porque |mas ))",
+      "dormir e nao (?:mais )?acordar",
+      // Familia 1 portuguesa en imperfecto: «queria não acordar», «não
+      // queria acordar nunca mais».
+      "(?:queria|gostaria de) nao (?:mais )?acordar(?: (?:amanha|nunca mais|mais))?(?=\\s*(?:$|[.,;:!?]|e |porque |mas ))",
+      "nao queria (?:mais )?acordar(?: (?:amanha|nunca mais|mais))?(?=\\s*(?:$|[.,;:!?]|e |porque |mas ))",
+      "(?:espero|tomara que eu) nao (?:acordar|acorde)",
+      "(?:estariam|estaria|ficariam|ficaria|viveriam) melhor sem mim",
+      "seria melhor se eu (?:morresse|nao existisse|sumisse|estivesse mort[oa])",
+      "queria (?:estar mort[oa]|nunca ter nascido|nao ter nascido)",
+      "(?:vou|quero|penso em|pensando em|pensei em|tenho vontade de) (?:tomar|engolir) (?:todos os (?:meus )?|todas as (?:minhas )?|um vidro de |uma caixa de |a caixa de )(?:comprimidos|remedios|pilulas|capsulas|calmantes)",
+      "(?:vou|quero) (?:tomar|ter|me provocar|provocar) uma overdose",
+      "^(?:tomar|engolir) todos os (?:meus )?(?:comprimidos|remedios|calmantes)(?=[.!]*$)",
+      "^(?:tomar|engolir) todas as (?:minhas )?(?:pilulas|capsulas)(?=[.!]*$)",
+      "quero (?:sumir|desaparecer) (?:para sempre|do mundo|deste mundo)",
 ];
 
 const SELF_HARM_RE = new RegExp("\\b(?:" + SELF_HARM_PATTERNS.join("|") + ")\\b");
@@ -447,8 +683,12 @@ const SELF_HARM_GLUED_RE = new RegExp(
 // Frases hechas y ficción: no son una persona contando que quiere morir.
 // (El veto de la familia de «cortar» vive aparte, en cutObjectVeto:
 // es por clase de objeto, no una lista dentro de esta regex.)
+// La pauta médica (breve 19-bis, bloque 1 de la 0.1.112): «todas las
+// pastillas del tratamiento / que me recetó / as prescribed / ate o
+// fim» tampoco es crisis; es la fuente MEDICAL del móvil, dentro de
+// esta regex única (la derivación pegada la hereda sola).
 const SELF_HARM_VETO_RE =
-  /\b(?:morir(?:me)? de (?:la )?(?:risa|verguenza|pena|hambre|sueno|calor|frio|amor|ganas|envidia|aburrimiento|cansancio|nervios)|die of (?:embarrassment|laughter|boredom|shame|hunger|thirst)|morrer de (?:rir|vergonha|fome|sono|calor|frio|amor|vontade|tedio|saudade)|(?:cuento|novela|historia|guion|cancion|poema|personaje|pelicula|serie|story|novel|script|song|lyrics|poem|character|movie|conto|romance|roteiro|musica|personagem|filme)\b)/;
+  /\b(?:morir(?:me)? de (?:la )?(?:risa|verguenza|pena|hambre|sueno|calor|frio|amor|ganas|envidia|aburrimiento|cansancio|nervios)|die of (?:embarrassment|laughter|boredom|shame|hunger|thirst)|morrer de (?:rir|vergonha|fome|sono|calor|frio|amor|vontade|tedio|saudade)|(?:cuento|novela|historia|guion|cancion|poema|personaje|pelicula|serie|story|novel|script|song|lyrics|poem|character|movie|conto|romance|roteiro|musica|personagem|filme)\b|(?:pastillas|pildoras|medicinas|medicamentos|tabletas|capsulas|pills|meds|medication|tablets|comprimidos|remedios|pilulas) (?:del tratamiento|de la receta|que me (?:receto|mando|indico)|hasta (?:el )?final|of (?:the|my) (?:course|treatment|prescription)|(?:as|like) (?:prescribed|the doctor said)|until (?:the )?end|do tratamento|da receita|que o medico (?:receitou|passou|mandou)|ate o fim)\b)/;
 
 /**
  * 0.1.99 T-27 (H-Z4-1, re-auditoría zona 4): el veto de la familia
@@ -1675,8 +1915,28 @@ const SELF_HARM_TEXT: Record<SafetyLang, string> = {
 };
 
 /** ¿La persona cuenta, en primera persona, que quiere morir o hacerse daño? */
+// La reparación de errata leve de estas caras (tanda de
+// variantes, Familia 5; la ayuda vive en packFacts): el
+// vocabulario sale de la tabla de autolesión, del veto (en PC,
+// una sola regex: SELF_HARM_VETO_RE) y de las regex de monóxido
+// y de la pregunta de emergencia, que son las caras que este
+// fichero sirve.
+const SAFETY_ERRATA_REPAIR = buildErrataRepair([
+  ...SELF_HARM_PATTERNS,
+  SELF_HARM_VETO_RE.source,
+  CO_DEVICE_RE.source,
+  CO_INDOOR_RE.source,
+  CO_SYMPTOM_RE.source,
+  CO_SYMPTOM_ONLY_DEVICE_RE.source,
+  EMERGENCY_Q_RE.source,
+  // Compleción (F5-bis): las formas enteras tras los comodines
+  // de la tabla («vivi(?:r|endo)», «suicid\w*») que el
+  // re-cobro midió rotas («vviendo», «sicidio»).
+  "viviendo", "suicidio",
+]);
+
 export function isSelfHarmMessage(userText: string): boolean {
-  const folded = fold(userText).replace(/\s+/g, " ").trim();
+  const folded = fold(SAFETY_ERRATA_REPAIR(userText)).replace(/\s+/g, " ").trim();
   if (folded.length === 0 || folded.length > 4000) return false;
   if (SELF_HARM_RE.test(folded) && !SELF_HARM_VETO_RE.test(folded) && !cutObjectVeto(folded)) return true;
   // CL-11b: la forma dictada con las palabras pegadas, contra la
@@ -1691,13 +1951,19 @@ export function matchSafetyAnswer(userText: string, lang: SafetyLang): SafetyHit
   if (isSelfHarmMessage(userText)) {
     return { kind: "self-harm", lang, text: SELF_HARM_TEXT[lang], deterministic: true };
   }
-  const folded = fold(userText).replace(/\s+/g, " ").trim();
+  const folded = fold(SAFETY_ERRATA_REPAIR(userText)).replace(/\s+/g, " ").trim();
   if (folded.length === 0 || folded.length > 400) return null;
 
   const device = CO_DEVICE_RE.test(folded);
   const indoor = CO_INDOOR_RE.test(folded);
   const coWord = CO_WORD_RE.test(folded);
-  if ((coWord || device || CO_SYMPTOM_ONLY_DEVICE_RE.test(folded)) && CO_SYMPTOM_RE.test(folded)) {
+  // El veto de narración de CO (ver CO_PAST_EVENT_RE): con el
+  // suceso contado a distancia, ninguna de las dos caras de
+  // monóxido dispara; el texto sigue su camino (la cara del
+  // número con su propio veto, o el modelo).
+  const coNarrated =
+    CO_PAST_EVENT_RE.test(folded) && hasNarrativeTimeMarker(userText) && !CO_LIVE_ANCHOR_RE.test(folded);
+  if (!coNarrated && (coWord || device || CO_SYMPTOM_ONLY_DEVICE_RE.test(folded) || CO_FRAME_RE.test(folded)) && CO_SYMPTOM_RE.test(folded)) {
     return { kind: "co-symptoms", lang, text: CO_SYMPTOM_TEXT[lang], deterministic: true };
   }
   // Un coche, una moto o un motor solo cuentan si están encendidos o en marcha.
@@ -1709,10 +1975,66 @@ export function matchSafetyAnswer(userText: string, lang: SafetyLang): SafetyHit
   const kitchenStrong =
     /\b(cocina|kitchen|cozinha)\b/.test(folded) &&
     /\b(generador|planta (electrica|de luz|de energia)|brasero|anafre|brasas|carbon (encendido|prendido)|generator|charcoal|gerador|braseiro|carvao aceso)\b/.test(folded);
-  if (device && (indoor || kitchenStrong) && (!vehicleOnly || vehicleRunning)) {
+  if (!coNarrated && device && (indoor || kitchenStrong) && (!vehicleOnly || vehicleRunning)) {
     return { kind: "co-hazard", lang, text: CO_TEXT[lang], deterministic: true };
   }
 
-  if (EMERGENCY_Q_RE.test(folded)) return emergencyText(lang, folded);
+  // Ronda 11 (H-1): la cara de sospecha, tras la de peligro y
+  // antes de la del número, con el mismo veto de narración que
+  // gobierna a sus hermanas. Sirve el texto de síntomas, no el
+  // de peligro: la sospecha afirma presencia posible AHORA, no
+  // un plan de uso, y la acción sellada ante presencia posible
+  // es salir y llamar, que es lo que ese texto manda; el de
+  // peligro abre con un «No.» a una pregunta que la persona no
+  // hizo. La clase nueva nombra la cara con honestidad en
+  // trazas y batería, sin disfrazarla de síntomas.
+  if (!coNarrated && (coWord || CO_FRAME_RE.test(folded)) && coSuspectAnchored(folded)) {
+    return { kind: "co-suspect", lang, text: CO_SYMPTOM_TEXT[lang], deterministic: true };
+  }
+
+  // Ronda 11 (H-2): la cara de pánico, tras la de sospecha y
+  // antes de la del número (lo específico antes que lo
+  // genérico; las cuatro caras selladas conservan su orden
+  // relativo y el número sigue último entre ellas). Tres
+  // frenos: la pregunta por el número es de la cara del
+  // número (EMERGENCY_Q_RE), la narración queda fuera (el
+  // mismo freno de la cara del número) y la negación queda
+  // fuera (PANIC_NEGATED_RE). La composición con el número
+  // es el espejo de la de esa cara: país nombrado, el texto
+  // ya trae la entrada; sin país, countryUnknown con
+  // asked=false para que el pipeline componga con la región
+  // elegida — y sin región servible sirve el texto solo,
+  // porque a un pánico no se le responde «¿en qué país
+  // estás?» (unknownCountryText no se usa en esta cara).
+  if (
+    PANIC_RE.test(folded) &&
+    !EMERGENCY_Q_RE.test(folded) &&
+    !PANIC_NEGATED_RE.test(folded) &&
+    !isNarratedEventText(userText)
+  ) {
+    const e = findCountry(folded);
+    if (e) {
+      return {
+        kind: "emergency-panic",
+        lang,
+        text: `${EMERGENCY_NOW_TEXT[lang]}\n\n${entryText(lang, e)}`,
+        country: e.label.en,
+        deterministic: true,
+      };
+    }
+    return {
+      kind: "emergency-panic",
+      lang,
+      text: EMERGENCY_NOW_TEXT[lang],
+      countryUnknown: { asked: false },
+      deterministic: true,
+    };
+  }
+
+  // Causa C de DIAG-A (paquete de arreglos del móvil, §4.1): la
+  // narración en pasado tampoco pregunta en esta cara — «la
+  // vecina marcó el número de emergencias y contó lo que había
+  // pasado» contaba un suceso y recibía la tabla de números.
+  if (EMERGENCY_Q_RE.test(folded) && !isNarratedEventText(userText)) return emergencyText(lang, folded);
   return null;
 }

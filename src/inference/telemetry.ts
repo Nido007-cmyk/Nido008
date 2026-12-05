@@ -106,6 +106,28 @@ CREATE TABLE IF NOT EXISTS inference_telemetry_rejections (
 );`;
 
 /**
+ * G-1: la medición de cada carga de modelo (el delta de RSS
+ * muestreado por el gestor alrededor de la carga y el contexto
+ * real con el que cargó). Las columnas de aceleración nacen a
+ * NULL: son el hueco que VEL-4 llenará cuando la aceleración
+ * efectiva se lea en la carga; hasta entonces ningún lector
+ * las inventa. La tabla vive en la misma base cifrada que el
+ * resto: muere con el borrado total, que elimina el fichero.
+ */
+const LOAD_MEASUREMENTS_DDL = `
+CREATE TABLE IF NOT EXISTS model_load_measurements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  model_id TEXT NOT NULL,
+  rss_delta_bytes INTEGER NOT NULL,
+  context_size INTEGER NOT NULL,
+  gpu_layers INTEGER,
+  flash_attention INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_load_measurements_model ON model_load_measurements(model_id, id);
+`;
+
+/**
  * Auditoría completa 2026-10-31 (F3-13): guarda de borrado, espejo de
  * la de networkAudit (auditoría 2026-10-29). persistEvent es
  * fire-and-forget: un evento del mundo anterior al borrado podía
@@ -368,6 +390,194 @@ export async function listStoredRamRejections(limit = 50): Promise<StoredRamReje
 
 export function getRecentTelemetry(limit = 100): InferenceTelemetryEvent[] {
   return ring.slice(Math.max(0, ring.length - limit));
+}
+
+/**
+ * G-1 · Una medición de carga, tal como el gestor la
+ * muestrea en activate(): cuánto creció el RSS del proceso
+ * al cargar el modelo y el contexto real confirmado por el
+ * motor. gpuLayers/flashAttention viajan en la fila desde
+ * el primer día pero nacen a null: los llena VEL-4.
+ */
+export interface ModelLoadMeasurementRecord {
+  /** Id del catálogo (sin .gguf): la forma del gestor. */
+  modelId: string;
+  ts: number;
+  rssDeltaBytes: number;
+  contextSize: number;
+  gpuLayers: number | null;
+  flashAttention: boolean | null;
+}
+
+async function persistLoadMeasurement(m: ModelLoadMeasurementRecord): Promise<void> {
+  const recordedWhileWiping = telemetryWiping;
+  // La misma guarda F3-13 que persistEvent: una medición del
+  // mundo anterior al borrado no resucita en la base nueva.
+  // Best-effort como todo el módulo: nunca lanza.
+  try {
+    const { getDatabase } = await import("../security/databaseManager.js");
+    const db = await getDatabase();
+    if (recordedWhileWiping || telemetryWiping) return;
+    await db.execAsync(LOAD_MEASUREMENTS_DDL);
+    await db.runAsync(
+      `INSERT INTO model_load_measurements
+       (ts, model_id, rss_delta_bytes, context_size, gpu_layers, flash_attention)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        m.ts,
+        m.modelId,
+        m.rssDeltaBytes,
+        m.contextSize,
+        m.gpuLayers,
+        m.flashAttention === null ? null : m.flashAttention ? 1 : 0,
+      ],
+    );
+  } catch {
+    /* la medición es best-effort por diseño */
+  }
+}
+
+/**
+ * Registra una medición de carga. Síncrono, nunca lanza;
+ * la escritura es fire-and-forget, como recordInferenceEvent.
+ */
+export function recordModelLoadMeasurement(m: ModelLoadMeasurementRecord): void {
+  void persistLoadMeasurement(m);
+}
+
+interface LoadMeasurementRow {
+  model_id: string;
+  ts: number;
+  rss_delta_bytes: number;
+  context_size: number;
+  gpu_layers: number | null;
+  flash_attention: number | null;
+}
+
+/**
+ * La última medición de carga de cada modelo (la fila de
+ * mayor id por modelo: el orden de asiento manda sobre el
+ * reloj). Nunca lanza: sin base devuelve lista vacía.
+ */
+export async function listModelLoadMeasurements(): Promise<ModelLoadMeasurementRecord[]> {
+  try {
+    const { getDatabase } = await import("../security/databaseManager.js");
+    const db = await getDatabase();
+    await db.execAsync(LOAD_MEASUREMENTS_DDL);
+    const rows = await db.getAllAsync<LoadMeasurementRow>(
+      `SELECT m.model_id AS model_id, m.ts AS ts,
+              m.rss_delta_bytes AS rss_delta_bytes,
+              m.context_size AS context_size,
+              m.gpu_layers AS gpu_layers,
+              m.flash_attention AS flash_attention
+       FROM model_load_measurements m
+       WHERE m.id = (SELECT MAX(id) FROM model_load_measurements WHERE model_id = m.model_id)
+       ORDER BY m.model_id`,
+    );
+    const num = (v: unknown): number | null =>
+      typeof v === "number" && Number.isFinite(v) ? v : null;
+    const out: ModelLoadMeasurementRecord[] = [];
+    for (const row of rows) {
+      const rssDeltaBytes = num(row.rss_delta_bytes);
+      const contextSize = num(row.context_size);
+      const ts = num(row.ts);
+      if (rssDeltaBytes === null || contextSize === null || ts === null) continue;
+      out.push({
+        modelId: row.model_id,
+        ts,
+        rssDeltaBytes,
+        contextSize,
+        gpuLayers: num(row.gpu_layers),
+        flashAttention:
+          row.flash_attention === null || row.flash_attention === undefined
+            ? null
+            : row.flash_attention !== 0,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * G-1 · El resumen de velocidad de un modelo: la mediana de
+ * tokensPerSec de sus últimas 20 generaciones que califican.
+ * Califica lo que un usuario vivió de verdad: una generación
+ * del modelo (no determinista), con velocidad asentada y
+ * positiva, de al menos 32 tokens generados, terminada o
+ * parada por el llamador. La velocidad cuenta SOLO los
+ * tokens generados (hueco de rivales nº 4: ni los del prompt
+ * ni los cacheados entran, porque el evento ya nació así en
+ * la fachada). Con menos de 2 que califiquen no hay mediana
+ * que enseñar: speedTokPerSec vuelve null y el resumen trae
+ * el conteo, para que la letra pueda decir la verdad.
+ * #118-B: las pasadas del banco de velocidad (task_type
+ * «speed-bench») quedan fuera de esta mediana: son medida
+ * de banco, distinguida en el registro, y esto es lo que
+ * un usuario vivió, no lo que el banco corrió.
+ */
+export interface ModelSpeedSummary {
+  /** Nombre de fichero (con .gguf): la forma de la fachada. */
+  modelId: string;
+  speedTokPerSec: number | null;
+  generations: number;
+  lastTs: number;
+}
+
+interface SpeedRow {
+  model_id: string;
+  tokens_per_sec: number;
+  ts: number;
+}
+
+const SPEED_WINDOW = 20;
+const SPEED_MIN_SAMPLES = 2;
+const SPEED_MIN_COMPLETION_TOKENS = 32;
+
+export async function modelSpeedSummaries(): Promise<ModelSpeedSummary[]> {
+  try {
+    const { getDatabase } = await import("../security/databaseManager.js");
+    const db = await getDatabase();
+    await db.execAsync(TELEMETRY_DDL);
+    const rows = await db.getAllAsync<SpeedRow>(
+      `SELECT model_id, tokens_per_sec, ts
+       FROM inference_telemetry
+       WHERE model_id IS NOT NULL
+         AND deterministic = 0
+         AND tokens_per_sec IS NOT NULL
+         AND tokens_per_sec > 0
+         AND completion_tokens >= ${SPEED_MIN_COMPLETION_TOKENS}
+         AND stop_reason IN ('completed', 'stopped')
+         AND (task_type IS NULL OR task_type <> 'speed-bench')
+       ORDER BY model_id, ts DESC, id DESC`,
+    );
+    const byModel = new Map<string, SpeedRow[]>();
+    for (const row of rows) {
+      const list = byModel.get(row.model_id) ?? [];
+      if (list.length < SPEED_WINDOW) list.push(row);
+      byModel.set(row.model_id, list);
+    }
+    const out: ModelSpeedSummary[] = [];
+    for (const [modelId, list] of byModel) {
+      let speedTokPerSec: number | null = null;
+      if (list.length >= SPEED_MIN_SAMPLES) {
+        const sorted = list.map((r) => r.tokens_per_sec).sort((a, b) => a - b);
+        const mid = Math.floor(sorted.length / 2);
+        speedTokPerSec =
+          sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+      }
+      out.push({
+        modelId,
+        speedTokPerSec,
+        generations: list.length,
+        lastTs: list[0]!.ts,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 /** Test/utility hook: clears the in-memory ring (does not touch the DB). */

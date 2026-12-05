@@ -28,6 +28,8 @@ export interface TaskRuntimeDeps {
   isModelReady(): boolean;
   lang(): "es" | "en" | "pt";
   strings(): unknown;
+  /** Cura 4 de la ronda 4: la puerta del aviso de fin de tarea (§5.3). */
+  noticeGate(): Promise<{ withText: boolean; familyTitle: string; genericBody: string }>;
 }
 
 /** Los textos de los avisos de tarea desde la sección de locales. */
@@ -69,6 +71,7 @@ export async function runTaskPassOnce(): Promise<number> {
       engine: productionAgentEngine,
       lang: deps.lang(),
       strings: taskRunStringsFromStrings(deps.strings()),
+      osNoticeGate: () => deps!.noticeGate(),
     }).catch(() => []);
     let verified = 0;
     for (const r of results) {
@@ -96,8 +99,3 @@ export function pokeTaskRuntime(): void {
   void runTaskPassOnce();
 }
 
-/** Al bloquear: la revisión periódica sigue, pero la guarda de la bóveda la deja en nada. */
-export function stopTaskRuntime(): void {
-  if (timer) clearInterval(timer);
-  timer = null;
-}

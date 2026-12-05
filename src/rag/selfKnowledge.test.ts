@@ -143,8 +143,14 @@ describe("answerKnowledgeQuery", () => {
     const answer = answerKnowledgeQuery("what can you do", "en")!;
     expect(answer).toContain("Deep Research");
     expect(answer).toContain("Memory");
-    // Phone-to-phone is labeled experimental, never claimed as proven.
-    expect(answer).toMatch(/experimental/i);
+    // Segunda auditoría (F-19, D-2): el pin /experimental/i se
+    // retira. Lo satisfacían las viñetas que presentaban el
+    // transporte y el relevo como presentes con etiqueta; la
+    // letra curada los nombra ausentes, y su función protectora
+    // la asume la guarda (selfKnowledge.guard.test.ts) en forma
+    // más fuerte: prohíbe la promesa, no exige la etiqueta.
+    expect(answer).toMatch(/no NIDO-to-NIDO transport yet/i);
+    expect(answer).toMatch(/does not exist at this stage/i);
     // Must not claim unavailable capabilities.
     expect(answer).not.toMatch(/military-grade/i);
   });
@@ -153,9 +159,15 @@ describe("answerKnowledgeQuery", () => {
     const answer = answerKnowledgeQuery("why should I use NIDO", "en")!;
     expect(answer).toMatch(/offline-first/i);
     expect(answer).toMatch(/no account/i);
-    // GATE-1 honesty: encryption is stated as implemented design with an
-    // explicit pending-verification qualifier, not as device-verified.
-    expect(answer).toMatch(/verification.*pending|pending.*verification/i);
+    // Segunda auditoría (F-19, D-1 forma 1): el pin GATE-1 se
+    // retira como artefacto del móvil. En PC ninguna de sus dos
+    // mitades tiene referente (la custodia de esa frase era la
+    // falsa del almacén seguro y la verificación pendiente no
+    // tiene sede en este árbol); la coletilla servida sale de
+    // la tabla (C-7) y la guarda prohíbe su clase (G-10). El
+    // caso cobra ahora la custodia real de PC.
+    expect(answer).toMatch(/SQLCipher/);
+    expect(answer).toMatch(/wrapped by your vault password/i);
   });
 
   it("answers roadmap questions with no dates presented as promises", () => {

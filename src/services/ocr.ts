@@ -73,10 +73,21 @@ export interface NidoOcrNative {
   heifDecodable?: boolean;
 }
 
-export type OcrErrorCode = "UNAVAILABLE" | "OCR_FAILED" | "OCR_UNAVAILABLE" | "PASSWORD_REQUIRED";
+export type OcrErrorCode =
+  | "UNAVAILABLE"
+  | "OCR_FAILED"
+  | "OCR_UNAVAILABLE"
+  | "PASSWORD_REQUIRED"
+  /** Ronda 15 (H-4): la imagen declara más píxeles de los que la puerta admite; no es un reconocimiento que falló. */
+  | "IMAGE_TOO_MANY_PIXELS";
 
 /** Auditoría completa, F-4: el código del nativo se conserva (antes todo salía como OCR_FAILED, también el fallo de integridad de los datos). */
-const NATIVE_CODES: ReadonlySet<string> = new Set(["OCR_UNAVAILABLE", "PASSWORD_REQUIRED", "OCR_FAILED"]);
+const NATIVE_CODES: ReadonlySet<string> = new Set([
+  "OCR_UNAVAILABLE",
+  "PASSWORD_REQUIRED",
+  "OCR_FAILED",
+  "IMAGE_TOO_MANY_PIXELS",
+]);
 function fromNative(e: unknown): OcrError {
   const code = (e as { code?: unknown })?.code;
   return new OcrError(
@@ -114,6 +125,57 @@ export function _setOcrNativeForTests(n: NidoOcrNative | null | undefined): void
   native = n;
 }
 
+/**
+ * F-18: el plazo del vigilante de la costura. Un
+ * reconocimiento legítimo en esta cadena tarda
+ * segundos; el plazo de producción es generoso a
+ * propósito (la vara de OCRmyPDF: 180 s por página)
+ * para no dejar sin servir un OCR lento en una
+ * máquina débil. Su único oficio es que la promesa
+ * se asiente SIEMPRE: el motor puede morir dentro
+ * de WASM sin rechazar jamás (el PNG truncado de
+ * 12 B), y sin vigilante la importación que lo
+ * espera no vuelve nunca.
+ */
+export const OCR_RECOGNIZE_TIMEOUT_MS = 180_000;
+
+let seamTimeoutMs: number | null = null;
+/** Tests: inyecta el plazo de la costura sin tocar el de producción. */
+export function _setOcrSeamTimeoutForTests(ms: number | null): void {
+  seamTimeoutMs = ms;
+}
+
+/** La carrera del vigilante: la promesa o el plazo, lo primero que asiente. */
+function withSeamDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(
+        new OcrError(
+          "OCR_FAILED",
+          `Text recognition did not settle within ${ms} ms (F-18 deadline).`,
+        ),
+      );
+    }, ms);
+    p.then(
+      (v) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
 /** ¿Trae esta versión de la app el módulo de OCR? */
 export async function isOcrAvailable(): Promise<boolean> {
   return (await getNative()) !== null;
@@ -128,7 +190,14 @@ export async function recognizeImageText(uri: string, lang: OcrLang): Promise<st
   const n = await getNative();
   if (!n) throw new OcrError("UNAVAILABLE", "Text recognition (OCR) is not available in this build.");
   try {
-    return await n.recognize(uri, tessdataSpec(lang));
+    // F-18: la llamada corre contra el vigilante de la
+    // costura; si el nativo no asienta en el plazo, la
+    // llamada rechaza con OCR_FAILED en vez de colgar
+    // a quien la espera (la importación, el chat).
+    return await withSeamDeadline(
+      n.recognize(uri, tessdataSpec(lang)),
+      seamTimeoutMs ?? OCR_RECOGNIZE_TIMEOUT_MS,
+    );
   } catch (e) {
     throw fromNative(e);
   }
@@ -186,6 +255,19 @@ export async function recognizeScannedPdfText(uri: string, lang: OcrLang): Promi
   return recognizePdfPagesText(uri, [], lang);
 }
 
+/** El resultado de la forma por páginas: lo leído y cuántas escaneadas había antes del tope. */
+export interface ScannedPdfPagesResult {
+  pages: PaginaTexto[];
+  /**
+   * Ronda 15 (H-3): el conteo de páginas escaneadas ANTES de
+   * sanear. Hasta esta cura el conteo crudo moría en el
+   * saneado y el tope de MAX_OCR_PAGES cortaba en silencio:
+   * con los dos números, el importador puede nombrar el
+   * corte («solo se leyeron 30 de 45»).
+   */
+  scannedTotal: number;
+}
+
 /**
  * E6 (paso 6): las páginas escaneadas de un PDF reconocidas una
  * a una, cada una con su número y su origen 'ocr', para que
@@ -200,17 +282,19 @@ export async function recognizeScannedPdfText(uri: string, lang: OcrLang): Promi
 export async function recognizeScannedPdfPages(
   uri: string,
   lang: OcrLang,
-): Promise<PaginaTexto[] | null> {
+): Promise<ScannedPdfPagesResult | null> {
   const n = await getNative();
   if (!n || typeof n.findScannedPdfPages !== "function") {
     throw new OcrError("UNAVAILABLE", "Text recognition (OCR) is not available in this build.");
   }
-  let indices: number[];
+  let raw: number[];
   try {
-    indices = sanitizeOcrPages(await n.findScannedPdfPages(uri));
+    raw = await n.findScannedPdfPages(uri);
   } catch (e) {
     throw fromNative(e);
   }
+  const scannedTotal = [...new Set(raw.filter((p) => Number.isInteger(p) && p >= 0))].length;
+  const indices = sanitizeOcrPages(raw);
   if (indices.length === 0) return null;
   const spec = tessdataSpec(lang);
   const pages: PaginaTexto[] = [];
@@ -231,7 +315,7 @@ export async function recognizeScannedPdfPages(
     }
     pages.push({ pagina: idx + 1, texto, origen: "ocr" });
   }
-  return pages;
+  return { pages, scannedTotal };
 }
 
 /**

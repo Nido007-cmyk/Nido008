@@ -40,7 +40,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { NidoOcrNative } from "./ocr.js";
-import { MAX_IMPORT_PDF_PAGES } from "./attachmentPolicy.js";
+import { MAX_IMPORT_PDF_PAGES, MAX_OCR_IMAGE_PIXELS } from "./attachmentPolicy.js";
 import { esPaginaEscaneada, type PaginaTexto } from "./pdfText.js";
 
 /** El resultado del dirimen HEIC/HEIF/AVIF en esta máquina (ver la cabecera). */
@@ -93,29 +93,194 @@ interface TessWorker {
 const workers = new Map<string, Promise<TessWorker>>();
 let workerChain: Promise<unknown> = Promise.resolve();
 
+/**
+ * F-18: los plazos del vigilante del motor. Como el de
+ * la costura (ocr.ts), el valor de producción es
+ * generoso a propósito (180 s, la vara de OCRmyPDF por
+ * página): un reconocimiento legítimo tarda segundos
+ * incluso en esta VM, y un plazo corto disfrazado
+ * dejaría sin servir el OCR lento de una máquina
+ * débil. El vigilante no acota el trabajo sano: acota
+ * la muerte silenciosa (el trabajador que muere
+ * dentro de WASM y no asienta jamás, con CPU ~0).
+ */
+export const OCR_ENGINE_CREATE_TIMEOUT_MS = 180_000;
+export const OCR_ENGINE_RECOGNIZE_TIMEOUT_MS = 180_000;
+
+let engineTimeouts: { createMs: number; recognizeMs: number } | null = null;
+/** Tests: inyecta los plazos del motor sin tocar los de producción. */
+export function _setOcrEngineTimeoutsForTests(
+  t: { createMs?: number; recognizeMs?: number } | null,
+): void {
+  engineTimeouts = t
+    ? {
+        createMs: t.createMs ?? OCR_ENGINE_CREATE_TIMEOUT_MS,
+        recognizeMs: t.recognizeMs ?? OCR_ENGINE_RECOGNIZE_TIMEOUT_MS,
+      }
+    : null;
+}
+const createTimeoutMs = (): number => engineTimeouts?.createMs ?? OCR_ENGINE_CREATE_TIMEOUT_MS;
+const recognizeTimeoutMs = (): number =>
+  engineTimeouts?.recognizeMs ?? OCR_ENGINE_RECOGNIZE_TIMEOUT_MS;
+
+const DEADLINE = Symbol("ocrDeadline");
+type DeadlineCoded = CodedError & { [DEADLINE]?: true };
+const isDeadline = (e: unknown): boolean =>
+  typeof e === "object" && e !== null && (e as DeadlineCoded)[DEADLINE] === true;
+
+/** La carrera del vigilante del motor: asienta siempre, con el dato o con el plazo. */
+function withDeadline<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(Object.assign(coded("OCR_FAILED", message), { [DEADLINE]: true }));
+    }, ms);
+    p.then(
+      (v) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
+/**
+ * F-18 (P-2): la muerte declarada de un spec. Cuando el
+ * vigilante declara muerto el trabajador de un spec,
+ * los reconocimientos de ese spec que YA estaban
+ * encolados en la cadena al declararse la muerte
+ * (su secuencia es menor o igual que la última
+ * encolada en ese instante) se asientan en corto con
+ * el mismo error: no pagan cada uno su plazo entero
+ * en serie contra el mismo cadáver ni se intentan
+ * contra él. Una llamada que llega DESPUÉS de la
+ * muerte tiene secuencia mayor y nace limpia, con
+ * trabajador nuevo.
+ */
+interface SpecDeath {
+  error: CodedError;
+  untilSeq: number;
+}
+const specDeaths = new Map<string, SpecDeath>();
+let chainSeq = 0;
+
+function declareDeath(spec: string, error: CodedError): void {
+  specDeaths.set(spec, { error, untilSeq: chainSeq });
+}
+
 function getWorker(spec: string): Promise<TessWorker> {
   let w = workers.get(spec);
   if (!w) {
-    w = (async () => {
+    const created = (async () => {
       const { createWorker } = await import("tesseract.js");
       const worker = await createWorker(spec, 1, {
         langPath: ensureTessdataDir(),
         cacheMethod: "none",
         logger: () => {},
+        // F-18 (P-1, complemento): con el errorHandler
+        // registrado, parte de los abortos WASM de
+        // tesseract.js llegan como error capturable al
+        // instante (issue #602) en vez de no llegar
+        // nunca; el aviso expulsa el spec y declara su
+        // muerte para los encolados. Nunca sustituye al
+        // vigilante: hay modos de muerte (en initialize)
+        // en los que el handler no recibe nada, y la
+        // garantía sigue siendo el plazo.
+        errorHandler: () => {
+          if (workers.get(spec) === w) {
+            workers.delete(spec);
+            declareDeath(
+              spec,
+              coded("OCR_FAILED", "The OCR worker reported an error and was expelled (F-18)."),
+            );
+          }
+        },
       } as never);
       return worker as unknown as TessWorker;
     })();
+    w = withDeadline(
+      created,
+      createTimeoutMs(),
+      `OCR worker creation did not settle within ${createTimeoutMs()} ms (F-18 deadline).`,
+    );
     workers.set(spec, w);
+    // Ronda 15 (H-4): la caché cacheaba la PROMESA, y una
+    // creación rechazada (la copia de datos a un directorio
+    // no escribible) quedaba reproducida toda la sesión
+    // mientras isOcrAvailable() seguía diciendo que el
+    // módulo está. La promesa rechazada se expulsa: el
+    // siguiente reconocimiento crea de nuevo, y si la causa
+    // persiste, cada intento falla en voz alta intentándolo.
+    w.catch(() => {
+      if (workers.get(spec) === w) workers.delete(spec);
+    });
+    // F-18: si el plazo mató la espera pero la creación
+    // asienta tarde, ese trabajador nació huérfano (ya no
+    // es el del mapa): se termina en mejor esfuerzo para
+    // no dejar el WASM vivo fuera de la caché.
+    created.then(
+      (worker) => {
+        if (workers.get(spec) !== w) void worker.terminate().catch(() => {});
+      },
+      () => {},
+    );
   }
   return w;
 }
 
 /** Reconoce con el worker del spec, en serie: un worker hace un trabajo cada vez. */
 async function recognizeWithSpec(spec: string, image: Buffer): Promise<string> {
+  const seq = ++chainSeq;
   const run = async () => {
-    const worker = await getWorker(spec);
-    const { data } = await worker.recognize(image);
-    return data.text;
+    // P-2: un trabajo encolado antes de la muerte de su
+    // spec se asienta en corto con el error de la muerte.
+    const death = specDeaths.get(spec);
+    if (death && seq <= death.untilSeq) throw death.error;
+    const wp = getWorker(spec);
+    let worker: TessWorker;
+    try {
+      worker = await wp;
+    } catch (e) {
+      // La creación que nunca asienta es la misma muerte
+      // que H-4 no cubría (H-4 expulsa la RECHAZADA): al
+      // vencer su plazo se expulsa y se declara, para que
+      // los encolados no paguen otro plazo contra ella.
+      if (isDeadline(e)) {
+        if (workers.get(spec) === wp) workers.delete(spec);
+        declareDeath(spec, e as CodedError);
+      }
+      throw e;
+    }
+    try {
+      const { data } = await withDeadline(
+        worker.recognize(image),
+        recognizeTimeoutMs(),
+        `OCR recognition did not settle within ${recognizeTimeoutMs()} ms (F-18 deadline).`,
+      );
+      return data.text;
+    } catch (e) {
+      if (isDeadline(e)) {
+        // El trabajador murió reconociendo: se expulsa del
+        // mapa y se declara su muerte. Terminarlo es mejor
+        // esfuerzo y NUNCA se espera (P-4): sobre un WASM
+        // muerto, terminate() puede no volver tampoco, y
+        // esperarlo reintroduciría el cuelgue de F-18.
+        if (workers.get(spec) === wp) workers.delete(spec);
+        declareDeath(spec, e as CodedError);
+        void worker.terminate().catch(() => {});
+      }
+      throw e;
+    }
   };
   const result = workerChain.then(run, run);
   workerChain = result.catch(() => {});
@@ -133,12 +298,146 @@ export async function terminateOcrEngine(): Promise<void> {
   );
 }
 
+/**
+ * Ronda 15 (H-4): el tamaño declarado de una imagen, leído de
+ * su cabecera sin decodificar un píxel — las cuatro magias
+ * que el despacho admite (PNG por su IHDR, GIF por su
+ * pantalla lógica, JPEG recorriendo segmentos hasta
+ * SOF0/SOF2, WebP en sus tres variantes). null ante lo
+ * desconocido o ilegible: la sonda solo bloquea lo que
+ * puede medir, y lo que no sabe medir sigue al worker
+ * como siempre.
+ */
+export function imagePixelSize(bytes: Uint8Array): { width: number; height: number } | null {
+  const u16le = (at: number) => bytes[at] | (bytes[at + 1] << 8);
+  const u16be = (at: number) => (bytes[at] << 8) | bytes[at + 1];
+  const u32be = (at: number) =>
+    ((bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]) >>> 0;
+  const ascii = (from: number, to: number) => {
+    let out = "";
+    for (let i = from; i < to && i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
+    return out;
+  };
+  // PNG: firma de 8 bytes y el IHDR con ancho y alto BE en 16 y 20.
+  if (
+    bytes.length >= 24 &&
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    ascii(12, 16) === "IHDR"
+  ) {
+    return { width: u32be(16), height: u32be(20) };
+  }
+  // GIF: cabecera de 6 y la pantalla lógica LE en 6 y 8.
+  if (bytes.length >= 10 && (ascii(0, 6) === "GIF87a" || ascii(0, 6) === "GIF89a")) {
+    return { width: u16le(6), height: u16le(8) };
+  }
+  // JPEG: del SOI se recorren los segmentos hasta un SOF0/SOF2,
+  // que lleva precisión (1), alto (2 BE) y ancho (2 BE).
+  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let at = 2;
+    while (at + 4 <= bytes.length) {
+      if (bytes[at] !== 0xff) return null;
+      const marker = bytes[at + 1];
+      if (marker === 0xc0 || marker === 0xc2) {
+        if (at + 9 > bytes.length) return null;
+        return { width: u16be(at + 7), height: u16be(at + 5) };
+      }
+      // Marcadores sin longitud: SOI, EOI, RSTn y TEM.
+      if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
+        at += 2;
+        continue;
+      }
+      const len = u16be(at + 2);
+      if (len < 2) return null;
+      at += 2 + len;
+    }
+    return null;
+  }
+  // WebP: RIFF/WEBP y la variante del primer trozo.
+  if (bytes.length >= 30 && ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") {
+    const kind = ascii(12, 16);
+    if (kind === "VP8X") {
+      const width = (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16)) + 1;
+      const height = (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16)) + 1;
+      return { width, height };
+    }
+    if (kind === "VP8L" && bytes[20] === 0x2f) {
+      const bits = bytes[21] | (bytes[22] << 8) | (bytes[23] << 16) | (bytes[24] << 24);
+      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+    }
+    if (kind === "VP8 ") {
+      // La trama empieza tras la etiqueta de 3 y el escalado
+      // de 3: ancho y alto de 14 bits LE en 26 y 28.
+      if (bytes.length < 30) return null;
+      return { width: u16le(26) & 0x3fff, height: u16le(28) & 0x3fff };
+    }
+    return null;
+  }
+  return null;
+}
+
+/**
+ * F-18 (P-3): ¿es la magia de estos bytes una de las
+ * cuatro que la sonda conoce? La puerta estrecha solo
+ * se aplica a magia CONOCIDA cuya cabecera no se pudo
+ * leer para el tamaño: el formato desconocido (TIFF,
+ * BMP, PNM, que Leptonica sí lee) no es ilegible, es
+ * no medido, y sigue al worker como siempre.
+ */
+export function imageHeaderKnownMagic(bytes: Uint8Array): boolean {
+  const ascii = (from: number, to: number) => {
+    let out = "";
+    for (let i = from; i < to && i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
+    return out;
+  };
+  // PNG: la firma de 8 bytes.
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+  ) {
+    return true;
+  }
+  // GIF: la cabecera de 6.
+  if (bytes.length >= 6 && (ascii(0, 6) === "GIF87a" || ascii(0, 6) === "GIF89a")) return true;
+  // JPEG: el SOI.
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8) return true;
+  // WebP: RIFF/WEBP.
+  if (bytes.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return true;
+  return false;
+}
+
 async function recognize(uri: string, spec: string): Promise<string> {
   let bytes: Buffer;
   try {
     bytes = await readFile(uri);
   } catch (e) {
     throw coded("OCR_FAILED", e instanceof Error ? e.message : String(e));
+  }
+  // Ronda 15 (H-4): la sonda va antes de entregar los bytes
+  // al worker — lo que pasa del tope muere en la puerta con
+  // su código propio, sin decodificar un solo píxel.
+  const size = imagePixelSize(bytes);
+  if (size && size.width * size.height > MAX_OCR_IMAGE_PIXELS) {
+    throw coded(
+      "IMAGE_TOO_MANY_PIXELS",
+      `Image declares ${size.width}x${size.height} pixels, over the ${MAX_OCR_IMAGE_PIXELS} pixel limit.`,
+    );
+  }
+  // F-18 (P-3): la puerta estrecha. Si la magia es una de
+  // las conocidas pero la sonda no pudo leer el tamaño
+  // (cabecera truncada o inconsistente), el fichero
+  // cierra AQUÍ con el desenlace de ilegible, en
+  // milisegundos y sin entregar los bytes al worker: es
+  // la muerte exacta de F-18 (el PNG de 12 B: firma
+  // válida, IHDR inalcanzable) y la de todo truncado de
+  // cabecera corta, que la guarda de píxeles no puede
+  // medir. El null de formato desconocido NO pasa por
+  // esta puerta: sigue al worker como siempre.
+  if (!size && imageHeaderKnownMagic(bytes)) {
+    throw coded(
+      "OCR_FAILED",
+      "Image header is truncated or unreadable; the file cannot be recognized (F-18 gate).",
+    );
   }
   try {
     return await recognizeWithSpec(spec, bytes);

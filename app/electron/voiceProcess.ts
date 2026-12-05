@@ -270,11 +270,24 @@ export class VoiceProcessManager {
       return null;
     };
     const run = async (): Promise<{ samples: Float32Array; sampleRate: number } | null> => {
-      const resolve = this.deps.resolveSpeechAssets ?? verifiedSpeechAssets;
-      const kokoroDir = await resolve(this.deps.assetsDir);
-      if (!kokoroDir) return fail("assets-unverified");
-      this.ensureHost();
       if (!this.ttsLoaded) {
+        // Cura V7 (ronda 7): la puerta de Kokoro se cobra
+        // una vez por carga, no por frase. El resolvedor es
+        // verifiedAssetDir sobre el manifiesto entero (377
+        // ficheros, 401 MB con su sha256): cobrarlo al
+        // principio de cada síntesis hasheaba el activo por
+        // cada frase de la lectura. Su resultado solo se usa
+        // en esta rama de carga, así que aquí se cobra; con
+        // el motor cargado, la llamada va directa a la
+        // petición. La suelta (releaseSpeech) desarma
+        // ttsLoaded, así que la lectura siguiente vuelve a
+        // verificar una vez: la puerta es por carga, no una
+        // caché eterna que dejaría pasar un activo
+        // sustituido entre lecturas.
+        const resolve = this.deps.resolveSpeechAssets ?? verifiedSpeechAssets;
+        const kokoroDir = await resolve(this.deps.assetsDir);
+        if (!kokoroDir) return fail("assets-unverified");
+        this.ensureHost();
         const reply = await this.request(
           { type: "load-tts", kokoroDir },
           ["tts-loaded", "tts-load-error"],
@@ -345,13 +358,6 @@ export class VoiceProcessManager {
   /** El último fallo de Whisper («etapa: detalle»), o null. */
   whisperError(): string | null {
     return this.lastWhisperError;
-  }
-
-  /** La presencia ligera de un motor Whisper, para su estado honesto. */
-  async whisperPresent(id: string): Promise<boolean> {
-    const entry = ASSET_CATALOG.find((e) => e.id === id);
-    if (!entry || entry.kind !== "asr") return false;
-    return assetPresent(this.deps.assetsDir, entry);
   }
 
   /**
@@ -453,13 +459,6 @@ export class VoiceProcessManager {
   /** El último fallo de Piper («etapa: detalle»), o null. */
   piperError(): string | null {
     return this.lastPiperError;
-  }
-
-  /** La presencia ligera de una voz Piper, para su estado honesto. */
-  async piperPresent(id: string): Promise<boolean> {
-    const entry = ASSET_CATALOG.find((e) => e.id === id);
-    if (!entry || entry.kind !== "voice") return false;
-    return assetPresent(this.deps.assetsDir, entry);
   }
 
   /**

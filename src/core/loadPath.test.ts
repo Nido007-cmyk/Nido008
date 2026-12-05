@@ -32,7 +32,7 @@ const entry: CatalogEntry = {
   revision: "test",
   sha256: createHash("sha256").update(payload).digest("hex"),
   role: "light",
-  note: "test",
+  internalNote: "test",
 };
 
 beforeAll(async () => {
@@ -68,15 +68,31 @@ describe("resolveModelFile — la puerta de nombres", () => {
 
 describe("verifyModelFile — tamaño y huella, fail-closed", () => {
   it("acepta el fichero exacto del catálogo", async () => {
+    // Enmienda declarada de ARRANQUE-2: la aceptación ahora
+    // devuelve la huella verificada; la afirmación cobra eso.
     await expect(
       verifyModelFile(path.join(dir, "modelo-de-prueba.gguf"), entry),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(entry.sha256);
   });
 
   it("rechaza el tamaño distinto", async () => {
     const other = path.join(dir, "otro.gguf");
     await writeFile(other, Buffer.from("corto"));
     await expect(verifyModelFile(other, entry)).rejects.toBeInstanceOf(LoadRefusal);
+  });
+
+  it("ARRANQUE-2: devuelve la huella del fichero que verificó, la suya y no una constante", async () => {
+    const payload2 = Buffer.from("otro modelo de prueba, otro contenido");
+    const entry2 = {
+      ...entry,
+      id: "modelo-de-prueba-2",
+      fileBytes: payload2.length,
+      sha256: createHash("sha256").update(payload2).digest("hex"),
+    };
+    const file2 = path.join(dir, "modelo-de-prueba-2.gguf");
+    await writeFile(file2, payload2);
+    await expect(verifyModelFile(file2, entry2)).resolves.toBe(entry2.sha256);
+    expect(entry2.sha256).not.toBe(entry.sha256);
   });
 
   it("rechaza el mismo tamaño con otra huella", async () => {

@@ -16,6 +16,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { factAttribute, attributeValuesMatch } from "./factAttribute.js";
+import { extractImplicitFact, extractSelfName } from "../loop/rememberRouter.js";
 
 type Verdict = "merge" | "replace" | "coexist";
 
@@ -99,5 +100,34 @@ describe("N-02 — factAttribute: batería de pares", () => {
     expect(factAttribute("mi coche es un Toyota")?.key).toBe("noun:car");
     expect(factAttribute("mi color favorito es el azul")?.key).toBe("favorite:color");
     expect(factAttribute("el cumpleaños de mi mamá es el 15 de marzo")?.key).toBe("birthday:rel:mama");
+  });
+});
+
+// — Segunda auditoría (paridad PT, H-Δ3): las dos formas del
+//   lote 0.1.132 del móvil que PC no recibió, con su guarda
+//   plegada desde factAttribute.auditoria2.test.ts del móvil
+//   (sus describes A-7 y A-8, dos casos por forma). La
+//   dirección contraria de la regla de contraste: el móvil va
+//   por delante y PC adopta su forma arreglada verbatim.
+describe("Paridad PT · A-7 — el cumpleaños propio PT con artículo firma birthday:self", () => {
+  it("«o meu aniversário é…» firma como «meu aniversário é…»", () => {
+    expect(factAttribute("o meu aniversário é 20 de junho")?.key).toBe("birthday:self");
+    expect(factAttribute("meu aniversário é 15 de março")?.key).toBe("birthday:self");
+  });
+
+  it("la captura implícita lo guarda", () => {
+    expect(extractImplicitFact("o meu aniversário é 20 de junho")).not.toBeNull();
+  });
+});
+
+describe("Paridad PT · A-8 — «chamo-me» firma name:self y se captura", () => {
+  it("factAttribute firma el nombre propio con énclise", () => {
+    const a = factAttribute("chamo-me Carlos");
+    expect(a?.key).toBe("name:self");
+    expect(a?.value).toBe("carlos");
+  });
+
+  it("extractSelfName captura la forma con énclise", () => {
+    expect(extractSelfName("chamo-me Carlos")).toBe("Carlos");
   });
 });

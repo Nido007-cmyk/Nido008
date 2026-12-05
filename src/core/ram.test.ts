@@ -13,6 +13,7 @@ import {
   availableBudgetBytes,
   estimateWorkingSet,
   kvCacheBytes,
+  kvCacheTypeAt,
   planDesktopContext,
   systemReserveBytes,
   type MachineSnapshot,
@@ -193,6 +194,59 @@ describe("planDesktopContext — los modelos de la foto del dueño", () => {
     const plan = planDesktopContext(byId("qwen3-0.6b-q4km"), machine(32))!;
     expect(plan.ceiling).toBe(32768);
     expect(plan.contextSize).toBeLessThanOrEqual(plan.ceiling);
+  });
+});
+
+describe("planDesktopContext — el tipo de KV que el plan declara (VEL-3B)", () => {
+  it("un plan verde declara F16: en CPU es el tipo rápido y el que la memoria paga", () => {
+    const plan = planDesktopContext(byId("qwen3-0.6b-q4km"), machine(8))!;
+    expect(plan.fit).toBe("green");
+    expect(plan.kvCacheType).toBe("F16");
+  });
+
+  it("un amarillo de peldaño declara F16: bajó el contexto, no el tipo", () => {
+    const plan = planDesktopContext(byId("qwen3-14b-q4km"), machine(16))!;
+    expect(plan.fit).toBe("yellow");
+    expect(plan.contextSize).toBeLessThan(plan.ceiling);
+    expect(plan.kvCacheType).toBe("F16");
+  });
+
+  it("un amarillo de suelo declara Q8_0: solo cabe en el mínimo con la KV comprimida, y el plan lo dice", () => {
+    let found: ReturnType<typeof planDesktopContext> = null;
+    for (let total = 6 * GIB; total <= 10 * GIB; total += GIB / 4) {
+      const plan = planDesktopContext(byId("qwen3-8b-q4km"), { totalRamBytes: total });
+      if (plan?.fit === "yellow" && plan.contextSize === 2048) {
+        found = plan;
+        break;
+      }
+    }
+    expect(found).not.toBeNull();
+    expect(found!.kvCacheType).toBe("Q8_0");
+    expect(found!.note).toContain("q8 KV cache");
+  });
+
+  it("kvCacheTypeAt re-deriva por tamaño y presupuesto, sin heredar el tipo de ningún plan", () => {
+    const spec = byId("qwen3-8b-q4km");
+    // La misma máquina estrecha del suelo: en el mínimo solo cabe a q8.
+    let tight: MachineSnapshot | null = null;
+    for (let total = 6 * GIB; total <= 10 * GIB; total += GIB / 4) {
+      const snap = { totalRamBytes: total };
+      const plan = planDesktopContext(spec, snap);
+      if (plan?.fit === "yellow" && plan.contextSize === 2048) {
+        tight = snap;
+        break;
+      }
+    }
+    expect(tight).not.toBeNull();
+    expect(kvCacheTypeAt(spec, tight!, 2048)).toBe("Q8_0");
+    // En una máquina ancha, el mismo modelo en el mismo tamaño
+    // re-deriva F16: el tipo sale de la cuenta, no del plan caído.
+    expect(kvCacheTypeAt(spec, machine(16), 2048)).toBe("F16");
+    // Y a un tamaño donde fp16 cabe en la máquina estrecha no
+    // hay q8 que heredar: por debajo del mínimo no se juzga,
+    // pero a 2048 en máquina ancha el tipo es F16 en las dos
+    // direcciones de la derivación.
+    expect(kvCacheTypeAt(spec, machine(16), 8192)).toBe("F16");
   });
 });
 

@@ -52,7 +52,7 @@ const onMain = new Set(grab(mainSrc, /ipcMain\.on\("([^"]+)"/g));
 const emitted = new Set(grab(mainSrc, /\.send\("([^"]+)"/g));
 
 describe("IPC channel contract census (tanda 14)", () => {
-  it("the preload surface is the signed one (54 invokes, 2 sends, 7 listeners)", () => {
+  it("the preload surface is the signed one (84 invokes, 2 sends, 8 listeners)", () => {
     // Re-firmado en E4 (paso 6): la superficie del gestor
     // añadió tres canales (model-download, model-download-pause
     // y model-discard); modelsListLight reusa models-list.
@@ -137,7 +137,47 @@ describe("IPC channel contract census (tanda 14)", () => {
     // (backup-restore-preview, backup-restore y
     // vault-wipe) sobre el motor de respaldo de E2 y la
     // primitiva extendida de borrado.
-    expect(invoked.size).toBe(70);
+    // Re-firmado en la tanda A-U3: el espejo de lectura
+    // de las marcas de la guía añade un canal
+    // (guide-visited) junto al de marca.
+    // Re-firmado en la tanda A-U5: el espejo de lectura
+    // de los ajustes de memoria añade un canal
+    // (memory-settings) junto al de escritura.
+    // Re-firmado en la cura 1 de la ronda 8: la
+    // re-estimación del plan editado añade un canal
+    // (research-plan-reestimate) junto al del plan.
+    // Re-firmado en la tanda del canal D-1(a): la vuelta
+    // con el respaldo desde la puerta bloqueada añade
+    // dos canales (backup-recover-preview y
+    // backup-recover) junto a los de restaurar.
+    // Re-firmado en UI A (UI-4): el borrado de un modelo
+    // instalado añade un canal (model-delete) junto a
+    // los del gestor de modelos.
+    // Re-firmado en UI B (UI-5): el borrado con deshacer
+    // añade dos canales (conversation-delete-pending y
+    // conversation-delete-undo) junto al borrado.
+    // Re-firmado en la tanda D-8 (registro de red): la
+    // foto del registro añade un canal (network-log)
+    // junto a los del historial de acciones.
+    // Re-firmado en #118-B (casa Evaluation): el banco de
+    // velocidad añade un canal (speed-bench).
+    // Re-firmado en la ronda de curas de la auditoría
+    // de #118-B (E-2): la puerta de parada del banco
+    // añade un canal (speed-bench-stop) y un miembro
+    // del puente (speedBenchStop).
+    // Re-firmado en la ronda de superficies (Press):
+    // «Guardar como PDF» añade un canal (export-pdf)
+    // junto a los de la exportación de la conversación.
+    // Re-firmado en la misma ronda (Editar respuestas):
+    // la edición de una respuesta añade un canal
+    // (conversation-edit-answer) junto a los del
+    // borrado de la conversación.
+    // Re-firmado en la tanda 16 (cura F-13): la fuente
+    // manual de actualizaciones añadió un canal
+    // (nido:update-source, en ac79a34) y su re-firma no
+    // se hizo entonces; el censo la cobra ahora, con la
+    // superficie servida medida íntegra (84/84).
+    expect(invoked.size).toBe(84);
     expect(sent).toEqual(new Set(["nido:confirm-response", "nido:voice-dictation-audio"]));
     // Re-firmado en E8 (paso 6): el clic de la notificación
     // del sistema y las acciones de la bandeja emiten
@@ -254,8 +294,76 @@ describe("IPC channel contract census (tanda 14)", () => {
     // 80 → 83 en la tanda SUPERFICIES DE BÓVEDA:
     // backupRestorePreview, backupRestore y vaultWipe,
     // los tres gestos nuevos de Seguridad.
-    expect(exposed.size).toBe(83);
+    // 83 → 84 en la tanda A-U3: guideVisited, el espejo
+    // de lectura de guideMark.
+    // 84 → 85 en la tanda A-U5: memorySettings, el
+    // espejo de lectura de settingsSet.
+    // 85 → 86 en la cura 1 de la ronda 8:
+    // researchPlanReestimate, la re-estimación del plan
+    // editado que el núcleo calcula tras cada edición.
+    // 86 → 88 en la tanda del canal D-1(a):
+    // backupRecoverPreview y backupRecover, la vista
+    // previa y el gesto de la vuelta con el respaldo
+    // desde la puerta bloqueada.
+    // 88 → 89 en UI A (UI-4): modelDelete, el borrado
+    // de un modelo instalado junto a modelDiscard.
+    // 89 → 91 en UI B (UI-5): conversationDeletePending
+    // y conversationDeleteUndo, el pendiente del
+    // borrado y su deshacer.
+    // 91 → 92 en la tanda D-8 (registro de red):
+    // networkLog, la foto del registro junto a
+    // actionLogList.
+    // 92 → 93 en #118-B (casa Evaluation): speedBench,
+    // el banco de velocidad sobre el modelo residente.
+    // 93 → 94 en la ronda de curas de la auditoría de
+    // #118-B (E-2): speedBenchStop, la puerta de parada
+    // del banco.
+    // 94 → 95 en la ronda de superficies (Press):
+    // exportPdf, la tercera salida del menú de exportar.
+    // 95 → 96 en la misma ronda (Editar respuestas):
+    // conversationEditAnswer, el guardado de la edición.
+    // 96 → 97 en la tanda 16 (cura F-13): updateSource,
+    // la fuente manual de actualizaciones de ac79a34,
+    // cuya re-firma quedó pendiente entonces.
+    expect(exposed.size).toBe(97);
     expect([...typed].sort()).toEqual([...exposed].sort());
+  });
+
+  it("A-U4 case 7 · documents-import carries the degradation fact in its ok reply, and no channel is born", () => {
+    // La pieza 2 de la forma D: el hecho de la importación
+    // degradada por el modelo ausente (searchPending, en el
+    // resultado de la importación) cruza en la respuesta ok
+    // del canal que ya existe. El contrato lo cobra sobre el
+    // cuerpo del manejador: la respuesta nombra el hecho
+    // leído del resultado (`created`), no una constante, y
+    // el censo no se mueve — ningún canal nace ni muere.
+    const start = mainSrc.indexOf('handle("nido:documents-import"');
+    expect(start).toBeGreaterThan(-1);
+    const next = mainSrc.indexOf('handle("', start + 1);
+    const block = mainSrc.slice(start, next > start ? next : undefined);
+    expect(block).toContain("searchPending: created.searchPending");
+    expect(invoked.has("nido:documents-import")).toBe(true);
+    expect(handled.has("nido:documents-import")).toBe(true);
+    // El censo se re-firmó en la tanda del canal D-1(a)
+    // (73 → 75: backup-recover-preview y backup-recover),
+    // en UI A (UI-4) (75 → 76: model-delete), en UI B
+    // (UI-5) (76 → 78: conversation-delete-pending y
+    // conversation-delete-undo), en la tanda D-8
+    // (registro de red) (78 → 79: network-log) y en
+    // #118-B (casa Evaluation) (79 → 80: speed-bench).
+    // La ronda de curas de su auditoría (E-2) lo deja
+    // en 81: speed-bench-stop, la puerta de parada.
+    // La ronda de superficies (Press) lo deja en 82:
+    // export-pdf, la construcción del PDF de la
+    // conversación junto a los gestos de exportación.
+    // La misma ronda (Editar respuestas) lo deja en
+    // 83: conversation-edit-answer, la edición de una
+    // respuesta junto a los gestos de la conversación.
+    // La tanda 16 lo deja en 84 (cura F-13):
+    // nido:update-source, la fuente manual de
+    // actualizaciones de ac79a34, invocada y manejada.
+    expect(invoked.size).toBe(84);
+    expect(handled.size).toBe(84);
   });
 
   it("services install before the shell boots (R-2)", () => {

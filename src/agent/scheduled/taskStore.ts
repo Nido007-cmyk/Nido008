@@ -167,11 +167,3 @@ export async function updateTaskAfterRun(
   });
 }
 
-/**
- * @deprecated Usar closeDatabase() del DatabaseManager.
- * Mantenido para compatibilidad; ahora es no-op.
- */
-export async function closeTaskStore(): Promise<void> {
-  // El DatabaseManager centraliza el cierre. Esta función es no-op
-  // para no romper callers existentes.
-}

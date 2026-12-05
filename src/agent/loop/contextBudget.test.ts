@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyContextBudget,
   budgetConfigFor,
+  ContextOverflowError,
   defaultTokenCounter,
   type BudgetMessage,
   type ContextBudgetConfig,
@@ -87,5 +88,19 @@ describe("defaultTokenCounter", () => {
   it("is conservative (overestimates vs chars/4)", () => {
     const text = "a".repeat(1200);
     expect(defaultTokenCounter(text)).toBeGreaterThanOrEqual(1200 / 4);
+  });
+});
+
+describe("Ronda 10 · cura 4: el desborde de la ventana es un tipo, no un texto", () => {
+  it("el lanzamiento del desborde es de la clase ContextOverflowError y conserva el mensaje de hoy", () => {
+    const tight: ContextBudgetConfig = { nCtx: 256, reserveGeneration: 512, maxSystemTokens: 128 };
+    let caught: unknown = null;
+    try {
+      applyContextBudget(SYS("sistema"), [], msg("user", "palabra ".repeat(400)), tight);
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(ContextOverflowError);
+    expect((caught as Error).message).toContain("exceden nCtx 256 sin siquiera historial.");
   });
 });

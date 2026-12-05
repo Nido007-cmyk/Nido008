@@ -251,3 +251,21 @@ describe("T-J4: las fracciones de cocina se juzgan como cifras", () => {
     expect(numberTokens("La cita es el 10/11/2026.")).toEqual(["10", "11", "2026"]);
   });
 });
+
+describe("cobertura AC · el artículo como cantidad 1 solo ante unidad de tiempo (D-4)", () => {
+  it("«a» ante week/day/month produce la cantidad 1 de su unidad", () => {
+    expect(quantitiesOf("for a week")).toEqual([
+      expect.objectContaining({ dim: "tiempo", canon: 604800, raw: 1 }),
+    ]);
+    expect(quantitiesOf("for a day")).toEqual([
+      expect.objectContaining({ dim: "tiempo", canon: 86400, raw: 1 }),
+    ]);
+    expect(quantitiesOf("for a month")).toEqual([
+      expect.objectContaining({ dim: "tiempo", canon: 2592000, raw: 1 }),
+    ]);
+  });
+  it("«a» ante unidad no temporal no produce cantidad (la guarda de dimensión)", () => {
+    expect(quantitiesOf("a cup of water")).toEqual([]);
+    expect(quantitiesOf("a bottle of water")).toEqual([]);
+  });
+});

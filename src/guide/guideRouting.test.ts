@@ -281,38 +281,19 @@ beforeEach(() => {
 // el residuo guide.* que la sustitución del ACTO 1 retira.
 // ---------------------------------------------------------------------
 
-const ABSENT_PROMISES: { pattern: RegExp; what: string }[] = [
-  { pattern: /bluetooth/i, what: "Bluetooth (P2P entre dispositivos)" },
-  { pattern: /chip de seguridad/i, what: "el chip de seguridad de la tablet como custodia" },
-  { pattern: /security chip/i, what: "the tablet security chip as custody" },
-  { pattern: /chip de segurança/i, what: "o chip de segurança do tablet como custódia" },
-  { pattern: /otro NIDO por/i, what: "hablar con otro NIDO como función de PC" },
-  { pattern: /another NIDO over/i, what: "talking to another NIDO as a PC feature" },
-  { pattern: /outro NIDO por/i, what: "falar com outro NIDO como função do PC" },
-];
-
-function allGuideStrings(lang: Lang): string[] {
-  const guide = dig(loadLocale(lang), "guide");
-  const out: string[] = [];
-  const walk = (v: unknown): void => {
-    if (typeof v === "string") out.push(v);
-    else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === "object") Object.values(v).forEach(walk);
-  };
-  walk(guide);
-  return out;
-}
+// La lista de promesas ausentes (ABSENT_PROMISES) migró en la
+// segunda auditoría (unidad F-19, paso D-6) a la guarda de la
+// guía, src/guide/guidePromises.guard.test.ts, donde vive como
+// GG-1 (Bluetooth), GG-5 (el chip) y GM-1 («otro NIDO por») con
+// unidad de juicio por campo: una sola lista en una sola sede,
+// nunca dos. Los dos pines POSITIVOS de este cobro (la lección
+// de emergencias y la de la puerta) no migran: son pines de
+// letra y se quedan aquí.
 
 describe("cobro 4 · honestidad: los textos no prometen funciones ausentes en PC", () => {
-  for (const lang of LANGS) {
-    it(`ningún texto de la guía promete lo ausente (${lang})`, () => {
-      const all = allGuideStrings(lang).join("\n");
-      for (const { pattern, what } of ABSENT_PROMISES) {
-        expect(all, `la guía en ${lang} promete ${what}`).not.toMatch(pattern);
-      }
-    });
-  }
-
+  // El barrido de promesas ausentes por lista vive en la guarda
+  // de la guía (guidePromises.guard.test.ts) desde la mudanza de
+  // D-6; este cobro conserva sus pines positivos de letra.
   it("la lección de emergencias dice que la llamada se hace desde el teléfono, en los tres idiomas", async () => {
     await loadCatalog();
     const phoneWord: Record<Lang, RegExp> = { es: /teléfono/, en: /phone/, pt: /telefone/ };
@@ -418,6 +399,13 @@ import { MODEL_CATALOG } from "../models/manifest.js";
 import { buildToolHandlers } from "../agent/tools/handlers.js";
 import { setDisabledTools } from "../agent/tools/toolPermissions.js";
 import { PERSONALITIES } from "../constants/personalities.js";
+import { placesTurnText } from "../agent/loop/placesRouter.js";
+import { buildPlacesFixtureFile, fixtureCatalogEntry } from "../rag/placesTestFixture.js";
+import { summarizePlacesPackFile } from "../models/placesPack.js";
+import type { PlacesPackHandle } from "../rag/places.js";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 const entry06 = MODEL_CATALOG.find((m) => m.id === "qwen3-0.6b-q4km")!;
 const toolCalls: string[] = [];
@@ -432,6 +420,22 @@ function recordingHandlers(): Record<string, never> {
     };
   }
   return wrapped as Record<string, never>;
+}
+
+// El paquete de lugares de mentira de la lección de E14: la
+// vía de lugares del turno corre de verdad sobre él, como las
+// demás rutas de la batería corren sobre sus fixtures.
+let placesHandle: PlacesPackHandle | null = null;
+function placesFixtureHandle(): PlacesPackHandle {
+  if (placesHandle) return placesHandle;
+  const dir = mkdtempSync(join(tmpdir(), "nido-guia-e14-"));
+  const path = buildPlacesFixtureFile(dir);
+  placesHandle = {
+    entry: fixtureCatalogEntry(path),
+    summary: summarizePlacesPackFile(path)!,
+    db: new DatabaseSync(path, { readOnly: true }),
+  };
+  return placesHandle;
 }
 
 async function runExample(
@@ -451,6 +455,11 @@ async function runExample(
     semanticDanger: async () => false,
     verifiedImportedPackIds: async () => new Set<string>(),
     onConfirmTool: async () => true,
+    placesNearby: async (query: string) =>
+      placesTurnText(query, {
+        packs: () => [placesFixtureHandle()],
+        homePlace: async () => null,
+      }),
   });
   return runTurn(
     {
@@ -647,6 +656,15 @@ async function expectRoute(decl: Decl, lessonId: string, lang: Lang, text: strin
     case "agent-loop":
       expect(r.route, where).toBe("agent-loop");
       break;
+    case "places":
+      // E14: el ejemplo de la lección de lugares toma la ruta
+      // nueva del turno y sirve la lista del paquete de
+      // mentira con su línea de datos, sin tocar el modelo.
+      expect(r.route, where).toBe("places");
+      expect(r.text, where).toContain("Farmacia Luna");
+      expect(r.text, where).toContain("2026-11-26");
+      expect(facade.generate, where).not.toHaveBeenCalled();
+      break;
     case "guide-literal":
       expect(r.route, where).toBe("guide-literal");
       expect(r.sources.length, `${where} · la respuesta no trae su fuente`).toBeGreaterThan(0);
@@ -736,6 +754,9 @@ describe("cobro 2 · cada ejemplo toma la ruta declarada, por el turno real (uni
         "model",
         "model-safe-substituted",
         "pack-facts",
+        // E14: la ruta de la capa de lugares, asentada en la
+        // guarda con su etapa, como la de la investigación.
+        "places",
         "safe-text",
         "safety",
         "self-knowledge",
@@ -849,5 +870,39 @@ describe("cobro 6 · progreso en los ajustes", () => {
     const visited = await settings.getGuideVisited();
     expect(visited.length).toBe(200);
     expect(visited[0]).toBe("m.l5");
+  });
+});
+
+describe("Press · la lección del gesto", () => {
+  it("hablar-con-nido nombra el PDF en los tres idiomas (R)", () => {
+    // Pieza 5 de la tanda de Press (PREP-SUPERFICIE-PRESS
+    // §7): la exportación vive en esta lección y su frase
+    // se reescribe en la misma tanda que construye la
+    // función; ninguna lección nueva parte el gesto en dos.
+    for (const lang of LANGS) {
+      const lesson = lessonText(lang, "hablar-con-nido");
+      expect(lesson, lang).toBeDefined();
+      expect(lesson!.what, lang).toContain("PDF");
+    }
+  });
+});
+
+describe("A24 · la frase del borrado con deshacer", () => {
+  it("hablar-con-nido nombra el borrado con su ventana de deshacer en los tres idiomas (R)", () => {
+    // Pieza 7 de la ronda de guía completa (MEDICION-GUIA-A24,
+    // dirimen (b)): el borrado de una conversación vive como
+    // frase en esta lección, en la forma de la frase de Press:
+    // la papelera de la fila y su confirmación, y el aviso con
+    // «Deshacer» cuya vida es la ventana que el canal sirve
+    // (DELETE_UNDO_WINDOW_MS = 8_000 en la carcasa), pasados
+    // la cual el borrado es definitivo y sin papelera. La
+    // frase lo dice antes del hecho, que es lo que la
+    // superficie no anuncia en ningún sitio previo.
+    const windowWord: Record<Lang, RegExp> = { es: /8 segundos/, en: /8 seconds/, pt: /8 segundos/ };
+    for (const lang of LANGS) {
+      const lesson = lessonText(lang, "hablar-con-nido");
+      expect(lesson, lang).toBeDefined();
+      expect(lesson!.what, lang).toMatch(windowWord[lang]);
+    }
   });
 });

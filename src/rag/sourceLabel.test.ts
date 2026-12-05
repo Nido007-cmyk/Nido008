@@ -25,6 +25,19 @@ describe("la etiqueta de la fuente desde el metadato", () => {
     }
   });
 
+  it("ronda 15 · H-5: con colección, la etiqueta la nombra en medio y la página sigue cerrando", () => {
+    expect(sourceLabel("Informe", 7, "es", "Informes 2024")).toBe("Informe · Informes 2024 · pág. 7");
+    expect(sourceLabel("Informe", 7, "pt", "Informes 2024")).toBe("Informe · Informes 2024 · pág. 7");
+    expect(sourceLabel("Report", 7, "en", "Reports 2024")).toBe("Report · Reports 2024 · p. 7");
+    expect(sourceLabel("Informe", null, "es", "Informes 2024")).toBe("Informe · Informes 2024");
+  });
+
+  it("ronda 15 · H-5: sin colección, la etiqueta es la de hoy al carácter en sus dos formas", () => {
+    expect(sourceLabel("Informe", 7, "es")).toBe("Informe · pág. 7");
+    expect(sourceLabel("Informe", null, "es")).toBe("Informe");
+    expect(sourceLabel("Report", 7, "en")).toBe("Report · p. 7");
+  });
+
   it("la cabecera del panel: «pág. 7 de 128» con total, «pág. 7» sin él, null sin página", () => {
     expect(sourcePageHeader(7, 128, "es")).toBe("pág. 7 de 128");
     expect(sourcePageHeader(7, 128, "pt")).toBe("pág. 7 de 128");

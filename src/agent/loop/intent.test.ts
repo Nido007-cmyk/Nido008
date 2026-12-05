@@ -6,6 +6,12 @@
 
 import { describe, it, expect } from "vitest";
 import { classifyIntent } from "./intent.js";
+import {
+  extractToolAction,
+  notePendingReminderAsk,
+  notePendingStarter,
+  resetConversationState,
+} from "./toolRouter.js";
 
 describe("classifyIntent", () => {
   it("detecta memoria explícita", () => {
@@ -412,5 +418,31 @@ describe("B11 — classifyIntent trae «guarda na memória» a recordar", () => 
     expect(classifyIntent("guarda na memória que o leite acabou")).toBe("recordar");
     expect(classifyIntent("save in your memory that the milk ran out")).toBe("recordar");
     expect(classifyIntent("guarda uma nota: comprar pão")).toBe("actuar");
+  });
+});
+
+describe("Curas de la auditoría de #116 · V-4: clasificar no consume la anulación; ejecutar sí", () => {
+  // Auditoría profunda de #116, V-4 (sonda S6′): los
+  // rellenos no son sondas puras: ante una anulación BORRAN
+  // el pendiente. planTurn clasifica sin ejecutar, así que
+  // su ojeada debe mirar sin tocar (peek); el turno real,
+  // que sí ejecuta, sigue consumiendo la anulación, que es
+  // la voluntad del mensaje.
+  const DUE = new Date(Date.now() + 24 * 3600_000).toISOString();
+
+  it("R2 · la ojeada no consume el arrancador: classifyIntent(«olvídalo», { peek: true }) deja el relleno vivo", () => {
+    resetConversationState();
+    notePendingStarter("note", "es", new Date());
+    classifyIntent("olvídalo", { peek: true });
+    expect(extractToolAction("comprar leche", new Date())?.kind).toBe("noteStarterFill");
+    resetConversationState();
+  });
+
+  it("V1 · el turno real sigue honrando la anulación: classifyIntent(«cancela») en su forma por defecto la consume", () => {
+    resetConversationState();
+    notePendingReminderAsk(DUE, "es", new Date());
+    classifyIntent("cancela");
+    expect(extractToolAction("comprar leche", new Date())).toBeNull();
+    resetConversationState();
   });
 });

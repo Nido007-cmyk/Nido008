@@ -156,6 +156,15 @@ export const PENDING_ROUTES: readonly string[] = [
   "noteStarterFill",
   "reminderStarterFill",
   "messageStarterFill",
+  // Segunda auditoría (§B-396): los desenlaces gobernados de la
+  // petición a otro aparato sin transporte y de la habilidad sin
+  // nombre nacieron con regresión propia trilingüe en
+  // src/agent/loop/toolRouter.test.ts (unidades 15 y 15-bis), que
+  // los ejercita en su forma; este barrido sin estado no los
+  // produce. El censo los cobró por primera vez en la foto de la
+  // unidad 17 y su cuenta es esta deuda declarada.
+  "nidoSendNoTransport",
+  "skillUseUnnamed",
 ];
 
 // ------------------------------------------------------------ plantillas

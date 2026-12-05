@@ -61,6 +61,7 @@ vi.mock("electron", () => ({
     getPath: (_name: string) => harness.userData,
     getAppPath: () => harness.userData,
     getVersion: () => "0.1.0",
+    getLocale: () => "es",
     on: () => undefined,
   },
   BrowserWindow: {
@@ -116,6 +117,7 @@ interface SummaryDto {
   enter: number;
   alreadyPresent: number;
   recurring: number;
+  merged: number;
   discarded: DiscardedDto[];
   named: {
     exdate: NamedGroup;
@@ -394,6 +396,120 @@ describe("Puerta .ics/.vcf · los canales de importar y exportar la Agenda", () 
     expect(r.ok).toBe(true);
     expect(r.summary?.rejectedCode).toBe("too-large");
     expect(r.token).toBeNull();
+  });
+
+  it("ronda 5 · cura 1: la BOM UTF-8 al abrir el .vcf no se traga la primera ficha", async () => {
+    const body = [
+      "BEGIN:VCARD",
+      "VERSION:3.0",
+      "FN:Lola Bom",
+      "END:VCARD",
+      "BEGIN:VCARD",
+      "VERSION:3.0",
+      "FN:Paz Bom",
+      "END:VCARD",
+      "",
+    ].join("\r\n");
+    const p = fixture(
+      "con-bom.vcf",
+      Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(body, "utf8")]),
+    );
+    const r = await call<PreviewReply>("nido:agenda-import-preview", { kind: "vcf", path: p });
+    expect(r.ok).toBe(true);
+    expect(r.summary?.total).toBe(2);
+    expect(r.summary?.enter).toBe(2);
+    expect(r.summary?.merged).toBe(0);
+    const commit = await call<CommitReply>("nido:agenda-import-commit", {
+      kind: "vcf",
+      token: r.token,
+    });
+    expect(commit.ok).toBe(true);
+    expect(commit.inserted).toBe(2);
+  });
+
+  it("ronda 5 · cura 1: la BOM al abrir el .ics que empieza en BEGIN:VEVENT no pierde el evento", async () => {
+    const body =
+      "BEGIN:VEVENT\r\nUID:r5-bom@x\r\nDTSTART:20270601T100000Z\r\nSUMMARY:Directo\r\nEND:VEVENT\r\n";
+    const p = fixture(
+      "con-bom.ics",
+      Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(body, "utf8")]),
+    );
+    const r = await call<PreviewReply>("nido:agenda-import-preview", { kind: "ics", path: p });
+    expect(r.ok).toBe(true);
+    expect(r.summary?.total).toBe(1);
+    expect(r.summary?.enter).toBe(1);
+    const commit = await call<CommitReply>("nido:agenda-import-commit", {
+      kind: "ics",
+      token: r.token,
+    });
+    expect(commit.ok).toBe(true);
+    expect(commit.inserted).toBe(1);
+    expect((await listEvents(0, Date.UTC(2100, 0, 1))).some((e) => e.uid === "r5-bom@x")).toBe(
+      true,
+    );
+  });
+
+  it("ronda 5 · cura 1: el .vcf en Latin-1 se rechaza como no decodificable, sin testigo y sin escribir nada", async () => {
+    const p = fixture(
+      "latin1.vcf",
+      Buffer.from("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:José Latín\r\nEND:VCARD\r\n", "latin1"),
+    );
+    const before = (await listContacts()).length;
+    const r = await call<PreviewReply>("nido:agenda-import-preview", { kind: "vcf", path: p });
+    expect(r.ok).toBe(true);
+    expect(r.summary?.rejectedCode).toBe("undecodable");
+    expect(r.token).toBeNull();
+    const commit = await call<CommitReply>("nido:agenda-import-commit", {
+      kind: "vcf",
+      token: r.token,
+    });
+    expect(commit.ok).toBe(false);
+    expect(commit.reason).toBe("bad-token");
+    expect((await listContacts()).length).toBe(before);
+  });
+
+  it("ronda 5 · cura 1: el .ics en UTF-16 se rechaza con el mismo veredicto", async () => {
+    const body =
+      "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:r5-u16@x\r\nDTSTART:20270601T100000Z\r\nSUMMARY:Utf16\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    const p = fixture(
+      "utf16.ics",
+      Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(body, "utf16le")]),
+    );
+    const r = await call<PreviewReply>("nido:agenda-import-preview", { kind: "ics", path: p });
+    expect(r.ok).toBe(true);
+    expect(r.summary?.rejectedCode).toBe("undecodable");
+    expect(r.token).toBeNull();
+  });
+
+  it("ronda 5 · cura 1: guarda — el .vcf sano en UTF-8 sin BOM importa como siempre", async () => {
+    const p = fixture(
+      "sano.vcf",
+      [
+        "BEGIN:VCARD",
+        "VERSION:3.0",
+        "FN:Vera Sana",
+        "TEL;TYPE=cell:+34 600 777 888",
+        "END:VCARD",
+        "BEGIN:VCARD",
+        "VERSION:3.0",
+        "FN:Iker Sano",
+        "END:VCARD",
+        "",
+      ].join("\r\n"),
+    );
+    const r = await call<PreviewReply>("nido:agenda-import-preview", { kind: "vcf", path: p });
+    expect(r.ok).toBe(true);
+    expect(r.summary?.total).toBe(2);
+    expect(r.summary?.enter).toBe(2);
+    const commit = await call<CommitReply>("nido:agenda-import-commit", {
+      kind: "vcf",
+      token: r.token,
+    });
+    expect(commit.ok).toBe(true);
+    expect(commit.inserted).toBe(2);
+    const names = (await listContacts()).map((c) => c.name);
+    expect(names).toContain("Vera Sana");
+    expect(names).toContain("Iker Sano");
   });
 
   it("sin sesión, los tres canales responden locked", async () => {

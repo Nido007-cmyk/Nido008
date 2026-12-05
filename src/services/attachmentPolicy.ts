@@ -28,6 +28,18 @@
 /** Páginas de un PDF sin capa de texto que pasan por OCR (Field Atlas: 30; el OCR es lento en el teléfono). */
 export const MAX_OCR_PAGES = 30;
 
+/**
+ * Ronda 15 (H-4): el tope de píxeles de una imagen suelta que
+ * entra al OCR. Su causa es el precedente de la casa para el
+ * mayor mapa de bits que este worker ya recibe: una página
+ * de PDF pintada, con el lado mayor acotado a 4.000 px por
+ * renderScale — ≈22,6 megapíxeles en proporción A —. 25
+ * megapíxeles acotan un mapa RGBA decodificado a ≈100 MB y
+ * dejan fuera la clase entera de la bomba (un PNG de pocos
+ * KB que declara cientos de megapíxeles).
+ */
+export const MAX_OCR_IMAGE_PIXELS = 25_000_000;
+
 /** Más páginas que esto no se leen de un PDF (un libro largo tiene ~1000). Vive aquí, con los demás topes, desde E6 (paso 6): el motor de OCR también lo necesita y el importador no puede ser su única sede sin un ciclo. */
 export const MAX_IMPORT_PDF_PAGES = 3000;
 

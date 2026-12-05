@@ -551,8 +551,19 @@ describe("paridad de salidas · skills y tabla", () => {
       expect(first).toBeTruthy();
       const skill = loadSkill(first.name);
       expect(skill).toBeTruthy();
+      // Sucesión de la breve S-1 (bloque 4 de la auditoría 0.1.112,
+      // 2026-11-25): el procedimiento servido en inglés y portugués
+      // es la gemela del idioma del turno (instructionsI18n), no el
+      // texto español; esta batería fijaba la forma anterior. La
+      // expectativa cobra la gemela con su caída al español.
+      const served =
+        lang === "en"
+          ? (skill!.instructionsI18n?.en ?? skill!.instructions)
+          : lang === "pt"
+            ? (skill!.instructionsI18n?.pt ?? skill!.instructions)
+            : skill!.instructions;
       expect(await h["use_skill"]({ name: first.name })).toBe(
-        SKILL_OK[lang](first.name, skill!.instructions),
+        SKILL_OK[lang](first.name, served),
       );
       expect(await h["use_skill"]({})).toBe(SKILL_ASK[lang](available));
       expect(await h["use_skill"]({ name: "skill-que-no-existe" })).toBe(
@@ -664,9 +675,9 @@ describe("paridad de salidas · mensajería NIDO", () => {
   }
 
   const CODE_FRAME: Record<RouterLang, (code: string, fp: string) => string> = {
-    es: (code, fp) => `Tu código de emparejamiento NIDO (muéstralo como QR para que el otro teléfono lo escanee):\n${code}\nHuella para verificar en persona: ${fp}`,
-    en: (code, fp) => `Your NIDO pairing code (show it as a QR so the other phone can scan it):\n${code}\nFingerprint to verify in person: ${fp}`,
-    pt: (code, fp) => `Seu código de emparelhamento NIDO (mostre-o como QR para que o outro telefone o escaneie):\n${code}\nImpressão digital para verificar em pessoa: ${fp}`,
+    es: (code, fp) => `Tu código de emparejamiento NIDO de esta sesión:\n${code}\nHuella para verificar en persona: ${fp}\nEn PC todavía no hay transporte NIDO a NIDO: ningún otro dispositivo puede escanear este código, y la identidad que representa vive solo mientras la app esté abierta.`,
+    en: (code, fp) => `Your NIDO pairing code for this session:\n${code}\nFingerprint to verify in person: ${fp}\nOn PC there is no NIDO-to-NIDO transport yet: no other device can scan this code yet, and the identity it stands for lives only while the app is open.`,
+    pt: (code, fp) => `Seu código de emparelhamento NIDO desta sessão:\n${code}\nImpressão digital para verificar em pessoa: ${fp}\nNo PC ainda não há transporte NIDO a NIDO: nenhum outro dispositivo pode escanear este código ainda, e a identidade que ele representa vive só enquanto o app estiver aberto.`,
   };
 
   for (const lang of LANGS) {

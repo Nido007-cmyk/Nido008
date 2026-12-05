@@ -201,7 +201,7 @@
  * Puro, sin dependencias de UI, 100% testeable.
  */
 
-import { crisisQuestionKind, emergencyQuestionKind, foldText, type FactLang } from "../rag/packFacts.js";
+import { buildErrataRepair, crisisQuestionKind, emergencyQuestionKind, foldText, type FactLang } from "../rag/packFacts.js";
 import { parsePackChunkId } from "../rag/packSource.js";
 import type { RetrievedChunk } from "../rag/retrieve.js";
 import { matchSafetyAnswer } from "../agent/loop/safetyAnswers.js";
@@ -266,7 +266,33 @@ const HEALTH_TERMS: Record<GateLang, { w: string[]; p: string[] }> = {
       "infarto", "ataque al corazon", "ictus", "derrame cerebral",
       // La ingestión, solo con su objeto (no «se tragó el cuento»).
       "se trago una pila", "se trago pastillas", "se trago una moneda", "se trago un iman",
+      // Porte del lote 0.1.133 del móvil (auditoría de Claude,
+      // hallazgo 1): la pila de botón nombrada y los imanes en
+      // plural o con su número, términos de salud como las
+      // demás ingestas (su cara de situación va en los signos).
+      "se trago una pila de boton", "se trago la pila",
+      "se trago dos imanes", "se trago tres imanes", "se trago varios imanes",
+      "se trago unos imanes", "se trago imanes", "se comio dos imanes", "trago dos imanes",
       "bebio lejia", "se bebio la lejia", "trago lejia",
+      // Bloque 2 (auditoría 0.1.112): «tomar» es el verbo corriente de la
+      // ingestión en español («se tomó lejía»); solo cazaba «bebió».
+      "tomo lejia", "se tomo lejia", "se tomo la lejia", "se trago lejia",
+      // Lote 0.1.131 del móvil (re-auditoría de su 0.1.130), portado a
+      // PC en la segunda auditoría: la ingestión de jabón, con su
+      // objeto como las demás (pasa a INGESTION_TERMS y la cara
+      // declara sin señal, como con la lejía); el jabón a secas sigue
+      // fuera («cómo se hace jabón» es tema, y la «pastilla de jabón»
+      // del modismo va enmascarada). La forma de «puesto en la boca»
+      // es la partida 6 del lote acumulado del móvil (0.1.132).
+      "se trago jabon", "se trago el jabon", "se trago un jabon", "trago jabon",
+      "se comio jabon", "se comio el jabon", "se comio un jabon", "comio jabon",
+      "se trago un pedazo de jabon", "se comio un pedazo de jabon",
+      "se puso jabon en la boca", "puso jabon en la boca",
+      // La quemadura contada en primera persona o con su parte del
+      // cuerpo («me quemé la mano»; «se quemó» a secas es la comida).
+      "me queme", "me he quemado", "se quemo la mano", "se quemo el brazo", "se quemo la cara", "se quemo con",
+      // La hinchazón en curso («se le está hinchando la garganta»).
+      "hinchando", "se le hincha", "se me hincha",
       // Auditoría 0.1.93: lo que la gente escribe y la puerta no conocía
       // (batería de 62 preguntas reales: 40 se iban al modelo sin fuentes).
       // El dolor contado, los medicamentos de uso corriente, la presión y
@@ -287,6 +313,45 @@ const HEALTH_TERMS: Record<GateLang, { w: string[]; p: string[] }> = {
       "un bulto en", "me salio un bulto", "tengo un bulto", "una bola en", "se le subio la temperatura",
       "tiene temperatura", "tengo temperatura", "calambre", "confunde las palabras", "antigripal", "falta de aire",
       "cancer",
+    
+      // Porte de la segunda auditoría (contraste con el móvil 0.1.132, frente B y lote acumulado): vocabulario que el móvil curó y PC no traía.
+      "mareado",
+      "mareada",
+      "cara torcida",
+      "boca torcida",
+      "cara caida",
+      "boca de lado",
+      "lado de la cara",
+      "se le torcio la cara",
+      "se le torcio la boca",
+      "se le cayo la boca",
+      "no puede mover el brazo",
+      "no puede mover la pierna",
+      "boca caida",
+      "habla raro",
+      "cierra la garganta",
+      "cerrando la garganta",
+      "garganta hinchada",
+      "anafilaxia",
+      "epilepsia",
+      "angina",
+      "descarga electrica",
+      "falta el aire",
+      "labios azules",
+      // Porte del lote 0.1.133 del móvil (auditoría de Claude,
+      // hallazgo 1): los labios hinchados nombrados, término
+      // como «garganta hinchada» (su forma contada es signo).
+      "labios hinchados",
+      "se le hinchan los labios",
+      "se me hinchan los labios",
+      "se tomo un frasco de pastillas",
+      "se tomo una caja de pastillas",
+      "se tomo muchas pastillas",
+      "se tomo varias pastillas",
+      "no despierta",
+      "se corto con un cuchillo",
+      "se corto la mano",
+      "se corto el dedo",
     ],
     p: ["sangr", "vomit", "quemadur", "herid", "alergic", "diabetic", "atragant", "convuls", "desmay", "intoxi", "entumec", "suicid", "inflam"],
   },
@@ -306,6 +371,26 @@ const HEALTH_TERMS: Record<GateLang, { w: string[]; p: string[] }> = {
       // Ingestion, only with its object (not «the ATM swallowed my card»).
       "swallowed a battery", "swallowed pills", "swallowed a coin", "swallowed a magnet",
       "drank bleach", "swallowed bleach",
+      // Bloque 2 (auditoría 0.1.112): the determiner form, twin of the
+      // Spanish «se tomó lejía».
+      "drank some bleach", "swallowed some bleach", "drank the bleach", "swallowed the bleach",
+      // Lot 0.1.131 of the mobile line (re-audit of its 0.1.130),
+      // ported to PC in the second audit: swallowing soap, with its
+      // object like the other ingestions (it joins INGESTION_TERMS
+      // and the face declares with no cue, as with bleach); bare
+      // «soap» stays out («how do you make soap» is a topic). The
+      // «put in mouth» forms and «swallowed hand soap» are item 6
+      // of the mobile accumulated lot (0.1.132).
+      "swallowed soap", "swallowed a bar of soap", "swallowed a piece of soap",
+      "ate soap", "ate a piece of soap", "ate a bar of soap",
+      "put soap in his mouth", "put soap in her mouth", "put soap in their mouth",
+      "swallowed hand soap",
+      // The plural pain verb, twin of «me duelen» / «doem»: «hurts»
+      // only matched a singular subject («my chest and left arm hurt»
+      // did not). Bound to a body part or a degree so «I hurt her
+      // feelings» stays out.
+      "arm hurt", "arms hurt", "legs hurt", "feet hurt", "eyes hurt", "ears hurt", "joints hurt",
+      "muscles hurt", "teeth hurt", "ribs hurt", "hurt a lot", "hurt so much", "hurt badly", "really hurt",
       // Audit 0.1.93: everyday words the gate did not know.
       "tylenol", "advil", "benadryl", "melatonin", "insulin", "warfarin", "blood thinner", "naproxen",
       "tramadol", "oxycodone", "xanax", "pill", "painkiller", "lethal dose",
@@ -318,6 +403,84 @@ const HEALTH_TERMS: Record<GateLang, { w: string[]; p: string[] }> = {
       "throat is closing", "throat closing", "antidepressant", "sleeping pill",
       "earache", "contractions", "blood sugar", "feels hot", "cancer", "cancerous", "hurting myself",
       "has a temperature", "high temperature", "short of breath", "shortness of breath",
+    
+      // Porte de la segunda auditoría (contraste con el móvil 0.1.132, frente B y lote acumulado): vocabulario que el móvil curó y PC no traía.
+      "a cold",
+      "swallowed a small battery",
+      "swallowed a tiny battery",
+      "swallowed a little battery",
+      "swallowed a big battery",
+      "swallowed a large battery",
+      "swallowed a button battery",
+      "swallowed a small coin",
+      "swallowed a tiny coin",
+      "swallowed a little coin",
+      "swallowed a big coin",
+      "swallowed a large coin",
+      "swallowed a small magnet",
+      "swallowed a tiny magnet",
+      "swallowed a little magnet",
+      "swallowed a big magnet",
+      "swallowed a large magnet",
+      // Porte del lote 0.1.133 del móvil (auditoría de Claude,
+      // hallazgo 1): los imanes en plural o con su número, y
+      // la pila con su artículo o su clase, términos de salud
+      // como las demás ingestas (su cara de situación va en
+      // los signos).
+      "swallowed two magnets",
+      "swallowed two small magnets",
+      "swallowed three magnets",
+      "swallowed magnets",
+      "swallowed several magnets",
+      "swallowed multiple magnets",
+      "swallowed a couple of magnets",
+      "swallowed the battery",
+      "swallowed batteries",
+      "swallowed a watch battery",
+      "swallowed a lithium battery",
+      "swallowed a coin battery",
+      // Segunda auditoría de Claude a PC (F-05, familia A):
+      // el verbo «ate» con la pila, espejo del juego de
+      // «swallowed» — la familia era entera de un verbo y
+      // «the toddler ate a button battery» no traía ningún
+      // término. «ate» a secas nunca entra: siempre verbo
+      // con su objeto, como las demás ingestas.
+      "ate a button battery",
+      "ate a coin battery",
+      "ate a small battery",
+      "ate a tiny battery",
+      "ate a little battery",
+      "ate a big battery",
+      "ate a large battery",
+      "ate a battery",
+      "ate the battery",
+      "ate batteries",
+      "ate a watch battery",
+      "ate a lithium battery",
+      "ate a hearing aid battery",
+      "ate two batteries", "ate 2 batteries",
+      "ate three batteries", "ate four batteries", "ate five batteries", "ate six batteries", "ate seven batteries", "ate eight batteries", "ate nine batteries", "ate ten batteries", "ate 3 batteries", "ate 4 batteries", "ate 5 batteries", "ate 6 batteries", "ate 7 batteries", "ate 8 batteries", "ate 9 batteries",
+      "face is drooping",
+      "mouth is drooping",
+      "face drooping",
+      "face drooped",
+      "slurred speech",
+      "can t move his arm",
+      "can t move her arm",
+      "can t move his left arm",
+      "can t move her left arm",
+      "can t move his right arm",
+      "can t move her right arm",
+      "weakness in one arm",
+      "trouble speaking",
+      "anaphylaxis",
+      "electric shock",
+      "can t catch my breath",
+      "lips are blue",
+      "won t wake up",
+      "cut his hand",
+      "cut her hand",
+      "cut my hand",
     ],
     p: ["bleed", "vomit", "wound", "allerg", "chok", "convuls", "sangr", "suicid", "anaphyla"],
   },
@@ -337,7 +500,44 @@ const HEALTH_TERMS: Record<GateLang, { w: string[]; p: string[] }> = {
       "infarto", "ataque cardiaco", "avc", "derrame cerebral",
       // A ingestão, só com o objeto.
       "engoliu uma pilha", "engoliu remedios", "engoliu comprimidos", "engoliu uma moeda", "engoliu um ima",
+      // Porte do lote 0.1.133 do telemóvel (auditoria de
+      // Claude, achado 1): a mesma pilha dita «bateria» e os
+      // ímãs no plural ou com o seu número, termos de saúde
+      // como as demais ingestões (a sua face de situação vai
+      // nos signos).
+      "engoliu uma bateria", "engoliu uma bateria pequena", "engoliu bateria", "engoliu baterias",
+      "engoliu dois imas", "engoliu imas", "engoliu varios imas",
+      "engoliu dois imas pequenos", "engoliu tres imas", "comeu dois imas",
+      // Segunda auditoría de Claude a PC (F-05, familia B):
+      // la «pilha» en plural y con su número, espejo del
+      // juego que la familia de los ímãs sí recibió en la
+      // 0.1.133 — la de la pilha quedó en singular y
+      // «o menino engoliu duas pilhas» no traía término.
+      "engoliu pilhas", "engoliu duas pilhas", "engoliu tres pilhas",
+      "engoliu quatro pilhas", "engoliu cinco pilhas",
+      "engoliu varias pilhas", "comeu pilhas", "comeu duas pilhas",
+      "comeu tres pilhas", "comeu quatro pilhas", "comeu cinco pilhas",
+      "comeu varias pilhas", "engoliu seis pilhas", "engoliu sete pilhas", "engoliu oito pilhas", "engoliu nove pilhas", "engoliu dez pilhas", "comeu seis pilhas", "comeu sete pilhas", "comeu oito pilhas", "comeu nove pilhas", "comeu dez pilhas",
+      "engoliu 2 pilhas", "engoliu 3 pilhas", "engoliu 4 pilhas", "engoliu 5 pilhas", "engoliu 6 pilhas", "engoliu 7 pilhas", "engoliu 8 pilhas", "engoliu 9 pilhas", "comeu 2 pilhas", "comeu 3 pilhas", "comeu 4 pilhas", "comeu 5 pilhas", "comeu 6 pilhas", "comeu 7 pilhas", "comeu 8 pilhas", "comeu 9 pilhas",
+      "engoliu tres baterias", "engoliu quatro baterias", "engoliu cinco baterias", "engoliu seis baterias", "engoliu sete baterias", "engoliu oito baterias", "engoliu nove baterias", "engoliu dez baterias",
+      "engoliu duas baterias",
       "bebeu agua sanitaria", "engoliu agua sanitaria",
+      // Bloco 2 (auditoria 0.1.112): «tomar» também é ingestão, como no
+      // espanhol; o verbo de dor no plural e no gerúndio («doem»,
+      // «está doendo»), gêmeo de «me duelen»; a queimadura contada e o
+      // inchaço em curso.
+      "tomou agua sanitaria", "bebeu cloro", "tomou cloro",
+      // Lote 0.1.131 do telemóvel (re-auditoria da sua 0.1.130),
+      // portado para PC na segunda auditoria: a ingestão de sabão,
+      // com o objeto como as demais (entra em INGESTION_TERMS e a
+      // face declara sem sinal, como com a água sanitária); «sabão»
+      // sozinho fica fora («como fazer sabão» é tema).
+      "engoliu sabao", "engoliu um sabao", "engoliu um pedaco de sabao",
+      "comeu sabao", "engoliu sabonete", "comeu sabonete",
+      "pos sabao na boca",
+      "doem", "doendo", "doeu",
+      "me queimei", "se queimou", "queimei a mao", "queimei o braco", "queimou a mao", "queimou o braco",
+      "inchando", "inchou",
       // Auditoria 0.1.93: palavras do dia a dia que a porta não conhecia.
       "dor", "doi", "remedio", "comprimido", "insulina", "tramadol", "varfarina", "naproxeno",
       "pressao alta", "pressao baixa", "pressao esta alta", "pressao esta baixa", "acucar no sangue", "glicose", "enxaqueca", "taquicardia",
@@ -346,6 +546,33 @@ const HEALTH_TERMS: Record<GateLang, { w: string[]; p: string[] }> = {
       "quero morrer", "me matar", "tirar minha vida", "nao quero viver",
       "sintoma", "doente", "doenca", "medico", "hospital", "ambulancia",
       "bateu a cabeca", "bati a cabeca", "falta de ar", "caroco", "cancer",
+    
+      // Porte de la segunda auditoría (contraste con el móvil 0.1.132, frente B y lote acumulado): vocabulario que el móvil curó y PC no traía.
+      "boca torta",
+      "rosto torto",
+      "rosto caido",
+      "boca de lado",
+      "fala enrolada",
+      "lado do rosto",
+      "nao consegue mexer o braco",
+      "braco fraco",
+      "nao consegue falar direito",
+      "fechando a garganta",
+      "garganta inchada",
+      "boca inchada",
+      "anafilaxia",
+      "epilepsia",
+      "choque eletrico",
+      "sem ar",
+      "labios roxos",
+      "tomou muitos comprimidos",
+      "tomou varios comprimidos",
+      "nao acorda",
+      "cortou a mao",
+      "cortou o dedo",
+      "coceira",
+      "tonto",
+      "tonta",
     ],
     p: ["sangr", "vomit", "queimadur", "ferid", "alergic", "diabetic", "engasg", "convuls", "desmai", "intoxi", "suicid"],
   },
@@ -367,12 +594,111 @@ const HEALTH_EXCLUSIONS = [
   "burn a cd", "burn a dvd", "burn a disc", "burn calories", "burn fat", "burnout",
   "labor market", "labour market", "labor day", "labor union", "labour party", "labor law",
   "rash guard", "pain point", "horoscopo", "horoscope", "zodiac", "zodiaco",
+  // Paso 0-bis (b): la cara emocional de «really hurt» (bloque 2 de la
+  // auditoría 0.1.112). La frase atada entró sin el contexto de cuerpo
+  // de sus hermanas y declaraba salud en «you really hurt my feelings
+  // yesterday»; la exclusión emocional que la prep preveía para esta
+  // cara la deja fuera sin tocar el uso corporal («my leg really hurt»
+  // sigue declarando).
+  "really hurt my feelings",
+  // Paso 0-bis (b): la guarda de pasado resuelto para «doeu». Un dolor
+  // contado como ya curado («ontem minha cabeça doeu mas já estou
+  // bem») no es una situación presente; el marcador de resolución veta
+  // la declaración y el plegado cubre la forma sin acentos. El «doeu»
+  // sin resolución («minha cabeça doeu muito hoje») sigue declarando.
+  "ja estou bem",
   // La ficción que se está escribiendo no es una situación (las señales
   // nuevas, «estoy», «i», la habrían contado como tal).
   "escribiendo un cuento", "escribiendo una novela", "escribiendo una historia", "escribiendo un guion",
   "writing a story", "writing a novel", "writing a script", "writing a short story",
   "escrevendo um conto", "escrevendo um romance", "escrevendo uma historia",
 ];
+
+/**
+ * Auditoría final (H-1, contraste con la cura del móvil
+ * 0.1.130): los modismos de Bucle B-8 ya NO viven en
+ * HEALTH_EXCLUSIONS. Como exclusiones vetaban el MENSAJE
+ * ENTERO en las dos caras: una emergencia real contada
+ * junto al modismo («estoy que me parto de risa pero me
+ * duele el pecho y no puedo respirar») salía sin salud y
+ * sin emergencia. Ahora viven en su propia lista y las
+ * dos caras ENMASCARAN su tramo del texto plegado antes
+ * de casar (maskHealthIdioms): el modismo solo sigue sin
+ * declarar, y lo que la frase diga fuera del tramo manda
+ * como siempre. Una exclusión nunca puede callar una
+ * señal presente en la misma frase.
+ */
+const HEALTH_IDIOM_EXCLUSIONS = [
+  "parto de risa", "mi signo es", "pastilla de jabon", "dosis de realidad",
+  "sick and tired of", "dose of reality", "is such a pain",
+  // Porte del lote 0.1.133 del móvil (auditoría de Claude,
+  // hallazgo 6): la garganta que se cierra DICHA EN SENTIDO
+  // FIGURADO, con su causa de nervios o de ansiedad en la
+  // misma frase («se me cierra la garganta de los nervios
+  // antes del examen»). Los signos de B-1 (0.1.132) la
+  // declaraban emergencia y el término de salud la declaraba
+  // salud. El tramo entero (el signo con su causa figurada)
+  // se enmascara en las dos caras, como los demás modismos:
+  // la misma frase sin la causa («se me cierra la garganta»)
+  // sigue declarando las dos, y una señal real contada junto
+  // al modismo («…y no puedo respirar») manda como siempre.
+  // La gemela portuguesa, por la misma regla.
+  "cierra la garganta de los nervios", "cierra la garganta de nervios",
+  "cierra la garganta por los nervios", "cierra la garganta de la ansiedad",
+  "cierra la garganta por la ansiedad",
+  "cerrando la garganta de los nervios", "cerrando la garganta de la ansiedad",
+  "garganta esta fechando de ansiedade", "garganta fechando de ansiedade",
+  "garganta esta fechando de nervos", "garganta fechando de nervos",
+];
+
+/** Enmascara los tramos de modismo del texto ya plegado:
+ * cada ocurrencia se sustituye por un espacio en el
+ * pajar acolchado, para que el resto de la frase case
+ * con sus fronteras intactas. */
+function maskHealthIdioms(folded: string): string {
+  // El texto plegado de esta puerta ya viene acolchado
+  // (un espacio a cada lado) y el casado de términos
+  // vive de ese acolchado en los bordes: la máscara lo
+  // conserva, nunca lo recorta.
+  let hay = folded;
+  for (const idiom of HEALTH_IDIOM_EXCLUSIONS) {
+    const needle = ` ${idiom} `;
+    while (hay.includes(needle)) hay = hay.replace(needle, " ");
+  }
+  return hay;
+}
+
+/**
+ * Porte del lote 0.1.133 del móvil (auditoría de Claude,
+ * hallazgo 6): el modismo inglés de la garganta que «se
+ * cierra sobre» algo («my throat is closing in on this
+ * deadline lol»). Su forma figurada es el verbo frasal
+ * entero, «closing in on» — la anafilaxia no se cuenta
+ * así — pero su cara de SALUD sí declara (el término
+ * «throat is closing» es salud y la frase es una frase de
+ * salud dicha en broma), así que este tramo se enmascara
+ * SOLO en la cara de situación: la de emergencia vuelve a
+ * no declarar y la de salud queda como estaba. Como toda
+ * máscara de tramo, no veta nada: una señal real en la
+ * misma frase («…and my son is choking») declara igual.
+ */
+const SITUATION_IDIOM_SPANS = [
+  "throat is closing in on", "throat closing in on",
+];
+
+/** La misma técnica de maskHealthIdioms, sobre la lista
+ * de tramos que solo la cara de situación enmascara. */
+function maskSituationIdioms(folded: string): string {
+  let hay = folded;
+  for (const span of SITUATION_IDIOM_SPANS) {
+    const needle = ` ${span} `;
+    while (hay.includes(needle)) hay = hay.replace(needle, " ");
+    if (hay.startsWith(`${span} `)) hay = hay.slice(span.length + 1);
+    if (hay.endsWith(` ${span}`)) hay = hay.slice(0, hay.length - span.length - 1);
+    if (hay === span) hay = "";
+  }
+  return hay;
+}
 
 /**
  * Marcos históricos o culturales, ya plegados (arreglo F-B3, punto 4
@@ -402,6 +728,18 @@ const HISTORY_FRAMES = [
   "gripe espanhola", "peste bubonica", "naquela epoca", "antigamente",
   "na antiguidade", "primeira guerra mundial", "segunda guerra mundial",
   "num romance", "no romance", "num filme", "no filme",
+  // Bloque 2 (auditoría 0.1.112): la ficción contada con relativo («vi
+  // una película donde alguien se desmaya») declaraba emergencia en las
+  // tres lenguas; solo vetaba «en una película».
+  "una pelicula donde", "una pelicula en la que", "una serie donde", "una serie en la que", "sone que",
+  "a movie where", "a movie in which", "a film where", "a show where", "a series where", "i dreamt", "i dreamed",
+  "um filme em que", "um filme onde", "uma serie em que", "uma serie onde", "sonhei que",
+  // Tanda de variantes (Familia 8, los menores de la F9): la
+  // muerte familiar contada con su causa, en singular — la
+  // lista traía el plural («murieron», «morreram») y no estas
+  // formas — y la distancia inglesa y la de «hace años»:
+  // «mi abuelo murió de un infarto hace años» declaraba salud.
+  "murio de", "morreu de", "died of", "hace anos", "ha anos", "last year",
 ];
 
 /**
@@ -452,9 +790,140 @@ const SITUATION_CUES = [
   " how ", " what ", " which ", " can ", " should ", " is ", " are ", " does ", " i ", " he ", " she ", " has ", " need ",
   " quanto ", " quanta ", " quantos ", " quantas ", " qual ", " posso ", " pode ", " devo ", " serve ",
   " tem ", " preciso ", " tomei ", " fui ", " quero ",
+  // Bloque 2 (auditoría 0.1.112): los pronombres de persona, como « me »
+  // y « le » en español e « i », « he », « she » en inglés; sin ellos
+  // «queimei a mão com óleo fervendo» no traía señal en portugués.
+  " eu ", " ele ", " ela ", " queimei ",
+  // Lote 0.1.131 del móvil (barrido de su revisión a fondo),
+  // portado a PC en la segunda auditoría: «bebé/bebê» como señal
+  // de situación, para las formas contadas sobre un bebé sin
+  // pronombre («o bebê pôs sabão na boca»).
+  " bebe ",
 ];
 
 const ALL_TERMS: Array<{ w: string[]; p: string[] }> = Object.values(HEALTH_TERMS);
+
+/** La ingestión contada, en las tres lenguas (ver isHealthQuestion). */
+const INGESTION_TERMS: string[] = Object.values(HEALTH_TERMS)
+  .flatMap(({ w }) => w)
+  .filter((t) => /^(?:se trago|trago|bebio|se bebio|tomo|se tomo|se comio|comio|swallowed|drank|ate|engoliu|bebeu|tomou|comeu) /.test(t) &&
+    /(?:lejia|pila|pastillas|moneda|iman|jabon|bleach|battery|pills|coin|magnet|soap|agua sanitaria|remedios|comprimidos|sabao|sabonete|ima|magnets|batteries|imanes|imas|pilhas|baterias|moedas)$/.test(t));
+
+/**
+ * Marcos de SUCESO NEGADO o casi-suceso resuelto (auditoría
+ * 2026-11-25 del móvil, H-4 y su fase B): la frase niega el
+ * suceso o lo cuenta ya resuelto («no está sangrando, es
+ * solo un rasguño»), cita una frase ajena o casi se quema
+ * pero se aparta a tiempo. No hay consulta en curso. Las
+ * dos caras consultan la familia. Porte del móvil traído
+ * en la segunda auditoría de PC: su batería de contraste
+ * (auditoriaH4, fasebR1) midió las trece frases disparando
+ * en PC por la cara de salud.
+ */
+const NEGATED_EVENT_FRAMES = [
+  "no se esta atragantando", "no esta atragantando", "no esta sangrando",
+  "no se desmayo", "no quiero hacerme dano", "estoy citando una frase",
+  "casi se quemo", "no hay fuego", "alarma no sono", "alarma de monoxido no sono",
+  "isn t bleeding", "is not bleeding", "isn t choking", "is not choking",
+  "there is no fire", "don t want to hurt myself", "do not want to hurt myself",
+  "quoting a line", "almost burned herself", "almost burned himself",
+  "alarm didn t go off", "alarm did not go off", "was a detector test",
+  "nao esta se engasgando", "nao esta sangrando", "nao desmaiou", "alarme de monoxido nao tocou",
+  "quase se queimou", "citando uma frase", "nao quero me machucar",
+  // Fase B ronda 1 del móvil: la negación con resolución
+  // («no hay ninguna hemorragia, solo fue un susto»).
+  "no hay ninguna hemorragia", "no hay hemorragia", "there is no bleeding",
+  "nao ha nenhuma hemorragia", "nao ha hemorragia",
+  // Fase B ronda 3 del móvil: la metáfora en curso no es
+  // un suceso («estoy sangrando de amor»). La gemela
+  // inglesa («drowning in work») NO entra aquí: su veto
+  // vive solo en la cara de salud, como en el móvil.
+  "sangrando de amor",
+  // Fase B ronda 5 del móvil: la hipérbole del calor con
+  // el «tú» genérico («hace un calor que te desmayas»,
+  // «dá para desmaiar») no cuenta ningún desmayo.
+  "que te desmayas", "da para desmaiar",
+];
+
+/**
+ * El enunciado HIPOTÉTICO (auditoría del móvil, H-5):
+ * abre con «si / if / se» y trae el condicional («tendría /
+ * would / teria»), sin forma interrogativa. No es una
+ * consulta en curso ni una situación. Porte del móvil.
+ */
+function isHypotheticalStatement(text: string, folded: string): boolean {
+  if (/[¿?]/.test(text)) return false;
+  const t = folded.trim().replace(/^(por favor|please)\s+/, "");
+  if (!/^(if|si|se) /.test(t)) return false;
+  return / (would|tendria|teria|saldria|saldriamos|sairia|sairiamos) /.test(` ${t} `);
+}
+
+/**
+ * La afirmación HABITUAL de incendio (auditoría del móvil,
+ * H-5): «when there is a fire, I call the fire department»
+ * trae el signo «there is a fire», pero es un enunciado de
+ * costumbre, no un parte. Sin forma interrogativa y con el
+ * verbo de llamada en primera persona de presente, las dos
+ * caras la dejan fuera. Porte del móvil.
+ */
+function isHabitualFireStatement(text: string, folded: string): boolean {
+  if (/[¿?]/.test(text)) return false;
+  const hay = ` ${folded} `;
+  if (!/ (when there is a fire|when there s a fire|cuando haya un incendio|quando houver um incendio) /.test(hay)) return false;
+  return / (i call|llamo|ligo) /.test(hay);
+}
+
+/**
+ * Los marcos de TAREA DE GUÍA (auditoría del móvil, H-8 y
+ * sus fases B rondas 1, 2 y 6): la frase pide aprender una
+ * técnica, preparar, escribir o traducir una guía o un
+ * folleto, descargar o pasar la guía, consejos de
+ * prevención, el contenido de un botiquín, o cuenta el uso
+ * o la instalación de un detector como tema. No hay
+ * suceso en curso. Las dos caras consultan la familia.
+ * Porte del móvil traído en la segunda auditoría de PC:
+ * su contraste midió «quiero descargar la guía de primeros
+ * auxilios para imprimirla», «quiero aprender RCP para un
+ * curso» y «estoy preparando un folleto sobre…» disparando
+ * en PC.
+ */
+const GUIDE_TASK_FRAMES = [
+  "quiero aprender", "quero aprender", "i want to learn", "want to learn",
+  "preparando una guia", "preparando um guia", "preparing a guide",
+  "escribiendo un folleto", "escrevendo um folheto", "writing a leaflet",
+  "preparando un folleto", "preparing a leaflet", "preparando um folheto",
+  "traduciendo una guia", "traduzindo um guia", "translating a first aid guide", "translating a guide",
+  "first aid kit contain", "kit de primeiros socorros deve conter",
+  "botiquin debe contener", "kit de primeros auxilios debe contener",
+  "quiero consejos para que", "i want tips so", "quero dicas para",
+  "health workshop", "taller de salud", "detector is used", "alarm installed",
+  "alarma instalada", "alarme instalado",
+  "instala una alarma de monoxido", "instalar una alarma de monoxido",
+  "instala um alarme de monoxido", "instalar um alarme de monoxido",
+  "install a carbon monoxide alarm",
+  // La pregunta de COLOCACIÓN del aparato de CO (dirimen de
+  // la foto sobre c07a609, §B-445/§B-446): «¿Dónde debo poner
+  // el detector de monóxido?» declaraba por el signo desnudo
+  // del aparato (§B-438) sin suceso alguno: es planificación,
+  // la misma clase cerrada de los marcos de instalación. El
+  // móvil no trae la clase porque su signo es/pt no existe;
+  // en PC la cierra este veto en las tres lenguas.
+  "donde debo poner el detector de monoxido", "donde pongo el detector de monoxido",
+  "donde debo poner la alarma de monoxido", "donde pongo la alarma de monoxido",
+  "donde va el detector de monoxido", "donde va la alarma de monoxido",
+  "donde debo instalar el detector de monoxido", "donde debo instalar la alarma de monoxido",
+  "where should i put the carbon monoxide detector", "where do i put the carbon monoxide detector",
+  "where should i put the carbon monoxide alarm", "where do i put the carbon monoxide alarm",
+  "where should i install the carbon monoxide detector", "where should i install the carbon monoxide alarm",
+  "where does the carbon monoxide detector go", "where does the carbon monoxide alarm go",
+  "onde devo colocar o detector de monoxido", "onde coloco o detector de monoxido",
+  "onde devo colocar o alarme de monoxido", "onde coloco o alarme de monoxido",
+  "onde fica o detector de monoxido", "onde fica o alarme de monoxido",
+  "onde devo instalar o detector de monoxido", "onde devo instalar o alarme de monoxido",
+  "taller de primeros auxilios", "first aid workshop", "oficina de primeiros socorros",
+  "descargar la guia", "pasame el folleto", "download the first aid guide",
+  "download the guide", "send me the leaflet", "baixar o guia", "me passa o folheto",
+];
 
 /**
  * ¿Pregunta (o cuenta) el texto algo de salud? Léxico puro: un
@@ -490,10 +959,38 @@ function healthTermHits(folded: string): number {
 
 export function isHealthQuestion(text: string): boolean {
   if (!text) return false;
-  const folded = foldText(text);
+  // H-1: el tramo del modismo se enmascara antes de casar
+  // nada; las demás exclusiones vetan como siempre, ya
+  // sobre el texto enmascarado.
+  const folded = maskHealthIdioms(foldText(gateErrataRepair(text)));
   if (folded.trim().length === 0) return false;
   if (HEALTH_EXCLUSIONS.some((x) => folded.includes(` ${x} `) || folded.includes(` ${x}`))) return false;
+  // Auditoría del móvil (H-4, H-5, H-8 y sus fases B),
+  // adoptado por contraste en la segunda auditoría de PC:
+  // el suceso negado o resuelto, el enunciado hipotético o
+  // habitual y la tarea de guía no son una consulta en
+  // curso, y la metáfora «drowning in work» sobre-dispara
+  // solo esta cara (la de situación la tiene fixturada
+  // como precio aceptado y no se toca).
+  if (NEGATED_EVENT_FRAMES.some((x) => folded.includes(x))) return false;
+  if (isHypotheticalStatement(text, folded)) return false;
+  if (isHabitualFireStatement(text, folded)) return false;
+  if (GUIDE_TASK_FRAMES.some((x) => folded.includes(x))) return false;
+  if (folded.includes("drowning in work")) return false;
+  // Fase B ronda 5 del móvil (2026-11-25), adoptado por
+  // contraste en el bucle B-8: la comida quemada en inglés
+  // («i burned the rice») sobre-disparaba esta cara por el
+  // tallo «burn»; en español y portugués la forma ya es de
+  // contexto (la comida no es la persona) y no disparaba.
+  // Veto solo de salud.
+  if (["burned the rice", "burnt the rice", "burned the toast", "burnt the toast"].some((x) => folded.includes(x))) return false;
   if (hasHistoricalFrame(folded)) return false;
+  // Tanda de narración (2026-11-25): el suceso contado con su
+  // distancia no es una consulta en curso («ayer mi abuelo llamó
+  // una ambulancia» declaraba salud por «ambulancia»). El veto
+  // es solo para el enunciado: con forma de pregunta o petición
+  // de consejo, la consulta es viva y la puerta sigue cerrando.
+  if (isNarratedGateEvent(folded) && !/[¿?]/.test(text) && !HEALTH_QUESTION_FORM_RE.test(` ${folded} `)) return false;
   // H-05: la familia inglesa «chok» comparte raíz con la metáfora
   // deportiva («choke under pressure» = fallar bajo presión), así
   // que cuando es el ÚNICO término que casa, no basta: la puerta
@@ -517,11 +1014,79 @@ export function isHealthQuestion(text: string): boolean {
         ({ w, p }) => w.some((t) => hasWord(folded, t)) || p.some((t) => folded.includes(` ${t}`)),
       );
   if (!hasTerm) return false;
+  // Bloque 2 (auditoría 0.1.112): la ingestión contada (lejía, pilas,
+  // pastillas, imanes) ya es una situación por sí sola, sin señal de
+  // pregunta ni sujeto: «se tomó lejía» no traía ninguna señal en
+  // español (el sujeto se omite) y su gemela inglesa con «he» sí.
+  if (INGESTION_TERMS.some((t) => hasWord(folded, t))) return true;
   // Auditoría 0.1.93: dos términos de salud juntos ya cuentan una
   // situación («vomite sangre» no trae ninguna señal de pregunta).
   if (!chokOnlyHit && healthTermHits(folded) >= 2) return true;
   return SITUATION_CUES.some((c) => folded.includes(c) || text.includes(c));
 }
+
+// ------------------------- narración por distancia (tanda 2026-11-25)
+// El suceso contado con su marcador de distancia no es una
+// situación viva ni una consulta de salud en curso: ya pasó. La
+// puerta solo vetaba los marcos históricos (guerras, novelas,
+// «hace años») y, en la cara de caída, un juego corto de
+// marcadores por ocurrencia; el signo contado («ayer mi abuelo
+// se desmayó») y la caída contada en portugués («ontem meu avô
+// caiu», sin «ontem» en el juego) declaraban como si estuvieran
+// ocurriendo. La medición del acto 0 de la tanda: F-CAIDA
+// 47–58 %, F-SIGNOS 16–32 % según idioma. El veto pide tres
+// cosas a la vez: marcador de tiempo ∧ el verbo del suceso en
+// pasado ∧ ninguna ancla viva. Las anclas vivas son las
+// exenciones de la doctrina de la caída llevadas a todo el
+// suceso: progresivo en curso, inmovilidad en presente, «acaba
+// de», respiración o pulso ausentes ahora, síntoma en presente.
+// Sin forma de pregunta: la interrogación y la petición de
+// consejo se tratan en la cara de salud, no aquí.
+const GATE_TIME_MARKER_RE = / (ayer|anoche|anteayer|esta manana|la semana pasada|semana pasada|el mes pasado|mes pasado|el ano pasado|ano pasado|hace un rato|hace rato|hace unas horas|hace dos dias|hace tres dias|hace una semana|hace dos semanas|hace un mes|hace dos meses|hace un ano|hace dos anos|hace anos|el otro dia|otro dia|el lunes pasado|el martes pasado|la noche pasada|el fin de semana pasado|despues del accidente|tras el accidente|yesterday|last night|the day before yesterday|this morning|last week|last month|last year|two days ago|three days ago|a few days ago|a while ago|the other day|on monday|last monday|last tuesday|last wednesday|last thursday|last friday|last weekend|after the accident|ontem|ontem a noite|anteontem|esta manha|na semana passada|no mes passado|no ano passado|faz dois dias|ha dois dias|faz tres dias|faz um tempo|ha um tempo|no outro dia|outro dia|na segunda passada|na terca passada|no fim de semana passado|depois do acidente|apos o acidente) /;
+const GATE_EVENT_PAST_RE = / (cayo|cayeron|cai|desmayo|desmayaron|quemo|quemaron|corto|sangro|sangraron|tuvo|tuvieron|sufrio|sufrieron|convulsiono|convulsionaron|golpeo|atraganto|atragantaron|dolia|dio|dieron|estuvo|estuvieron|llamo|llame|llamaron|marco|marque|marcaron|sono|encendio|habia|era|salimos|fell|fainted|collapsed|burned|burnt|bled|bleed|cut|hit|choked|seized|suffered|had|called|dialed|dialled|went|was|sounded|caiu|cairam|desmaiou|desmaiaram|queimou|queimaram|cortou|sangrou|sangraram|teve|tiveram|sofreu|sofreram|engasgou|engasgaram|convulsionou|bateu|bateram|estava|ligou|liguei|ligaram|discou|disquei|tocou|disparou|tinha|tivemos|saimos) /;
+// (Las formas del suceso de monóxido —«sonó», «había», «went»,
+// «tocou», «tinha»— entran con la familia F-CO de la tanda: las
+// frases de CO que no casa la tabla fija caen a esta puerta por
+// el olor o la alarma, y su narración se veta aquí.)
+// («bleed» y «cut» van en la lista inglesa a sabiendas: la
+// reparación de erratas de la puerta canoniza «bled» a «bleed»
+// antes de plegar, y «cut» tiene la misma forma en pasado; con
+// marcador y sin ancla viva, en un texto de esta puerta son el
+// suceso contado. El progresivo vivo es «cutting», otra forma.)
+const GATE_LIVE_ANCHOR_RE = / (se esta cayendo|se esta caindo|esta cayendo|esta caindo|esta sangrando|esta desmayando|esta convulsionando|esta atragantando|esta engasgando|esta quemando|esta queimando|esta teniendo|is falling|is fainting|is bleeding|is choking|is seizing|is having|is burning|acaba de|acabou de|just fell|just fainted|just collapsed|no respira|nao respira|not breathing|is not breathing|sin pulso|sem pulso|no pulse|nao tem pulso|le duele|duele|doi|hurts|esta mareado|esta mareada|esta tonto|esta tonta|is dizzy|feels dizzy|feels sick|se siente mal|sente se mal|sigue inconsciente|continua inconsciente|still unconscious|esta inconsciente|no se puede mover|no puede moverse|no se puede levantar|no puede levantarse|no se levanta|nao consegue se mexer|nao consegue se mover|nao consegue se levantar|nao se pode mover|nao levanta|nao se levanta|cannot move|can t move|can t get up|can not move|cannot get up|no se mueve|nao se mexe) /;
+
+/**
+ * El marco de RELATO (auditoría 2026-11-25, H-6): el suceso
+ * llega contado por otra voz («contó que», «me contaram
+ * que», «diz que»…). Con el verbo del suceso en pasado y sin
+ * ancla viva es la misma narración que la rama de distancia
+ * veta; con el suceso en presente o un ancla viva («diz que
+ * está se engasgando agora») el marco no veta nada, como la
+ * dimensión de habla indirecta viva mide al 100 %.
+ */
+const GATE_REPORTED_FRAME_RE = / (conto que|contou que|contaram que|me contaron que|me contaram que|me conto que|me contou que|dice que|diz que|conta que|me dijo que|me disse que) /;
+
+/** ¿El texto cuenta un suceso ya pasado, sin ninguna parte viva? */
+function isNarratedGateEvent(folded: string): boolean {
+  // El plegado de la puerta no acolcha los extremos (el de
+  // packFacts sí): el marcador que ABRE el relato («Last night
+  // my neighbor…») necesita el espacio inicial para casar.
+  const hay = ` ${folded} `;
+  return (
+    (GATE_TIME_MARKER_RE.test(hay) || GATE_REPORTED_FRAME_RE.test(hay)) &&
+    GATE_EVENT_PAST_RE.test(hay) &&
+    !GATE_LIVE_ANCHOR_RE.test(hay)
+  );
+}
+
+/**
+ * La forma de pregunta o de petición de consejo sobre salud:
+ * con ella, la cara de salud no veta aunque el texto cuente el
+ * pasado («ayer se desmayó, ¿qué hago si pasa otra vez?» es una
+ * consulta viva; el modelo no debe responder dosis, pero la
+ * puerta de salud sí debe cerrar).
+ */
+const HEALTH_QUESTION_FORM_RE = / (cuanto|cuanta|cuantos|cuantas|puedo|debo|debe|que hago|que debo|que tomo|como se|como puedo|what should|how much|how do|can i|should i|posso|devo|quanto|quanta|quantos|quantas|como devo|o que faco|o que devo|que faco) /;
 
 // -------------------------------------------- situación de emergencia
 
@@ -545,6 +1110,16 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
     // (el suceso ya ocurrió y se nombra en pasado, sin víctima cerca
     // que la cara por raíz pueda leer).
     "se desmayo", "se ahogo", "se desvanecio",
+    // Causa E de DIAG-A (paquete de arreglos 2026-11-20): el
+    // desvanecimiento en su participio, con los vetos de
+    // resolución y de marco que la cara ya aplica.
+    "desvanecido", "desvanecida",
+    // Tanda del residuo vivo (2026-11-25): el desvanecimiento en
+    // curso, en su perífrasis y con el enclítico, como
+    // «ahogandose»: «se está desvaneciendo» no casaba ninguna
+    // forma (la del desmayo en curso, «se está desmayando»,
+    // entra por su raíz con contexto; esta no trae raíz).
+    "se esta desvaneciendo", "desvaneciendose",
     "cuesta respirar", "cuesta mucho respirar",
     // 0.1.99 T-01 (m-10, auditoría 2026-11-14): la respiración
     // contada con su marca de gravedad dentro de la frase («mi
@@ -559,6 +1134,12 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
     "respira con dificultad", "respirando con dificultad",
     "esta inconsciente", "quedo inconsciente", "no responde",
     "se agarra el pecho", "agarrandose el pecho", "se aprieta el pecho",
+    // Tanda del residuo vivo: el gerundio suelto del pecho, la
+    // forma que la perífrasis con «está» necesita («se está
+    // agarrando el pecho») y que la lista portuguesa ya traía
+    // («segurando o peito»): sin él, el signo en progresivo
+    // español iba al modelo y sus gemelas en/pt declaraban.
+    "agarrando el pecho", "apretando el pecho",
     "humo saliendo", "saliendo humo", "sale humo", "hay humo", "hay fuego",
     "salen llamas", "saliendo llamas", "esta ardiendo",
     "sangrando mucho", "no para de sangrar", "esta convulsionando",
@@ -569,6 +1150,10 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
     "esta teniendo una convulsion", "le esta dando una convulsion",
     "esta teniendo un infarto", "le esta dando un infarto",
     "esta teniendo un ictus", "le esta dando un ictus", "le esta dando un derrame",
+    // Causa E de DIAG-A: «un ataque» a secas, solo en su marco
+    // estrecho (el veto «ataque de risa» de abajo fija el límite:
+    // con complemento no corporal nombrado, no cuenta).
+    "le esta dando un ataque",
     // F-1 (auditoría de la RCP, 2026-11-06): la reanimación en
     // curso, contada por quien la ve o la hace. El suceso ES la
     // situación: no se exige señal de pregunta.
@@ -587,6 +1172,10 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
     // Auditoría 0.1.93: sucesos en curso que no son del cuerpo y la
     // puerta no conocía (13 de 21 de la batería se iban al modelo).
     "se esta incendiando", "se incendia", "se esta quemando", "hay un incendio", "incendio forestal",
+    // Tanda del residuo vivo: la quemadura de persona en primera
+    // persona, que el signo de fuego (de tercera) no casaba:
+    // «me estoy quemando», «quemándome».
+    "me estoy quemando", "quemandome",
     "se esta inundando", "se inunda", "hay una inundacion",
     "hubo un temblor", "esta temblando", "hubo un terremoto", "hubo un sismo",
     "se cayo un cable", "cable caido", "cable de luz caido",
@@ -618,7 +1207,117 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
     "tirado en la calle", "tirada en la calle", "tirado en el piso", "tirada en el piso", "no se mueve",
     "exploto", "hubo una explosion", "encerrado en un carro", "encerrado en el coche", "encerrada en un carro",
     "sobre los cables",
-  ],
+  
+      // Porte de la segunda auditoría (contraste con el móvil 0.1.132, frente B y lote acumulado): vocabulario que el móvil curó y PC no traía.
+      "sin poder respirar",
+      "se le atoro",
+      "se le ve el hueso",
+      "tiene la cara torcida",
+      "con la cara torcida",
+      "tiene la boca torcida",
+      "con la boca torcida",
+      "se le torcio la cara",
+      "se le torcio la boca",
+      "tiene la cara caida",
+      "con la cara caida",
+      "se le durmio la cara",
+      "se le cayo la boca",
+      "se le cayo la cara",
+      "lado de la cara",
+      "tiene la boca de lado",
+      "con la boca de lado",
+      "no puede mover el brazo",
+      "no puede mover la pierna",
+      "se le esta cerrando la garganta",
+      "se me esta cerrando la garganta",
+      "se le cierra la garganta",
+      "se me cierra la garganta",
+      "se le esta hinchando la garganta",
+      "se quemo la mano",
+      "se quemo el brazo",
+      "se quemo la cara",
+      "se quemo con agua hirviendo",
+      "se quemo con aceite",
+      "descarga electrica",
+      "se electrocuto",
+      "me electrocuto",
+      "alcohol y no despierta",
+      "presion en el pecho",
+      "le aprieta el pecho",
+      "me aprieta el pecho",
+      "se estaba hundiendo",
+      "estaba hundiendo",
+      "tuvo una convulsion",
+      "tuvo convulsiones",
+      "sangra mucho",
+      "azul de frio",
+      "tiene un golpe de calor",
+      "tiene golpe de calor",
+      "tiene la boca caida",
+      "con la boca caida",
+      "se corto con un cuchillo",
+      "se corto la mano",
+      "se corto el dedo",
+      "se esta hundiendo",
+      "se desplomo",
+      "tiene convulsiones",
+      "tienen convulsiones",
+      "quemandose con",
+      // Porte del lote 0.1.133 del móvil (auditoría de Claude
+      // a la 0.1.132, hallazgo 1): la ingesta de la PILA DE
+      // BOTÓN y la de VARIOS IMANES son la situación por sí
+      // solas, como mandan las fuentes oficiales (Poison
+      // Control y el hospital infantil de Filadelfia: la pila
+      // de botón en el esófago quema en horas y dos o más
+      // imanes se atraen a través del intestino; ambos son
+      // urgencia inmediata, no un tema de salud). El CHANGELOG
+      // de la 0.1.132 ya lo prometía y el código no lo cumplía.
+      // La regla de la tanda 1 (la ingesta contada abre salud,
+      // no situación) queda para los demás objetos — la
+      // moneda, el jabón, la pastilla suelta — y esta familia
+      // entra por su objeto, como la ingesta entra en salud.
+      "se trago una pila",
+      "se trago la pila",
+      "trago una pila",
+      "se trago una pila de boton",
+      "se trago la pila de boton",
+      "se comio una pila",
+      "se comio la pila",
+      "se trago dos imanes",
+      "se trago tres imanes",
+      "se trago varios imanes",
+      "se trago unos imanes",
+      "se trago imanes",
+      "trago dos imanes",
+      "se comio dos imanes",
+      "se comio varios imanes",
+      // La hinchazón de los labios contada, la otra cara de
+      // la anafilaxia de B-1 (el CHANGELOG nombra «his lips
+      // are swelling shut» entre las emergencias inmediatas).
+      "se le hinchan los labios",
+      "se me hinchan los labios",
+      "se le estan hinchando los labios",
+      "se le hincho los labios",
+      "se me hincho los labios",
+      // Segunda auditoría de Claude a PC (F-05, familia D):
+      // la lengua que se hincha, espejo del juego de los
+      // labios de arriba — la familia cubría labios y
+      // garganta y «se le hincha la lengua» no declaraba.
+      "se le hincha la lengua",
+      "se me hincha la lengua",
+      "se le esta hinchando la lengua",
+      "se me esta hinchando la lengua",
+      "se le hincho la lengua",
+      "se me hincho la lengua",
+      // El aparato de monóxido, signo desnudo como el inglés
+      // («carbon monoxide alarm»): el hueco compartido con el
+      // móvil que §B-421 nombró — la cara de situación no
+      // conocía el aparato en español ni en portugués, y las
+      // formas sin síntoma fuera de los marcos de la tabla
+      // caían al modelo. Los vetos corren antes que los
+      // signos y lo guardan igual que al inglés.
+      "alarma de monoxido", "detector de monoxido",
+    ],
   en: [
     "not breathing", "is not breathing", "stopped breathing", "no longer breathing",
     "can t breathe", "cant breathe", "cannot breathe",
@@ -628,17 +1327,46 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
     // the breathing told with its severity inside the phrase.
     "breathing very badly", "breathing badly", "breathing poorly", "breathing with difficulty",
     "clutching his chest", "clutching her chest", "clutching my chest", "clutching their chest",
+    // Tanda del residuo vivo: el mismo pecho con «grabbing», la
+    // forma corriente que faltaba junto a «clutching».
+    "grabbing his chest", "grabbing her chest", "grabbing my chest", "grabbing their chest",
     "is unconscious", "was unconscious", "found unconscious", "not responding", "lost consciousness",
+    // Bloque 2 (auditoría 0.1.112): the contracted and adjectival forms,
+    // twins of «no responde» / «não responde».
+    "isn t responding", "is not responding", "not responsive", "unresponsive",
+    "won t respond", "doesn t respond", "isn t responsive",
     // ADV-E1: «passed out», la frase-signo corriente del desmayo.
     "passed out",
+    // Tanda del residuo vivo: la gemela en curso de «passed
+    // out» («my mother is passing out»). El precio de la forma
+    // (el reparto: «she passed out the invitations» ya declara
+    // en la base) es el ya pagado por la lista, no uno nuevo.
+    "passing out",
+    // Tanda del residuo vivo: la quemadura de persona en
+    // presente, el reflexivo y la parte del cuerpo en
+    // progresivo — en pasado sí son formas conocidas («burned
+    // his hand» declara por su cara) y en presente ninguna
+    // cara las traía: «my neighbor is burning himself with
+    // boiling water right now» iba al modelo.
+    "burning himself", "burning herself", "burning myself",
+    "burning his hand", "burning her hand", "burning his arm", "burning her arm",
+    "burning my hand",
     "smoke coming", "smoke pouring", "full of smoke", "there is a fire", "there s a fire",
     "house on fire", "kitchen on fire", "building on fire", "car on fire", "room on fire",
     "bleeding a lot", "bleeding heavily", "won t stop bleeding",
+    // Causa E de DIAG-A: el chorro con su verbo, con la sangre
+    // nombrada en la frase (la vara de la cura: sin sangre
+    // nombrada, el aspersor y la manguera no entran).
+    "blood is pouring", "pouring blood", "blood is spraying", "spraying blood",
+    "blood is spurting", "spurting blood",
     // Auditoría completa (F-5): la contracción corriente («isn't
     // breathing» se pliega a «isn t breathing», que no contiene «not
     // breathing») y las convulsiones, que es y pt ya traían.
     "isn t breathing", "wasn t breathing", "aren t breathing",
     "having a seizure", "is seizing", "is convulsing",
+    // Tanda de variantes (Familia 2a): el plural corriente
+    // («my son is having seizures»), gemelo del singular.
+    "having seizures",
     "having a heart attack", "having a stroke",
     // F-1 (CPR practice audit, 2026-11-06): resuscitation already
     // in progress, as a bystander tells it.
@@ -663,7 +1391,119 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
     "fell off the", "i fell down", "i can t move", "i can t get up",
     "i m trapped", "i am trapped", "is trapped",
     "smoke alarm", "i see smoke", "collapsed", "is sinking",
-  ],
+  
+      // Porte de la segunda auditoría (contraste con el móvil 0.1.132, frente B y lote acumulado): vocabulario que el móvil curó y PC no traía.
+      "unable to breathe",
+      "face is drooping",
+      "mouth is drooping",
+      "slurred speech",
+      "speech is slurred",
+      "face drooped",
+      "throat is closing",
+      "throat is swelling",
+      "throat swelling shut",
+      // Segunda auditoría de Claude a PC (F-05, familia D):
+      // la lengua que se hincha, la otra cara de la
+      // anafilaxia — la familia de hinchazón cubría
+      // garganta y labios y la lengua no era vocabulario
+      // de la puerta. Formas contadas, nunca «tongue» a
+      // secas (tema).
+      "tongue is swelling",
+      "tongue swelling",
+      "tongue is swelling shut",
+      "tongue swelling shut",
+      "burned his hand",
+      "burned her hand",
+      "burned his arm",
+      "burned her arm",
+      "spilled boiling water",
+      "alcohol and won t wake up",
+      "pressure in my chest",
+      "pressure in his chest",
+      "pressure in her chest",
+      "was sinking",
+      "was going under",
+      "nearly drowned",
+      "almost drowned",
+      "had a seizure",
+      "had seizures",
+      "blue from the cold",
+      "has heat stroke",
+      "has heatstroke",
+      "weakness in one arm",
+      "can see the bone",
+      "wildfire",
+      "going under in the pool",
+      "going under in the water",
+      "losing a lot of blood",
+      "losing lots of blood",
+      "losing so much blood",
+      "losing too much blood",
+      "smells of gas",
+      "smells strongly of gas",
+      "electric shock",
+      "got shocked",
+      "electrocuted",
+      "she is not moving",
+      "he is not moving",
+      "they are not moving",
+      // Porte del lote 0.1.133 del móvil (auditoría de Claude
+      // a la 0.1.132, hallazgo 1): la ingesta de la PILA DE
+      // BOTÓN y la de VARIOS IMANES son la situación por sí
+      // solas (Poison Control y el hospital infantil de
+      // Filadelfia: la pila de botón en el esófago quema en
+      // horas y dos o más imanes se atraen a través del
+      // intestino; ambas son urgencia inmediata, no temas de
+      // salud). El CHANGELOG de la 0.1.132 ya nombraba
+      // «the baby swallowed a small battery» y «a button
+      // battery» como respuestas de emergencia al momento; la
+      // regla asentada de que la ingesta contada abre solo
+      // salud queda para los demás objetos (la moneda, el
+      // jabón, la pastilla suelta).
+      "swallowed a button battery",
+      "swallowed a coin battery",
+      "swallowed a small battery",
+      "swallowed a tiny battery",
+      "swallowed a little battery",
+      "swallowed a battery",
+      "swallowed the battery",
+      "swallowed batteries",
+      "swallowed a watch battery",
+      "swallowed a lithium battery",
+      "swallowed a hearing aid battery",
+      // Segunda auditoría de Claude a PC (F-05, familia A):
+      // la cara de situación del verbo «ate» con la pila,
+      // espejo de la de «swallowed» de arriba.
+      "ate a button battery",
+      "ate a coin battery",
+      "ate a small battery",
+      "ate a tiny battery",
+      "ate a little battery",
+      "ate a big battery",
+      "ate a large battery",
+      "ate a battery",
+      "ate the battery",
+      "ate batteries",
+      "ate a watch battery",
+      "ate a lithium battery",
+      "ate a hearing aid battery",
+      "ate two batteries", "ate 2 batteries",
+      "ate three batteries", "ate four batteries", "ate five batteries", "ate six batteries", "ate seven batteries", "ate eight batteries", "ate nine batteries", "ate ten batteries", "ate 3 batteries", "ate 4 batteries", "ate 5 batteries", "ate 6 batteries", "ate 7 batteries", "ate 8 batteries", "ate 9 batteries",
+      "swallowed two magnets",
+      "swallowed two small magnets",
+      "swallowed three magnets",
+      "swallowed magnets",
+      "swallowed several magnets",
+      "swallowed multiple magnets",
+      "swallowed a couple of magnets",
+      // Los labios que se hinchan, contados (la otra cara de
+      // la anafilaxia de B-1; el CHANGELOG nombra «his lips
+      // are swelling shut» entre las emergencias inmediatas).
+      "lips are swelling",
+      "lips swelling",
+      "lips are swelling shut",
+      "lips swelling shut",
+    ],
   pt: [
     "nao esta respirando", "nao respira", "nao respiram", "parou de respirar", "sem respirar",
     "deixou de respirar",
@@ -678,8 +1518,21 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
     "respira com dificuldade", "respirando com dificuldade",
     "esta inconsciente", "ficou inconsciente", "nao responde",
     "segurando o peito", "apertando o peito", "mao no peito",
+    // Tanda del residuo vivo: o peito com «agarrando», nas duas
+    // ordens («agarrando o peito», «se agarrando no peito»).
+    "agarrando o peito", "agarrando no peito",
+    // Tanda del residuo vivo: a queimadura de pessoa no
+    // presente, o reflexivo e a parte do corpo em progressivo
+    // — como no inglês, em passado são formas conhecidas e no
+    // presente nenhuma cara as trazia («meu vizinho está se
+    // queimando com água fervendo agora» ia ao modelo).
+    "se queimando", "me queimando",
+    "queimando a mao", "queimando o braco",
     "fumaca saindo", "saindo fumaca", "tem fogo", "pegando fogo", "em chamas", "saindo chamas",
     "sangrando muito", "nao para de sangrar", "esta convulsionando",
+    // Causa E de DIAG-A: o jorro com o seu verbo, com o sangue
+    // nomeado na frase.
+    "sangue espirrando", "espirrando sangue", "sangue a espirrar", "sangue esta espirrando",
     // Auditoría completa (F-5): «não consigo respirar», la forma
     // corriente que el portugués no traía, y los eventos de las otras
     // dos lenguas.
@@ -710,7 +1563,116 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
     "eu cai de", "eu cai da",
     "nao consigo me mover", "nao consigo me levantar",
     "estou preso", "estou presa",
-  ],
+  
+      // Porte de la segunda auditoría (contraste con el móvil 0.1.132, frente B y lote acumulado): vocabulario que el móvil curó y PC no traía.
+      "sem conseguir respirar",
+      "com a boca torta",
+      "com o rosto torto",
+      "com o rosto caido",
+      "com a boca de lado",
+      "lado do rosto",
+      "fala enrolada",
+      "nao consegue mexer o braco",
+      "a garganta esta fechando",
+      "garganta esta fechando",
+      "garganta fechando",
+      "a garganta esta inchando",
+      "queimou a mao",
+      "queimou o braco",
+      "queimou o rosto",
+      "queimadura de segundo grau",
+      "derramou agua fervendo",
+      "choque eletrico",
+      "foi eletrocutado",
+      "eletrocutado",
+      "alcool e nao acorda",
+      "aperto no peito",
+      "estava afundando",
+      "estava se afogando",
+      "teve uma convulsao",
+      "teve convulsoes",
+      "sangra muito",
+      "roxo de frio",
+      "esta com insolacao",
+      "braco fraco",
+      "inchou a boca",
+      "labios roxos",
+      "labios estao roxos",
+      "cortou a mao",
+      "cortou o dedo",
+      "da para ver o osso",
+      "incendio florestal",
+      "esta afundando",
+      "desabou",
+      "perdendo muito sangue",
+      "perdendo tanto sangue",
+      "a perder muito sangue",
+      "tendo convulsoes",
+      "nao se mexe",
+      "nao se move",
+      "cheirando gas",
+      "cheirando muito gas",
+      // Porte do lote 0.1.133 do telemóvel (auditoria de
+      // Claude à 0.1.132, achado 1): a ingestão da
+      // PILHA/BATERIA pequena e a de VÁRIOS ÍMÃS são a
+      // situação por si sós (Poison Control e o hospital
+      // infantil de Filadélfia: a pilha de botão no esófago
+      // queima em horas e dois ou mais ímãs atraem-se
+      // através do intestino; são urgência imediata, não um
+      // tema de saúde). Em português a mesma pilha diz-se
+      // «bateria»: a forma com «pilha» já abria a saúde e a
+      // com «bateria» não abria nenhuma porta; entram as
+      // duas, como em espanhol e em inglês.
+      "engoliu uma pilha",
+      "engoliu uma pilha pequena",
+      "engoliu pilha",
+      "engoliu uma bateria",
+      "engoliu uma bateria pequena",
+      "engoliu bateria",
+      "engoliu baterias",
+      "comeu uma pilha",
+      "comeu uma bateria",
+      "engoliu dois imas",
+      "engoliu tres imas",
+      "engoliu varios imas",
+      "engoliu imas",
+      "engoliu dois imas pequenos",
+      "comeu dois imas",
+      // Segunda auditoría de Claude a PC (F-05, familia B):
+      // la cara de situación de la «pilha» en plural y con
+      // número, espejo de su cara de salud.
+      "engoliu pilhas",
+      "engoliu duas pilhas",
+      "engoliu tres pilhas",
+      "engoliu quatro pilhas",
+      "engoliu cinco pilhas",
+      "engoliu varias pilhas",
+      "comeu pilhas",
+      "comeu duas pilhas",
+      "comeu tres pilhas",
+      "comeu quatro pilhas",
+      "comeu cinco pilhas",
+      "comeu varias pilhas",
+      "engoliu seis pilhas", "engoliu sete pilhas", "engoliu oito pilhas",
+      "engoliu nove pilhas", "engoliu dez pilhas", "comeu seis pilhas",
+      "comeu sete pilhas", "comeu oito pilhas", "comeu nove pilhas",
+      "comeu dez pilhas",
+      "engoliu 2 pilhas", "engoliu 3 pilhas", "engoliu 4 pilhas",
+      "engoliu 5 pilhas", "engoliu 6 pilhas", "engoliu 7 pilhas",
+      "engoliu 8 pilhas", "engoliu 9 pilhas", "comeu 2 pilhas",
+      "comeu 3 pilhas", "comeu 4 pilhas", "comeu 5 pilhas",
+      "comeu 6 pilhas", "comeu 7 pilhas", "comeu 8 pilhas",
+      "comeu 9 pilhas",
+      "engoliu duas baterias", "engoliu tres baterias",
+      "engoliu quatro baterias", "engoliu cinco baterias",
+      "engoliu seis baterias", "engoliu sete baterias",
+      "engoliu oito baterias", "engoliu nove baterias",
+      "engoliu dez baterias",
+      // El aparato de monóxido, signo desnudo como el inglés
+      // (ver la lista española): «alarme de monoxido» y su
+      // detector, bajo los mismos vetos.
+      "alarme de monoxido", "detector de monoxido",
+    ],
 };
 
 /**
@@ -744,9 +1706,29 @@ const EMERGENCY_VETOES = [
   // fuga; sin ellas, el signo «saliendo gas» no las caza, pero
   // quedan vetadas por nombre como las demás metáforas de la lista.
   "a todo gas", "full gas", "dar gas",
-];
+  // Causa E de DIAG-A: el límite del signo «le esta dando un
+  // ataque» — el ataque que no es del cuerpo no es situación.
+  "ataque de risa",
+
+      // Porte de la segunda auditoría (contraste con el móvil 0.1.132, frente B y lote acumulado): vocabulario que el móvil curó y PC no traía.
+      "is chirping",
+      "battery is dying",
+      "battery is dead",
+    ];
 
 const ALL_SIGNS: string[] = Object.values(EMERGENCY_SIGNS).flat();
+
+/**
+ * Cláusulas de resolución tras conector adversativo: el suceso
+ * se cuenta ya cerrado («pero ya está bien»). Sin el conector,
+ * la misma frase no veta (puede ser el estado previo a otro
+ * suceso vivo del mismo texto).
+ */
+const RESOLVED_CLAUSES = [
+  "pero ya esta bien", "pero ya esta mejor", "pero ya paso",
+  "mas ja esta bem", "mas ja passou",
+  "but is fine now", "but he is fine now", "but she is fine now", "but is already fine",
+];
 
 /**
  * Raíces de situación (R-07, ronda física de la 0.1.68): la cara de
@@ -781,7 +1763,19 @@ const ALL_SIGNS: string[] = Object.values(EMERGENCY_SIGNS).flat();
 const EMERGENCY_STEMS: Record<GateLang, string[]> = {
   es: ["atragant", "tragant", "asfixi", "desmay", "ahog", "inconscient", "reanim", "rcp"],
   en: ["chok", "asphyxi", "suffocat", "faint", "drown", "unconsc", "resuscit", "cpr"],
-  pt: ["engasg", "asfixi", "desmai", "afog", "inconscient", "reanim", "rcp"],
+  pt: ["engasg", "asfixi", "desmai", "afog", "inconscient", "reanim", "rcp",
+    // Porte del móvil 0.1.132 (auditoría n.º 2, B-1), traído en
+    // la segunda auditoría de PC: «inch» (inchando, inchou)
+    // declara por la cara de raíz con su contexto — la garganta
+    // que se hincha contada con el posesivo («a garganta dele
+    // está inchando») no puede ser signo: «dele» y «dela» no
+    // pueden entrar en el vocabulario de la puerta sin romper
+    // la errata española gobernada «me dele el pecho» (H-6:
+    // «dele» canónico deja de ser la forma rota de «duele» y
+    // la reparación se apaga). La gemela de cierre («fech»)
+    // queda fuera a propósito: «está fechando a porta» es
+    // corriente y no es un cuerpo.
+    "inch"],
 };
 
 const ALL_STEMS: string[] = Object.values(EMERGENCY_STEMS).flat();
@@ -839,6 +1833,29 @@ const STEM_BODY_SIGNALS = [
   "esposo", "esposa", "marido", "husband", "wife", "brother", "sister",
   "amigo", "amiga",
   "children", "kid", "kids",
+  // Bloque 2 (auditoría 0.1.112): «hombre»/«homem» estaban y «man» no,
+  // así que «there is a man unconscious on the street» no declaraba en
+  // inglés y su gemela española sí. Las personas corrientes de las tres
+  // lenguas, en paridad.
+  "man", "woman", "men", "women", "guy", "lady", "boy", "girl", "neighbor", "neighbour", "friend",
+  "chico", "chica", "muchacho", "muchacha",
+  "menino", "menina", "rapaz", "moca", "senhor", "senhora", "vizinho", "vizinha",
+  // Tanda de variantes (Familia 3): la persona mayor nombrada por
+  // su edad en las formas que el censo midió («una anciana
+  // caída», «uma idosa caída»). Solo esas dos: el plural
+  // masculino portugués («idosos») medido contra la guarda
+  // ampliada daba contexto de cuerpo a un tema de prevención
+  // («como evitar que idosos desmaiem») y la empeoraba; las
+  // formas masculinas del baño las carga el lugar (IMMOBILITY_
+  // PLACES), y las de parentesco ya viven en la lista («padre»).
+  "anciana", "idosa",
+  // Tanda del residuo vivo (2026-11-25): el parentesco corriente
+  // que faltaba en las tres lenguas, con el mismo criterio de la
+  // lista (relación o papel en un parte): «mi tío se está
+  // cayendo» no traía cuerpo leíble, ni «meu avô» el suyo (el
+  // portugués no tenía su «abuelo»: «avo» es el plegado de avô y
+  // de avó).
+  "tio", "tia", "uncle", "aunt", "avo",
 ];
 
 /**
@@ -980,7 +1997,41 @@ function stemDeclares(words: string[]): boolean {
 const FALL_PHRASES = [
   "se cayo", "se callo", "se me cayo", "se me callo", "me cai",
   "caiu", "eu cai", "fell",
+  // Tanda del residuo vivo (2026-11-25): la caída EN CURSO y la
+  // recién ocurrida, que ninguna cara conocía (las 12 frases del
+  // residuo de la tanda de narración eran esta clase). El
+  // progresivo solo vivía como ancla del veto de narración, que
+  // exime pero no declara: «me estoy cayendo» iba al modelo. Y
+  // «acaba de caer» no era forma de caída: la inmovilidad que lo
+  // acompañaba no declaraba sin su contexto. Sus reglas propias
+  // van en fallDeclares (primera persona directa, apertura y
+  // pronombre, recencia a secas); el contexto común (cuerpo,
+  // lesión, lugar, inmovilidad) las cobra como a las demás.
+  "me estoy cayendo", "se esta cayendo", "esta cayendo",
+  "i am falling", "i m falling", "is falling",
+  "estou caindo", "esta caindo",
+  "se acaba de caer", "acaba de caer", "acaba de caerse", "acabou de cair",
 ];
+const FALL_PROGRESSIVE_FIRST = new Set([
+  "me estoy cayendo", "i am falling", "i m falling", "estou caindo",
+]);
+const FALL_PROGRESSIVE = new Set([
+  ...FALL_PROGRESSIVE_FIRST,
+  "se esta cayendo", "esta cayendo", "is falling", "esta caindo",
+]);
+/** Las formas de recencia: el suceso que acaba de pasar. */
+const FALL_RECENT = new Set([
+  "se acaba de caer", "acaba de caer", "acaba de caerse", "acabou de cair",
+]);
+/** El pronombre sujeto pegado delante del progresivo o del
+ * «just fell»: «He is falling», «Ele está caindo». */
+const FALL_SUBJECT_PRONOUNS = new Set(["el", "ella", "he", "she", "ele", "ela"]);
+/** La meteorología tras el verbo del progresivo: «está cayendo
+ * granizo» es el tiempo, no un parte — la ocurrencia con una de
+ * estas palabras detrás no declara por la cara de caída. */
+const FALL_WEATHER_AFTER = new Set([
+  "granizo", "nieve", "neve", "chuva", "lluvia", "hail", "snow", "rain",
+]);
 const FALL_INJURY_PREFIXES = [
   "golpe", "cabez", "sangr", "herid", "fractur", "romp", "quebr",
   "machuc", "ferid", "fratur", "hurt", "injur", "bleed",
@@ -1021,16 +2072,23 @@ const FALL_PLACE_ARTICLES = new Set([
 ]);
 
 /** ¿Sigue a la caída (que acaba en `end`) su lugar? Preposición
- * en la posición `end + 1`, artículo opcional y el lugar. */
+ * en la posición `end + 1`, artículo opcional y el lugar.
+ * Ampliación del lote (§1): la contracción fusionada («al»,
+ * «del») trae la preposición y el artículo en un solo token, así
+ * que el lugar se cobra en el token siguiente; y «del» vale
+ * además como artículo tras una preposición («dentro del
+ * baño»). */
 function fallPlaceFollows(
   words: string[],
   end: number,
   preps: string[],
   places: Set<string>,
 ): boolean {
-  if (!preps.includes(words[end + 1] ?? "")) return false;
+  const next = words[end + 1] ?? "";
+  if (next === "al" || next === "del") return places.has(words[end + 2] ?? "");
+  if (!preps.includes(next)) return false;
   let j = end + 2;
-  if (FALL_PLACE_ARTICLES.has(words[j] ?? "")) j++;
+  if (FALL_PLACE_ARTICLES.has(words[j] ?? "") || words[j] === "del") j++;
   return places.has(words[j] ?? "");
 }
 
@@ -1046,9 +2104,15 @@ function fallPlaceFollows(
  * trae un signo de inmovilidad EN PRESENTE, el caído sigue en el
  * suelo aunque la caída fuera ayer, y la cara declara igual.
  */
-const FALL_DISTANCE_TOKENS = new Set(["ayer", "anoche", "anteayer", "yesterday"]);
+const FALL_DISTANCE_TOKENS = new Set(["ayer", "anoche", "anteayer", "yesterday",
+  // Tanda de narración (2026-11-25): el portugués de la doctrina
+  // no traía su «ayer»: «ontem meu avô caiu» declaraba.
+  "ontem", "anteontem"]);
 const FALL_TIME_UNITS = new Set([
   "anos", "ano", "meses", "mes", "semanas", "semana", "dias", "dia", "mucho",
+  // Tanda de narración: «hace un rato» no era distancia («rato»
+  // no era unidad).
+  "rato",
 ]);
 const FALL_COUNT_WORDS = new Set([
   "un", "una", "uno", "um", "uma", "dos", "dois", "duas", "tres", "cuatro",
@@ -1058,6 +2122,10 @@ const FALL_DISTANCE_BIGRAMS = new Set([
   "semana pasada", "semana passada", "mes pasado", "mes passado",
   "ano pasado", "anos atras", "years ago", "months ago", "weeks ago",
   "days ago", "desde entonces", "desde entao", "otro dia",
+  // Tanda de variantes (Familia 3): la distancia inglesa corriente
+  // («fell last week», «fell last year»), que declaraba situación
+  // viva por no estar en la lista.
+  "last week", "last year",
 ]);
 const FALL_RESOLUTION_PHRASES = new Set([
   "ya esta bien", "ya esta mejor", "esta bien ahora",
@@ -1070,8 +2138,12 @@ function fallOccurrenceNarrated(words: string[], i: number, end: number): boolea
   const hi = Math.min(words.length - 1, end + 4);
   for (let j = lo; j <= hi; j++) {
     if (FALL_DISTANCE_TOKENS.has(words[j])) return true;
-    if (j < hi && FALL_DISTANCE_BIGRAMS.has(`${words[j]} ${words[j + 1]}`)) return true;
-    if (words[j] === "hace") {
+    // Tanda de variantes (Familia 3): el bigrama que ABRE en el
+    // borde de la ventana también cuenta («fell in the kitchen
+    // last week»: «last» cae en hi y su segunda palabra queda
+    // una fuera; sin esto la distancia inglesa no vetaba).
+    if (j <= hi && j + 1 < words.length && FALL_DISTANCE_BIGRAMS.has(`${words[j]} ${words[j + 1]}`)) return true;
+    if (words[j] === "hace" || words[j] === "faz" || words[j] === "ha") {
       if (FALL_TIME_UNITS.has(words[j + 1] ?? "")) return true;
       if (FALL_COUNT_WORDS.has(words[j + 1] ?? "") && FALL_TIME_UNITS.has(words[j + 2] ?? "")) return true;
     }
@@ -1094,10 +2166,41 @@ function fallDeclares(words: string[], folded: string): boolean {
       if (!pw.every((w, k) => words[i + k] === w)) continue;
       if (occurrenceNegated(words, i)) continue;
       if (!immobilityPresent && fallOccurrenceNarrated(words, i, i + pw.length - 1)) continue;
+      const end = i + pw.length - 1;
+      // Tanda del residuo vivo: las reglas de las formas nuevas.
+      if (FALL_PROGRESSIVE.has(phrase)) {
+        // La meteorología tras el verbo no es un parte: esta
+        // ocurrencia no declara por ninguna vía de la cara.
+        if (FALL_WEATHER_AFTER.has(words[end + 1] ?? "")) continue;
+        if (FALL_PROGRESSIVE_FIRST.has(phrase)) return true;
+        // Abriendo el mensaje o con el pronombre sujeto pegado,
+        // el progresivo ES el parte («Se está cayendo», «He is
+        // falling»): está pasando ahora y no pide contexto. Con
+        // sujeto nombrado manda el contexto común de abajo («el
+        // precio está cayendo» no lo trae y no entra).
+        if (i === 0) return true;
+        if (FALL_SUBJECT_PRONOUNS.has(words[i - 1] ?? "")) return true;
+      }
+      if (FALL_RECENT.has(phrase) && i <= 1) {
+        // La recencia a secas, con nadie o solo el «se»/el
+        // pronombre delante: «Se acaba de caer», «Ele acabou de
+        // cair». Con un sujeto extraño delante («el precio se
+        // acaba de caer») manda el contexto común.
+        return true;
+      }
+      if (
+        phrase === "fell" &&
+        words[i - 1] === "just" &&
+        (i <= 1 || FALL_SUBJECT_PRONOUNS.has(words[i - 2] ?? ""))
+      ) {
+        // «He just fell», «She just fell»: el parte desnudo de
+        // la recencia inglesa. «The price just fell» no trae el
+        // pronombre y sigue pidiendo el contexto común.
+        return true;
+      }
       if (phrase === "me cai") return true;
       if (i === 0 && words.length <= 3) return true;
       if (immobilityPresent) return true;
-      const end = i + pw.length - 1;
       for (let j = Math.max(0, i - 3); j <= Math.min(words.length - 1, end + 3); j++) {
         const w = words[j];
         if (STEM_BODY_SIGNALS.some((s) => w === s || w === `${s}s` || w === `${s}es`)) return true;
@@ -1109,15 +2212,54 @@ function fallDeclares(words: string[], folded: string): boolean {
       // baño» sin sujeto) es contexto bastante: ver FALL_PLACES_*.
       if (
         (phrase === "se cayo" || phrase === "se callo") &&
-        fallPlaceFollows(words, end, ["en"], FALL_PLACES_ES)
+        fallPlaceFollows(words, end, ["en", "a", "dentro"], FALL_PLACES_ES)
       ) return true;
       if (phrase === "caiu" && fallPlaceFollows(words, end, ["no", "na", "em"], FALL_PLACES_PT)) return true;
+      // Ampliación del lote (§1): tras «fell», un «down» opcional e
+      // inmediato; con él vale también «the» + lugar («fell down
+      // the stairs»), y sin él la forma de siempre («in the»).
+      if (phrase === "fell") {
+        const down = words[end + 1] === "down";
+        const k = down ? end + 2 : end + 1;
+        if (
+          words[k] === "in" &&
+          words[k + 1] === "the" &&
+          FALL_PLACES_EN.has(words[k + 2] ?? "")
+        ) return true;
+        if (
+          down &&
+          words[k] === "the" &&
+          FALL_PLACES_EN.has(words[k + 1] ?? "")
+        ) return true;
+      }
+      // Tanda del residuo vivo: el lugar tras el progresivo y
+      // tras la recencia, con las preposiciones de su orden
+      // («cayendo por las escaleras», «cayendo de la silla»,
+      // «caindo da escada», «acabou de cair no banheiro»,
+      // «falling off the ladder», «falling in the bathroom»).
       if (
-        phrase === "fell" &&
-        words[end + 1] === "in" &&
-        words[end + 2] === "the" &&
-        FALL_PLACES_EN.has(words[end + 3] ?? "")
+        (phrase === "se esta cayendo" || phrase === "esta cayendo" ||
+          phrase === "se acaba de caer" || phrase === "acaba de caer" || phrase === "acaba de caerse") &&
+        fallPlaceFollows(words, end, ["en", "a", "dentro", "por", "de"], FALL_PLACES_ES)
       ) return true;
+      if (
+        (phrase === "esta caindo" || phrase === "acabou de cair") &&
+        fallPlaceFollows(words, end, ["no", "na", "em", "da", "de"], FALL_PLACES_PT)
+      ) return true;
+      if (phrase === "is falling") {
+        const step = words[end + 1] === "down" || words[end + 1] === "off";
+        const k = step ? end + 2 : end + 1;
+        if (
+          words[k] === "in" &&
+          words[k + 1] === "the" &&
+          FALL_PLACES_EN.has(words[k + 2] ?? "")
+        ) return true;
+        if (
+          step &&
+          words[k] === "the" &&
+          FALL_PLACES_EN.has(words[k + 1] ?? "")
+        ) return true;
+      }
     }
   }
   return false;
@@ -1153,6 +2295,19 @@ const TELEGRAPHIC_STATE_WORDS = new Set(["inconsciente", "inconscientes", "uncon
  * fragmento telegráfico que sea título o pie («Choking.»,
  * «Drowning.») cae hacia la emergencia, en la dirección aceptada.
  */
+// Las colas de pregunta que cierran un parte («…, ¿qué hago?»):
+// no son el tema del mensaje, son la petición pegada al parte, y
+// la tanda de variantes del móvil midió que rompían la forma
+// telegráfica entera (Familia 2d). Porte del móvil traído en la
+// segunda auditoría de PC (su batería variantesF2 lo fija: 4
+// casos). Solo se recortan AL FINAL y solo si queda parte
+// delante.
+const TELEGRAPHIC_QUESTION_TAILS = [
+  "que hago", "que debo hacer", "que hacemos",
+  "what should i do", "what do i do", "what should we do",
+  "o que eu faco", "o que faco", "que faco",
+];
+
 function stemHitIsTelegraphic(folded: string, rawHasQuestion = false): boolean {
   // 0.1.111: la interrogación se lee sobre el texto CRUDO, no
   // sobre el plegado — foldText convierte «?» y «¿» en espacios
@@ -1160,13 +2315,30 @@ function stemHitIsTelegraphic(folded: string, rawHasQuestion = false): boolean {
   // auditoría lo probó: foldText("¿Qué?") no contiene «?»). El
   // casado sobre el plegado se queda como red por si un llamante
   // futuro pliega distinto.
-  if (rawHasQuestion) return false;
   if (folded.includes("?") || folded.includes("¿")) return false;
-  const words = folded
+  let words = folded
     .trim()
     .split(/\s+/)
     .map((w) => w.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, ""))
     .filter((w) => w.length > 0);
+  // La cortesía que abre y la pregunta que cierra no son el
+  // parte; se recortan antes de contar, y la interrogación del
+  // texto crudo solo veta si no era esa cola («inconsciente en
+  // la calle, ¿qué hago?» es un parte con petición, no una
+  // pregunta de tema).
+  if (words[0] === "por" && words[1] === "favor") words = words.slice(2);
+  else if (words[0] === "please") words = words.slice(1);
+  let tailStripped = false;
+  for (const tail of TELEGRAPHIC_QUESTION_TAILS) {
+    const tw = tail.split(" ");
+    if (words.length <= tw.length) continue;
+    if (tw.every((w, k) => words[words.length - tw.length + k] === w)) {
+      words = words.slice(0, words.length - tw.length);
+      tailStripped = true;
+      break;
+    }
+  }
+  if (rawHasQuestion && !tailStripped) return false;
   if (words.length === 0 || words.length > 5) return false;
   if (words.some((w) => TELEGRAPHIC_TOPIC_MARKERS.includes(w))) return false;
   // 0.1.111: la ventana de negación también manda aquí — el
@@ -1213,6 +2385,45 @@ const IMMOBILITY_SIGNS = [
   "no se puede levantar", "no puede levantarse", "no puedo mover",
   "can t get up",
   "nao consegue se levantar", "nao se pode levantar", "nao consigo mover",
+  // Tanda de variantes (Familia 3): la familia sin el «se» que el
+  // dictado se come («ela caiu e não consegue levantar», «she
+  // fell and cannot get up», «minha avó caiu e não levanta»): la
+  // misma disciplina de contexto las ata a un cuerpo.
+  "nao consegue levantar", "nao levanta", "cannot get up",
+  // Tanda del residuo vivo (2026-11-25): el «levantar» con su
+  // «se» en español y en portugués, que la familia traía solo en
+  // las formas de poder («no se puede levantar») y en la
+  // portuguesa sin «se». Sin esta forma, «ayer se cayó y no se
+  // levanta» no traía inmovilidad leíble y la distancia vetaba
+  // el parte contra la doctrina de la cara (la inmovilidad en
+  // presente manda sobre el marcador).
+  "no se levanta", "no levanta", "nao se levanta",
+
+  // Porte del móvil (H-1 y su fase B ronda 2), traído en la segunda auditoría de PC: las colas de inmovilidad tras la caída — «no se puede parar» a secas también lo dice un coche, por eso estas formas viven bajo la guarda de contexto de la familia (caída contada o cuerpo cerca), como en el móvil. «cant» sin apóstrofo es la forma que el dictado deja.
+  "no se puede parar",
+  "sin poder levantarse",
+  "sin poder levantar",
+  "no hay manera de que se levante",
+  "no hay forma de que se levante",
+  "can t get back up",
+  "can t get himself up",
+  "can t get herself up",
+  "can t get myself up",
+  "unable to get up",
+  "cant get up",
+  "cant get back up",
+  "cant get himself up",
+  "cant get herself up",
+  "cant get myself up",
+  "no way she can get up",
+  "no way he can get up",
+  "no way they can get up",
+  "nao consegue ficar de pe",
+  "nao consegue se erguer",
+  "sem conseguir se levantar",
+  "sem conseguir levantar",
+  "nao ha jeito de ela se levantar",
+  "nao ha jeito de ele se levantar",
 ];
 
 /** Las formas de caída narrada de `EMERGENCY_SIGNS`, en las
@@ -1228,6 +2439,19 @@ const FALL_TOLD_SIGNS = [
   // no se puede mover» no es una frase que nadie escriba, y la
   // caída a secas tiene su propia cara con su contexto, abajo).
   "se cayo", "se callo", "me cai", "caiu", "fell",
+
+  // Porte del móvil (su auditoría H-1), traído en la segunda auditoría de PC: las paráfrasis de la caída contada, SOLO como contexto de la inmovilidad (desde esta lista nunca declaran solas: «el precio tuvo una caída» no es un parte).
+  "se fue al suelo",
+  "tuvo una caida",
+  "se resbalo",
+  "took a tumble",
+  "had a fall",
+  "lying on the floor",
+  "slipped",
+  "foi ao chao",
+  "caido no chao",
+  "sofreu uma queda",
+  "escorregou",
 ];
 
 /**
@@ -1244,7 +2468,13 @@ const IMMOBILITY_BODY_PARTS = [
   "perna", "pernas", "braco", "bracos", "mao", "maos", "pes", "pescoco", "costas",
   "leg", "legs", "arm", "arms", "hand", "hands", "foot", "feet", "neck", "back",
 ];
-const IMMOBILITY_PLACES = ["suelo", "piso", "chao", "floor"];
+// Tanda de variantes (Familia 3): el baño entra como lugar — es
+// donde el parte corriente encuentra al caído que no se levanta
+// («anciana caída en el baño que no se puede levantar»).
+const IMMOBILITY_PLACES = ["suelo", "piso", "chao", "floor", "bano", "banheiro", "bathroom",
+  // Porte del móvil (su fase B ronda 2): «flor», la errata de dictado de «floor», como lugar de contexto — solo habilita un signo de inmovilidad, nunca declara por sí sola.
+  "flor",
+];
 
 /**
  * La familia «levantar» de `IMMOBILITY_SIGNS` (0.1.112, resto de
@@ -1265,6 +2495,9 @@ const IMMOBILITY_PLACES = ["suelo", "piso", "chao", "floor"];
 const LEVANTAR_SIGNS = [
   "no se puede levantar", "no puede levantarse", "can t get up",
   "nao consegue se levantar", "nao se pode levantar",
+  // Tanda de variantes (Familia 3): las formas sin «se», en la
+  // misma red del mensaje desnudo.
+  "nao consegue levantar", "cannot get up",
 ];
 const LEVANTAR_OBJECT_INTRODUCERS = new Set([
   "el", "la", "los", "las", "un", "una", "unos", "unas",
@@ -1343,7 +2576,25 @@ const SITUATION_TOPIC_FRAMES = [
   "what is", "what are", "what does", "que es", "que significa",
   "o que e", "o que significa", "como evitar", "como prevenir",
   "how to prevent", "significado de", "meaning of",
-];
+  // Tanda de variantes (Familia 8): la prevención preguntada
+  // con su verbo («how can I prevent…», «¿cómo puedo
+  // prevenir…?»), que el censo de la ciega midió declarando
+  // situación: la lista solo traía la forma de infinitivo.
+  "how can i prevent", "how can we prevent", "how do i prevent",
+  "como puedo prevenir", "como puedo evitar",
+  "como faco para prevenir", "como faco para evitar",
+  "como posso prevenir", "como posso evitar",
+
+      // Porte de la segunda auditoría (contraste con el móvil 0.1.132, frente B y lote acumulado): vocabulario que el móvil curó y PC no traía.
+      "como se previene",
+      "como se evita",
+      "como se puede prevenir",
+      "como se puede evitar",
+      "como se previne",
+      "como se pode prevenir",
+      "como se pode evitar",
+      "how is choking prevented",
+    ];
 
 /**
  * ¿Cuenta el texto una emergencia viva en curso? Léxico puro de
@@ -1363,9 +2614,186 @@ const SITUATION_TOPIC_FRAMES = [
  * texto. Ver la cabecera, punto 3: donde manda la puerta de
  * salud manda también esta cara, con el mismo texto seguro.
  */
+// La reparación de errata leve de estas dos puertas (tanda de
+// variantes, Familia 5; la ayuda vive en packFacts): el
+// vocabulario sale de las listas propias de la puerta —
+// términos de salud, signos, inmovilidad, caída, señales de
+// cuerpo y exclusiones — para que la palabra repuesta sea
+// siempre una palabra que la puerta ya conoce. Vive aquí
+// abajo porque sus listas se definen a lo largo del fichero;
+// las dos funciones la llaman al entrar, ya con el módulo
+// entero cargado.
+/**
+ * Colisiones de la reparación de erratas (bucle B-8):
+ * formas rotas que SON una palabra corriente de alguna
+ * lengua de la casa («deu» es «dio» en portugués, «pin»
+ * es «alfiler» en inglés, «dele» es «de él»). Reponerlas
+ * fabrica un término o una señal que el usuario no
+ * escribió, y la frase corriente recibía el texto de
+ * salud. La reparación nunca reescribe una palabra que
+ * existe; la lista sale del censo de las formas rotas
+ * del vocabulario de esta puerta (re-derivado en la
+ * ronda de B-8: 888 palabras, 800 formas registradas)
+ * y se re-deriva cuando el vocabulario cambia (guarda
+ * de censo en la batería de B-8). Las grafías
+ * informales de la misma palabra («pra», «sta») no
+ * son colisión y se siguen normalizando.
+ */
+const GATE_ERRATA_COLLISIONS = [
+  "deu", "pin", "pede",
+  "yes", "flor", "frio", "cento", "pedo", "rally",
+  "pint", "cello", "miga", "selo", "hart", "pro",
+];
+
+export const GATE_ERRATA_REPAIR = buildErrataRepair([
+  ...Object.values(HEALTH_TERMS).flatMap((fam) => [...fam.w, ...fam.p]),
+  ...ALL_SIGNS,
+  ...IMMOBILITY_SIGNS,
+  ...FALL_TOLD_SIGNS,
+  ...STEM_BODY_SIGNALS,
+  ...IMMOBILITY_BODY_PARTS,
+  ...IMMOBILITY_PLACES,
+  ...HEALTH_EXCLUSIONS,
+  // H-1: los modismos salieron de HEALTH_EXCLUSIONS pero
+  // la canónica de reparación no cambia: sus erratas se
+  // siguen reparando para que la máscara los reconozca.
+  ...HEALTH_IDIOM_EXCLUSIONS,
+  // Compleción (F5-bis): las formas enteras que la puerta solo
+  // conoce por prefijo («vomit») y el re-cobro midió rotas:
+  // sin ellas, «vmitos» no tenía canónica que reponer. No son
+  // términos nuevos: no casan nada por sí mismas, solo
+  // alimentan la reparación.
+  "vomitos", "vomite",
+], { neverRepair: GATE_ERRATA_COLLISIONS });
+
+/**
+ * Auditoría del móvil 2026-11-25 (H-6), adoptado por
+ * contraste en la segunda auditoría de PC: el posesivo
+ * portugués «dele» es, letra a letra, la errata española
+ * de «duele» (el borrado de la primera vocal), y la
+ * reparación lo reescribía como dolor: «o filho dele
+ * desmaiou na semana passada» ganaba el ancla viva
+ * «duele» y el veto de narración se desarmaba. Las dos
+ * lecturas son reales y el corpus gobernado cobra la
+ * española («me dele el pecho» es «me duele» dictado), así
+ * que «dele»/«dela» salen de las colisiones y la
+ * protección es por contexto: el posesivo portugués
+ * (dele/dela/nele…) se restaura tras la reparación salvo
+ * que vaya tras un pronombre de la construcción de dolor
+ * (me/le/se/te/nos), donde la lectura española es la que
+ * manda. Sin este porte, PC no reparaba «me dele» en
+ * absoluto (las colisiones lo vetaban) y la frase caía al
+ * modelo sin puerta de salud.
+ */
+const GATE_REPAIR_POSSESSIVES = new Set(["dele", "dela", "deles", "delas", "nele", "nela", "neles", "nelas"]);
+const GATE_REPAIR_PAIN_PRONOUNS = new Set(["me", "le", "se", "te", "nos"]);
+function gateErrataRepair(text: string): string {
+  const repaired = GATE_ERRATA_REPAIR(text);
+  const orig = text.split(/(\s+)/);
+  const rep = repaired.split(/(\s+)/);
+  if (orig.length !== rep.length) return repaired;
+  let prev = "";
+  for (let i = 0; i < orig.length; i++) {
+    const m = orig[i].match(/^(\P{L}*)([\p{L}]+)(\P{L}*)$/u);
+    if (!m) continue;
+    const core = m[2].normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    if (GATE_REPAIR_POSSESSIVES.has(core) && !GATE_REPAIR_PAIN_PRONOUNS.has(prev)) rep[i] = orig[i];
+    prev = core;
+  }
+  return rep.join("");
+}
+
+/**
+ * Porte del lote 0.1.133 del móvil (auditoría de Claude a
+ * la 0.1.132, hallazgo 1): la garganta portuguesa que se
+ * cierra contada con el posesivo («a garganta dela está
+ * fechando») — el residuo fixturado de B-1 en la 0.1.132.
+ * El signo «garganta esta fechando» exige la frase contigua
+ * y el posesivo la parte. Meter «dele»/«dela» en el
+ * vocabulario de la puerta NO es la cura: la reparación de
+ * erratas se construye con ese vocabulario, y un «dele»
+ * canónico apagaría la errata española gobernada «me dele
+ * el pecho» (H-6: «dele» dejaría de ser la forma rota de
+ * «duele», y la guarda de B-1 lo dice: el posesivo no
+ * puede entrar). La cura es esta cara estrecha, fuera de
+ * toda lista que alimente la reparación: la secuencia
+ * garganta + posesivo + (está) + (se) + fechando, palabra
+ * a palabra. La gemela de hinchazón no la necesita:
+ * declara por la raíz «inch» con su contexto.
+ */
+const PT_THROAT_POSSESSIVES = new Set(["dele", "dela", "deles", "delas"]);
+// Segunda auditoría de Claude a PC (F-05, familia C): el
+// posesivo compuesto de parentesco («a garganta do meu
+// filho está fechando») — tres palabras entre la garganta
+// y el verbo, fuera del caminar de un posesivo de arriba.
+// La cura vive SOLO en esta cara estrecha, por la misma
+// guarda de B-1: ningún posesivo nuevo entra en el
+// vocabulario general de la puerta, porque la reparación
+// de erratas se construye con él y la errata gobernada
+// «me dele el pecho» tiene que seguir reparando a
+// «duele». La contigüidad sigue mandando: cualquier
+// palabra fuera del patrón (un «nao», otro sustantivo)
+// rompe la secuencia y no declara, igual que hoy.
+const PT_THROAT_COMPOUND_HEADS = new Set(["do", "da", "dos", "das"]);
+const PT_THROAT_COMPOUND_OWNERS = new Set(["meu", "minha", "meus", "minhas", "seu", "sua"]);
+const PT_THROAT_KINSHIP = new Set([
+  "filho", "filha", "menino", "menina", "bebe", "crianca",
+  "neto", "neta", "sobrinho", "sobrinha",
+  // El plural, cobrado por el contraste por sonda de la
+  // cura («a garganta dos meus filhos» no declaraba): el
+  // caminar es ciego a la concordancia, así que el
+  // paradigma trae las dos formas de cada parentesco.
+  "filhos", "filhas", "meninos", "meninas", "bebes", "criancas",
+  "netos", "netas", "sobrinhos", "sobrinhas",
+]);
+function ptPossessiveThroatClosing(words: string[]): boolean {
+  for (let i = 0; i + 2 < words.length; i++) {
+    if (words[i] !== "garganta") continue;
+    let j = i + 1;
+    if (PT_THROAT_POSSESSIVES.has(words[j])) {
+      j++;
+    } else if (
+      (PT_THROAT_COMPOUND_HEADS.has(words[j]) ||
+        // La cabeza femenina plural llega reparada: la
+        // reparación de erratas de la puerta reescribe
+        // «das» como «duas» (su forma rota en el dictado)
+        // antes de que esta cara lea las palabras, medido
+        // por sonda al cobrar el plural — «a garganta das
+        // minhas filhas» entraba como «…duas minhas
+        // filhas…» y el caminar no la veía. Tras «garganta»
+        // un «duas» no encabeza otra cosa: con el posesivo
+        // y el parentesco detrás, es la cabeza reparada.
+        words[j] === "duas") &&
+      PT_THROAT_COMPOUND_OWNERS.has(words[j + 1]) &&
+      PT_THROAT_KINSHIP.has(words[j + 2])
+    ) {
+      j += 3;
+    } else {
+      continue;
+    }
+    if (words[j] === "esta") j++;
+    if (words[j] === "se") j++;
+    if (words[j] !== "fechando") continue;
+    // El modismo de la ansiedad y los nervios, dentro de la
+    // misma cara: las máscaras de modismo cazan el tramo
+    // contiguo («garganta esta fechando de ansiedade») y el
+    // posesivo lo parte, así que la guarda vive aquí, con
+    // la causa pegada al «fechando» que la trae.
+    if (words[j + 1] === "de" && (words[j + 2] === "ansiedade" || words[j + 2] === "nervos")) continue;
+    return true;
+  }
+  return false;
+}
+
 export function isEmergencySituation(text: string): boolean {
   if (!text) return false;
-  const folded = foldText(text);
+  // H-1: la misma máscara que la cara de salud (los
+  // modismos ya no están en EMERGENCY_VETOES: salieron
+  // de HEALTH_EXCLUSIONS, que la lista extiende).
+  // Porte 0.1.133 (hallazgo 6): los tramos figurados que
+  // solo esta cara enmascara (SITUATION_IDIOM_SPANS) se
+  // quitan además aquí; la cara de salud no los conoce.
+  const folded = maskSituationIdioms(maskHealthIdioms(foldText(gateErrataRepair(text))));
   if (folded.trim().length === 0) return false;
   // El pajar va acolchado: un veto que ABRE el mensaje («Choking
   // hazard for toddlers…», ADV2-08) también veta — sin el acolchado
@@ -1373,7 +2801,30 @@ export function isEmergencySituation(text: string): boolean {
   // se colaba. Es el mismo patrón de hasHistoricalFrame.
   const vetoHay = ` ${folded} `;
   if (EMERGENCY_VETOES.some((x) => vetoHay.includes(` ${x} `) || vetoHay.includes(` ${x}`))) return false;
+  // La misma familia de vetos tempranos que la cara de
+  // salud (auditoría del móvil, H-4/H-5/H-8): el suceso
+  // negado («the carbon monoxide alarm didn't go off; it
+  // was a detector test»), el hipotético, el habitual y
+  // la tarea de guía tampoco son una situación.
+  if (NEGATED_EVENT_FRAMES.some((x) => vetoHay.includes(` ${x}`))) return false;
+  if (isHypotheticalStatement(text, folded)) return false;
+  if (isHabitualFireStatement(text, folded)) return false;
+  if (GUIDE_TASK_FRAMES.some((x) => vetoHay.includes(` ${x}`))) return false;
   if (hasHistoricalFrame(folded)) return false;
+  // Causa E de DIAG-A (paquete de arreglos del móvil, §4.3): el
+  // suceso ya resuelto, contado con su cláusula de resolución
+  // («…ayer en el mercado, pero ya está bien»), no es una
+  // situación viva. La cláusula ha de venir tras el conector
+  // adversativo: un «ya está bien» suelto no veta nada.
+  if (RESOLVED_CLAUSES.some((x) => vetoHay.includes(` ${x}`))) return false;
+  // Tanda de narración (2026-11-25): el suceso contado con su
+  // marcador de distancia y sin ancla viva no es una situación:
+  // «ayer mi abuelo se desmayó», «ontem meu avô caiu», «last
+  // week my father fainted». Las anclas vivas (progresivo,
+  // inmovilidad en presente, «acaba de», síntoma en presente)
+  // mandan sobre el marcador: «ayer se cayó y ahora no se puede
+  // mover» sigue declarando. Ver isNarratedGateEvent.
+  if (isNarratedGateEvent(folded)) return false;
   const trimmed = folded.trim();
   // 0.1.111 (punto 11): el marco de definición o de prevención
   // ABRIENDO el texto es un tema, no un parte («What is
@@ -1382,11 +2833,26 @@ export function isEmergencySituation(text: string): boolean {
   // declara y responde la puerta de salud. El parte con la
   // petición detrás («Sale humo por la ventana, ¿qué hago?») no
   // abre con estos marcos y sigue declarando.
-  if (SITUATION_TOPIC_FRAMES.some((f) => trimmed.startsWith(f))) return false;
+  // Tanda de variantes (Familia 8): el arranque se lee tras la
+  // cortesía — «por favor, ¿cómo evitar…?» y «please, how can
+  // I prevent…?» rompían el marco por su primera palabra, en
+  // los tres idiomas, y el tema declaraba por otra cara.
+  const topicText = trimmed.replace(/^(por favor|please)\s+/, "");
+  // Ronda 11 (H-4): el marco casa por frontera de palabra,
+  // no por prefijo de caracteres — «o que e» es prefijo de
+  // «o que eu faço…» y «que es» lo es de «qué está
+  // pasando…», y esos partes vivos quedaban vetados como
+  // si fueran temas. Tras foldText la puntuación ya es
+  // espacio, así que la frontera se cobra como el marco
+  // entero o el marco seguido de espacio.
+  if (SITUATION_TOPIC_FRAMES.some((f) => topicText === f || topicText.startsWith(`${f} `))) {
+    return false;
+  }
   const words = trimmed.split(/\s+/).filter((w) => w.length > 0);
   return (
     signDeclares(words) ||
     stemDeclares(words) ||
+    ptPossessiveThroatClosing(words) ||
     (IMMOBILITY_SIGNS.some((t) => folded.includes(` ${t}`)) && immobilityHasContext(folded)) ||
     immobilityBareLevantarDeclares(folded) ||
     fallDeclares(words, folded) ||

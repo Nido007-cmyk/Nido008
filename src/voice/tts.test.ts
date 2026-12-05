@@ -157,3 +157,38 @@ describe("la orquestación de la lectura (paso 2 de E9)", () => {
     setTtsEnginePort(null);
   });
 });
+
+describe("las cercas se retiran antes de partir en frases (cura V9 de la ronda 7)", () => {
+  /** Un puerto que sintetiza y suena al instante, y anota las frases. */
+  function instantPort() {
+    const synthesized: string[] = [];
+    const port: TtsEnginePort = {
+      synthesize: async (sentence: string) => {
+        synthesized.push(sentence);
+        return { samples: new Float32Array(4), sampleRate: 24000 };
+      },
+      play: async () => undefined,
+      stopPlayback: () => undefined,
+    };
+    return { port, synthesized };
+  }
+
+  it("el bloque con puntuación no se lee: la pasada previa lo retira entero y la prosa llega en su orden", async () => {
+    const fake = instantPort();
+    setTtsEnginePort(fake.port);
+    await speakText(
+      "Antes del bloque. ```js console.log(a.b); const x = 1.5; ``` Después del bloque.",
+      "es",
+    );
+    expect(fake.synthesized).toEqual(["Antes del bloque.", "Después del bloque."]);
+    setTtsEnginePort(null);
+  });
+
+  it("guarda: el bloque sin puntuación sigue sin leerse, como ya pasaba por frase", async () => {
+    const fake = instantPort();
+    setTtsEnginePort(fake.port);
+    await speakText("Antes. ``` const x = 1 ``` Después.", "es");
+    expect(fake.synthesized).toEqual(["Antes.", "Después."]);
+    setTtsEnginePort(null);
+  });
+});

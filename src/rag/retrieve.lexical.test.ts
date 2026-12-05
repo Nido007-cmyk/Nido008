@@ -19,13 +19,13 @@ import {
 import type { RetrievedChunk } from "./retrieve.types.js";
 
 /**
- * Lexical retrieval against a REAL SQLite FTS5 index (Node's built-in
- * node:sqlite) of the real bundled corpus — the same 5,300 docs the app
- * seeds, same default unicode61 tokenizer as src/rag/db.ts. The SQL is a
- * simplified copy of retrieve.ts's lexicalSearch (no chunks /
- * custom_collections join, which only filters inactive user collections);
- * the query building and coverage gate are the exact pure.ts functions it
- * calls. Assertions reflect measured results on this corpus.
+ * Lexical retrieval over a REAL SQLite FTS5 index (Node's built-in
+ * node:sqlite) built on the real bundled corpus: the same 5,300 docs
+ * the app seeds, with the same default unicode61 tokenizer as
+ * src/rag/db.ts. The SQL below is a simplified copy of the lexicalSearch
+ * of retrieve.ts (no chunks / custom_collections join, which only
+ * filters inactive user collections); the query building and the
+ * coverage gate are the exact pure.ts functions it calls. Every assertion reflects a result measured on this corpus.
  */
 
 const CANDIDATE_MULTIPLIER = 4;
@@ -66,7 +66,7 @@ function oldPhraseSearch(query: string): Row[] {
 const titles = (chunks: Array<{ title: string }>) => chunks.map((c) => c.title);
 
 describe("buildLexicalQuery", () => {
-  it("keeps content words and drops question framing", () => {
+  it("keeps the content words and drops the question framing", () => {
     expect(buildLexicalQuery("what is a black hole?")?.match).toBe('"black" OR "blac"* OR "hole"');
     expect(buildLexicalQuery("Compare the French Revolution and the Industrial Revolution")?.match).toBe(
       '"french" OR "fren"* OR "revolution" OR "revoluti"* OR "industrial" OR "industri"*'
@@ -80,7 +80,7 @@ describe("buildLexicalQuery", () => {
   // Four literal expectations moved with that measured widening ("black",
   // "french", "virus", "quasar"/"pulsar"); every corpus behaviour below is
   // unchanged.
-  it("adds the singular of plural words, but not of words that only look plural", () => {
+  it("adds the singular form of true plurals, but not of words that merely look plural", () => {
     expect(buildLexicalQuery("how do vaccines work")?.match).toBe('"vaccines" OR "vaccine" OR "vaccin"*');
     expect(buildLexicalQuery("theories about viruses")?.match).toBe(
       '"theories" OR "theory" OR "theori"* OR "viruses" OR "viruse" OR "virus" OR "virus"*'
@@ -98,19 +98,19 @@ describe("buildLexicalQuery", () => {
     expect(buildLexicalQuery("atragantando")?.match).toBe('"atragantando" OR "atragantan"*');
   });
 
-  it("returns null when nothing but filler is left, so lexical search is skipped", () => {
+  it("returns null when only filler remains, so the lexical search is skipped", () => {
     expect(buildLexicalQuery("tell me something")).toBeNull();
     expect(buildLexicalQuery("what is it?")).toBeNull();
     expect(buildLexicalQuery("   ?!  ")).toBeNull();
   });
 
-  it("quotes every term, so FTS5 operator syntax in user input can't break the query", () => {
+  it("quotes every term, so FTS5 operator syntax in user input cannot break the query", () => {
     const q = buildLexicalQuery('NEAR(black hole) AND "quasar" OR -pulsar* ^star');
     expect(q?.match).toBe('"near" OR "black" OR "blac"* OR "hole" OR "quasar" OR "quas"* OR "pulsar" OR "puls"* OR "star"');
     expect(() => ftsQuery(q!.match, 5)).not.toThrow();
   });
 
-  it("dedupes terms and caps their number", () => {
+  it("dedupes the terms and caps how many there are", () => {
     expect(buildLexicalQuery("volcano volcano volcanoes")?.terms).toEqual([{ forms: ["volcano"], prefix: "volca" }]);
     const long = Array.from({ length: 20 }, (_, i) => `term${i}`).join(" ");
     expect(buildLexicalQuery(long)?.terms).toHaveLength(12);
@@ -118,11 +118,11 @@ describe("buildLexicalQuery", () => {
 });
 
 describe("term coverage gate", () => {
-  it("requires every term for short queries and at least half for longer ones", () => {
+  it("short queries need every term; longer ones need at least half", () => {
     expect([1, 2, 3, 4, 5].map(requiredTermMatches)).toEqual([1, 2, 2, 2, 3]);
   });
 
-  it("counts a term as matched when any of its forms appears", () => {
+  it("a term counts as matched when any of its forms shows up", () => {
     const terms = buildLexicalQuery("vaccines and viruses")!.terms;
     expect(countMatchedTerms("A vaccine trains immunity against a virus.", terms)).toBe(2);
     expect(countMatchedTerms("Vaccines protect against viruses.", terms)).toBe(2);
@@ -130,7 +130,7 @@ describe("term coverage gate", () => {
   });
 });
 
-describe("lexical retrieval on the real corpus", () => {
+describe("lexical retrieval over the real corpus", () => {
   it.each([
     ["what is a black hole?", "Black hole"],
     ["how do vaccines work", "Vaccine"],
@@ -140,32 +140,32 @@ describe("lexical retrieval on the real corpus", () => {
     expect(titles(lexicalSearch(query)).slice(0, 3)).toContain(expected);
   });
 
-  it("finds both sides of a comparison question", () => {
+  it("finds both sides of a comparison question in the corpus", () => {
     const top = titles(lexicalSearch("compare the French Revolution and the Industrial Revolution")).slice(0, 2);
     expect(top).toEqual(expect.arrayContaining(["French Revolution", "Industrial Revolution"]));
   });
 
-  it("regression: the old exact-phrase query found none of these", () => {
+  it("regression: none of these were found by the old exact-phrase query", () => {
     for (const q of ["what is a black hole?", "how do vaccines work", "Why did the Roman Empire fall?"]) {
       expect(oldPhraseSearch(q)).toEqual([]);
     }
   });
 
-  it("returns nothing for gibberish or questions the corpus has nothing on", () => {
+  it("returns nothing for gibberish, and for questions the corpus has nothing on", () => {
     expect(lexicalSearch("asdfghjkl qwerty")).toEqual([]);
     expect(lexicalSearch("what is the airspeed velocity of an unladen swallow")).toEqual([]);
     expect(lexicalSearch("what is the best pizza topping in Tokyo?")).toEqual([]);
     expect(lexicalSearch("tell me something")).toEqual([]);
   });
 
-  it("does not accept documents sharing only one word of a two-word topic", () => {
+  it("rejects documents that share only one word of a two-word topic", () => {
     const q = buildLexicalQuery("black holes")!;
     const hits = lexicalSearch("black holes");
     expect(hits.length).toBeGreaterThan(0);
     for (const h of hits) expect(countMatchedTerms(`${h.title} ${h.body}`, q.terms)).toBe(2);
   });
 
-  it("never returns more than the requested limit", () => {
+  it("never returns more than the limit that was requested", () => {
     expect(lexicalSearch("Why did the Roman Empire fall?", 3).length).toBeLessThanOrEqual(3);
   });
 
@@ -174,8 +174,8 @@ describe("lexical retrieval on the real corpus", () => {
   });
 });
 
-describe("hybrid ranking with real lexical hits", () => {
-  it("ranks a chunk found by both lexical and semantic search first, as hybrid", () => {
+describe("hybrid ranking over real lexical hits", () => {
+  it("a chunk found by both lexical and semantic search ranks first, as hybrid", () => {
     const lexical = lexicalSearch("what is a black hole?", 12);
     const blackHole = lexical.find((c) => c.title === "Black hole")!;
     const semantic: RetrievedChunk[] = [
@@ -188,7 +188,7 @@ describe("hybrid ranking with real lexical hits", () => {
     expect(fused.length).toBeLessThanOrEqual(6);
   });
 
-  it("keeps a semantic-only match when lexical search has nothing", () => {
+  it("a semantic-only match survives when lexical search finds nothing", () => {
     const semantic: RetrievedChunk[] = [
       { chunkId: "s1", docId: "s1", title: "DNA", body: "", score: 0.65, matchType: "semantic" },
     ];

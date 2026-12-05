@@ -18,11 +18,13 @@
  * se vean en la cifra que la Biblioteca enseña (D-7, D-14).
  */
 import {
+  countCollectionSkippedVectors,
   countCollectionVectors,
   listCollectionDocFiles,
   listCustomCollections,
   measureCollectionStoredBytes,
 } from "../rag/db.js";
+import { lastReembedSkipped } from "../rag/reembed.js";
 import { DEFAULT_DOC_STORAGE_BUDGET_BYTES } from "../rag/docStorageBudget.js";
 import { listImportWarnings, type ImportWarning } from "./documentImporter.js";
 
@@ -40,6 +42,14 @@ export interface LibraryCollectionRow {
   active: boolean;
   /** Trozos sin vector del modelo activo: el reindexado pendiente. */
   pendingVectors: number;
+  /**
+   * De los pendientes, los que la última pasada saltó porque el
+   * motor rechazó su contenido (unidad 19): su texto se busca
+   * por palabras, pero no por significado, y no se completarán
+   * solos. Cero cuando la última corrida no saltó ninguno de
+   * esta colección.
+   */
+  skippedVectors: number;
   /**
    * Los avisos persistidos de su importación (B-2 del clúster
    * de Biblioteca): los ficheros que no aportaron texto, con
@@ -59,16 +69,26 @@ export interface LibraryDocsData {
 }
 
 export async function listLibraryCollections(): Promise<LibraryDocsData> {
-  const collections = await listCustomCollections();
+  // Ronda 15 (H-1): las filas incompletas no se listan —
+  // mientras su importación corre (o murió), su colección no
+  // es todavía biblioteca de nadie, la forma del móvil; al
+  // completar aparece entera. El presupuesto NO se filtra
+  // aquí (suma sobre listCustomCollections en su sede): los
+  // bytes de una colección en vuelo son reales y cuentan.
+  const collections = (await listCustomCollections()).filter((c) => c.importComplete);
   // B-2: los avisos persistidos se componen una sola vez,
   // con los ids de las filas, y cada fila lleva los suyos.
   const warningsById = await listImportWarnings(collections.map((c) => c.id));
+  // Unidad 19: el conjunto de saltados de la última pasada se
+  // lee una sola vez y cada fila cuenta los suyos.
+  const skippedIds = lastReembedSkipped();
   const rows: LibraryCollectionRow[] = [];
   for (const c of collections) {
-    const [docs, measured, vectors] = await Promise.all([
+    const [docs, measured, vectors, skippedCount] = await Promise.all([
       listCollectionDocFiles(c.id),
       measureCollectionStoredBytes(c.id).catch(() => -1),
       countCollectionVectors(c.id).catch(() => null),
+      countCollectionSkippedVectors(c.id, skippedIds).catch(() => 0),
     ]);
     rows.push({
       id: c.id,
@@ -83,6 +103,7 @@ export async function listLibraryCollections(): Promise<LibraryDocsData> {
       pageCount: c.pageCount,
       active: c.active,
       pendingVectors: vectors ? vectors.pending : 0,
+      skippedVectors: vectors ? skippedCount : 0,
       warnings: warningsById[c.id] ?? [],
       createdAt: c.createdAt,
       lastAccessed: c.lastAccessed,

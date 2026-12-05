@@ -124,16 +124,24 @@ export function planCoverage(
 /**
  * El coste estimado de un plan: sus pasadas a su presupuesto,
  * el contraste y la síntesis (la descomposición ya se gastó
- * al planear y no se cobra dos veces). El tiempo es el total
- * a la tasa dada. La ronda de huecos no se estima: es
- * condicional, y su techo va en la tabla de presupuestos.
+ * al planear y no se cobra dos veces), y el techo de la
+ * ronda de huecos cuando la clase la tiene. La estimación
+ * es el techo de la corrida, con la misma contabilidad que
+ * el total típico de la tabla de presupuestos: una ronda
+ * que puede correr no queda fuera de la cifra que la
+ * persona mira antes de gastar. El tiempo es el total a la
+ * tasa dada.
  */
 export function estimatePlanCost(
   budget: ResearchBudget,
   planSize: number,
   rateTokPerSec: number,
 ): { tokens: number; seconds: number } {
-  const tokens = planSize * budget.subAnswerTokens + budget.contrastTokens + budget.synthesisTokens;
+  const tokens =
+    planSize * budget.subAnswerTokens +
+    budget.contrastTokens +
+    budget.synthesisTokens +
+    (budget.gapRounds > 0 ? budget.gapSubQuestions * budget.subAnswerTokens : 0);
   return { tokens, seconds: Math.round(tokens / Math.max(rateTokPerSec, 0.01)) };
 }
 
@@ -163,7 +171,12 @@ export async function researchScopeCounts(): Promise<Record<RetrievalScope, numb
   try {
     const db = await getDb();
     const row = await db.getFirstAsync<{ n: number }>(
-      "SELECT COUNT(DISTINCT doc_id) AS n FROM chunks",
+      `SELECT COUNT(*) AS n FROM (
+         SELECT DISTINCT c.collection_id, c.doc_id
+         FROM chunks c
+         JOIN custom_collections cc ON cc.id = c.collection_id
+         WHERE cc.active = 1 AND cc.import_complete = 1
+       )`,
     );
     documents = row?.n ?? 0;
   } catch {

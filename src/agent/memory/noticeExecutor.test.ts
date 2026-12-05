@@ -37,11 +37,14 @@ import { buildToolHandlers } from "../tools/handlers.js";
 import { createEvent } from "./calendarStore.js";
 import { createContact } from "./contactStore.js";
 import {
+  advanceAfterFire,
   armNotice,
   getNotice,
   listArmed,
   listMissed,
+  markMissed,
   runNoticePass,
+  snoozeNotice,
   toBaseLocal,
   type Notice,
 } from "./noticeStore.js";
@@ -214,5 +217,71 @@ describe("E7 paso 5 · suelo del ejecutor", () => {
     const again = await advanceAfterFire(n.id, T.getTime());
     expect(again?.nextFireAt).toBe(new Date(2027, 5, 9, 9, 0).getTime());
     expect(await listArmed()).toHaveLength(1);
+  });
+});
+
+describe("Cura 18 de la ronda 2 · snooze_until se limpia en las transiciones terminales (H-20)", () => {
+  const H = 3_600_000;
+
+  it("el pospuesto dispara: la fila terminal queda sin snooze_until, también al cerrar la serie y al rearmar", async () => {
+    // El de una vez.
+    const once = await armNotice({
+      kind: "reminder",
+      body: { text: "Regar las plantas" },
+      baseLocal: toBaseLocal(T),
+      now: T.getTime(),
+    });
+    const snoozed = await snoozeNotice(once.id, T.getTime() + 30 * 60_000, T.getTime());
+    expect(snoozed?.state).toBe("snoozed");
+    expect(snoozed?.snoozeUntil).toBe(T.getTime() + 30 * 60_000);
+    const fired = await advanceAfterFire(once.id, T.getTime() + 30 * 60_000);
+    expect(fired?.state).toBe("fired");
+    expect(fired?.snoozeUntil).toBeNull();
+    expect((await getNotice(once.id))?.snoozeUntil).toBeNull();
+
+    // La serie que se cierra por su fin.
+    const series = await armNotice({
+      kind: "reminder",
+      body: { text: "Revisar el correo" },
+      baseLocal: toBaseLocal(T),
+      repeat: "day",
+      endsAt: T.getTime() + 12 * H,
+      now: T.getTime(),
+    });
+    await snoozeNotice(series.id, T.getTime() + 30 * 60_000, T.getTime());
+    const closed = await advanceAfterFire(series.id, T.getTime() + 30 * 60_000);
+    expect(closed?.state).toBe("fired");
+    expect(closed?.snoozeUntil).toBeNull();
+    expect((await getNotice(series.id))?.snoozeUntil).toBeNull();
+
+    // La serie que sigue armada: su snooze_until pasado
+    // tampoco queda sucio sobre la fila rearmada (la
+    // extensión que la prep dejó a la medición).
+    const rolling = await armNotice({
+      kind: "reminder",
+      body: { text: "Beber agua" },
+      baseLocal: toBaseLocal(T),
+      repeat: "day",
+      now: T.getTime(),
+    });
+    await snoozeNotice(rolling.id, T.getTime() + 30 * 60_000, T.getTime());
+    const rearmed = await advanceAfterFire(rolling.id, T.getTime() + 30 * 60_000);
+    expect(rearmed?.state).toBe("armed");
+    expect(rearmed?.snoozeUntil).toBeNull();
+    expect((await getNotice(rolling.id))?.snoozeUntil).toBeNull();
+  });
+
+  it("guarda · el pospuesto se pierde: missed y snooze_until limpio en la misma transición", async () => {
+    const n = await armNotice({
+      kind: "reminder",
+      body: { text: "Llamar al taller" },
+      baseLocal: toBaseLocal(T),
+      now: T.getTime(),
+    });
+    await snoozeNotice(n.id, T.getTime() + 30 * 60_000, T.getTime());
+    expect(await markMissed(n.id)).toBe(true);
+    const row = await getNotice(n.id);
+    expect(row?.state).toBe("missed");
+    expect(row?.snoozeUntil).toBeNull();
   });
 });

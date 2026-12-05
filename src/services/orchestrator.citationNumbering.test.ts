@@ -82,7 +82,7 @@ function scriptRun(
 ) {
   let researchCall = 0;
   generateMock.mockImplementation(async (opts: { prompt: string }) => {
-    if (opts.prompt.startsWith("Break this research question")) {
+    if (opts.prompt.startsWith("Split this research question")) {
       return subQuestions.join("\n");
     }
     if (opts.prompt.includes(SYNTH_MARKER)) return synthesis;
@@ -239,6 +239,22 @@ describe("R2 — integration: synthesis -> footnote render path", () => {
     expect(displayed).toContain("[3]");
     expect(out).toHaveLength(3);
     expect(out.map((r) => `${r.n}:${r.chunkId}`)).toEqual(["1:a1", "2:a2", "3:b1"]);
+  });
+
+  it("el marcador inventado en el andamiaje no se sirve (cura 10 de la ronda 8)", async () => {
+    scriptRun(
+      ["Did it ship?"],
+      ["Yes, shipped [1]."],
+      [[chunk("a1")]],
+      "See [99]. Yes, shipped [1]."
+    );
+    const result = await runDeepResearch("q", undefined, undefined, 200);
+    // «See [99].» es andamiaje (sin cita resoluble y sin
+    // sustancia): el juez final no lo juzga como afirmación,
+    // pero su marcador imposible se limpia antes de servir,
+    // como el juez hace con todas las demás frases.
+    expect(result.answer).not.toContain("[99]");
+    expect(result.answer).toContain("Yes, shipped [1]");
   });
 
   it("invented citations still cannot survive the render path", async () => {

@@ -26,9 +26,13 @@ import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { downloadPack } from "./packDownloader.js";
+import * as packDownloader from "./packDownloader.js";
+import { DownloadPaused } from "../core/download.js";
+import { LoadRefusal } from "../core/loadPath.js";
 import { setPacksDataDir } from "../models/dataDir.js";
+import { readImportedPacks, writeImportedPacks } from "../models/importedPacksRegistry.js";
 import { packFileState } from "../models/packTrust.js";
 import type { PackCatalogEntry } from "../models/packCatalog.js";
 
@@ -255,5 +259,320 @@ describe("packDownloader — el 206 que no continúa (F-PC75, asiento plegado)",
     expect(readFileSync(join(corpus, "fixture-pack.sqlite"))).toEqual(CB);
     const journal = JSON.parse(readFileSync(join(corpus, "pack-install-records.json"), "utf8"));
     expect(journal["fixture-pack"].sha256).toBe(sha256Hex(CB));
+  });
+});
+
+// ---------------------------------------------------------------------
+// RED-1: el salto atado al publicador. downloadPack pedía con
+// redirect: "follow", como el descargador de modelos: el salto
+// no cobraba su destino. La cura lo sigue a mano con la misma
+// atadura calculada del origen (github.com → 1 salto y solo a
+// release-assets.githubusercontent.com; huggingface.co → hasta
+// 3 dentro de su familia; otro origen → 0). Los paquetes del
+// catálogo viven en github.com: su cadena medida en el ACTO 0
+// es el salto único al CDN. Dos casos con el fetch sustituido
+// (el patrón de downloadAsset.test.ts) y el del tercer host
+// contra un servidor en loopback cuyo 302 salta a otro nombre
+// (localhost contra el origen 127.0.0.1).
+// ---------------------------------------------------------------------
+const GH_PACK_URL =
+  "https://github.com/Nido007-cmyk/Nido/releases/download/knowledge-packs-v7/nido-crisis.sqlite";
+const GH_PACK_CDN_LOCATION =
+  "https://release-assets.githubusercontent.com/github-production-release-asset/prueba";
+
+let red1PackFetchCalls: string[] = [];
+function stubFetchForRed1Pack(handler: (url: string, call: number) => Response): void {
+  red1PackFetchCalls = [];
+  vi.stubGlobal("fetch", async (url: unknown) => {
+    red1PackFetchCalls.push(String(url));
+    return handler(String(url), red1PackFetchCalls.length);
+  });
+}
+
+function publisherPackEntry(bytes: Buffer, sourceUrl: string): PackCatalogEntry {
+  return { ...entryFor(bytes), sourceUrl };
+}
+
+let red1Server: Server;
+let red1Base = "";
+let red1Port = 0;
+
+beforeAll(async () => {
+  red1Server = createServer((req, res) => {
+    if ((req.url ?? "").startsWith("/origen/")) {
+      res.writeHead(302, { Location: `http://localhost:${red1Port}/fixture-pack.sqlite` });
+      res.end();
+      return;
+    }
+    res.writeHead(200, { "Content-Length": V1.length });
+    res.end(V1);
+  });
+  // Sin host: todas las interfaces, para que el nombre
+  // localhost resuelva contra este mismo servidor.
+  await new Promise<void>((resolve) => red1Server.listen(0, resolve));
+  const address = red1Server.address();
+  red1Port = typeof address === "object" && address ? address.port : 0;
+  red1Base = `http://127.0.0.1:${red1Port}`;
+});
+afterAll(async () => {
+  await new Promise<void>((resolve) => red1Server.close(() => resolve()));
+});
+
+describe("packDownloader — RED-1: el salto atado al publicador", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("salto legítimo servido: el salto único al CDN de GitHub instala, verifica y asienta el diario", async () => {
+    stubFetchForRed1Pack((_url, call) => {
+      if (call === 1) {
+        return new Response(null, { status: 302, headers: { location: GH_PACK_CDN_LOCATION } });
+      }
+      return new Response(V1 as never, { status: 200 });
+    });
+    const entry = publisherPackEntry(V1, GH_PACK_URL);
+    const result = await downloadPack(entry);
+    expect(result.bytes).toBe(V1.length);
+    expect(red1PackFetchCalls).toHaveLength(2);
+    expect(red1PackFetchCalls[1]).toBe(GH_PACK_CDN_LOCATION);
+    expect(readFileSync(join(corpus, "fixture-pack.sqlite"))).toEqual(V1);
+    const journal = JSON.parse(readFileSync(join(corpus, "pack-install-records.json"), "utf8"));
+    expect(journal["fixture-pack"].sha256).toBe(sha256Hex(V1));
+  });
+
+  it("segundo salto rechazado: el tope de GitHub es 1 y el rechazo lo nombra; ni final, ni .part, ni diario", async () => {
+    stubFetchForRed1Pack(() =>
+      new Response(null, { status: 302, headers: { location: GH_PACK_CDN_LOCATION } }),
+    );
+    const entry = publisherPackEntry(V1, GH_PACK_URL);
+    const err = await downloadPack(entry).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LoadRefusal);
+    expect((err as Error).message).toMatch(/at most 1 hop/);
+    expect(red1PackFetchCalls).toHaveLength(2);
+    expect(existsSync(join(corpus, "fixture-pack.sqlite"))).toBe(false);
+    expect(existsSync(join(corpus, "fixture-pack.sqlite.part"))).toBe(false);
+    expect(existsSync(join(corpus, "pack-install-records.json"))).toBe(false);
+  });
+
+  it("tercer host, rechazado antes de escribir: el 302 a otro nombre no se sigue; ni final, ni .part, ni diario", async () => {
+    const entry = publisherPackEntry(V1, `${red1Base}/origen/fixture-pack.sqlite`);
+    await expect(downloadPack(entry)).rejects.toBeInstanceOf(LoadRefusal);
+    expect(existsSync(join(corpus, "fixture-pack.sqlite"))).toBe(false);
+    expect(existsSync(join(corpus, "fixture-pack.sqlite.part"))).toBe(false);
+    expect(existsSync(join(corpus, "pack-install-records.json"))).toBe(false);
+  });
+});
+
+describe("Cura 19 de la ronda 2 · el tope en vuelo VA-10 (H-21)", () => {
+  it("el cuerpo sin fin: la descarga corta en vuelo, nombra el tope y no queda .part", async () => {
+    const good = Buffer.from("contenido del paquete bueno. ".repeat(128)); // 3712 bytes
+    const entry = entryFor(good);
+    // El publicador sirve el cuerpo declarado y SIGUE:
+    // 200 KB en trozos, muy por encima del pin.
+    handler = (_url, _range, res) => {
+      res.writeHead(200, { "Content-Type": "application/octet-stream" });
+      res.on("error", () => undefined);
+      let sent = 0;
+      const chunk = Buffer.alloc(1024, 65);
+      const timer = setInterval(() => {
+        if (res.destroyed || res.writableEnded) {
+          clearInterval(timer);
+          return;
+        }
+        sent += chunk.length;
+        res.write(chunk);
+        if (sent >= 200 * 1024) {
+          clearInterval(timer);
+          res.end();
+        }
+      }, 2);
+      res.on("close", () => clearInterval(timer));
+    };
+    await expect(downloadPack(entry)).rejects.toThrow(/more bytes than the \d+ the catalog declares/);
+    expect(existsSync(join(corpus, "fixture-pack.sqlite.part"))).toBe(false);
+    expect(existsSync(join(corpus, "fixture-pack.sqlite"))).toBe(false);
+  });
+
+  it("guarda · el cuerpo exacto, también reanudando: descarga, verifica y renombra como hoy", async () => {
+    const { writeFileSync } = await import("node:fs");
+    const good = Buffer.from("segundo paquete bueno, con su cuerpo exacto. ".repeat(96));
+    const entry = entryFor(good);
+    handler = serveBytes(good);
+    // La mitad ya está en el .part: la reanudación la continúa.
+    writeFileSync(join(corpus, "fixture-pack.sqlite.part"), good.subarray(0, Math.floor(good.length / 2)));
+    const r = await downloadPack(entry);
+    expect(r.bytes).toBe(good.length);
+    expect(r.resumedFrom).toBe(Math.floor(good.length / 2));
+    expect(existsSync(join(corpus, "fixture-pack.sqlite"))).toBe(true);
+    expect(existsSync(join(corpus, "fixture-pack.sqlite.part"))).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ronda 13 · H-3: la descarga de un paquete se detiene al bloquear la
+// bóveda EN FORMA DE PAUSA. Gobierno: PREP-CURAS-CAZA-POST-E12-13.md §4.
+// La señal de la llamante y la compuerta del módulo se componen en un
+// controlador por descarga; la pausa deja el .part intacto y sin
+// diario, y el desarme devuelve la vía entera (la reanudación por
+// Range cierra el paquete como siempre).
+// ---------------------------------------------------------------------------
+
+/** Sirve el cuerpo entero a gotas, con la firma de los
+ * servidores de esta batería (url, range, res): honra Range
+ * como serveBytes y deja la transferencia en vuelo el
+ * tiempo que el caso necesita. */
+function serveSlow(bytes: Buffer, chunkBytes = 1024, delayMs = 20) {
+  return (_url: string, range: string | null, res: import("node:http").ServerResponse) => {
+    let start = 0;
+    if (range) {
+      start = Number(range.replace("bytes=", "").split("-")[0]);
+      res.writeHead(206, {
+        "Content-Range": `bytes ${start}-${bytes.length - 1}/${bytes.length}`,
+      });
+    } else {
+      res.writeHead(200, { "Content-Length": bytes.length });
+    }
+    let offset = start;
+    const timer = setInterval(() => {
+      if (offset >= bytes.length) {
+        clearInterval(timer);
+        res.end();
+        return;
+      }
+      const next = Math.min(offset + chunkBytes, bytes.length);
+      res.write(bytes.subarray(offset, next));
+      offset = next;
+    }, delayMs);
+    res.on("close", () => clearInterval(timer));
+  };
+}
+
+const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function waitPartSize(partPath: string, min: number): Promise<number> {
+  const plazo = Date.now() + 15_000;
+  for (;;) {
+    try {
+      const size = statSync(partPath).size;
+      if (size >= min) return size;
+    } catch {
+      /* aún no existe */
+    }
+    if (Date.now() > plazo) throw new Error("el .part no creció a tiempo");
+    await sleepMs(25);
+  }
+}
+
+describe("descarga de paquetes · la pausa por bloqueo (ronda 13, H-3)", () => {
+  const BODY = Buffer.from(
+    "paquete de la pausa: su cuerpo exacto, servido a gotas. ".repeat(400),
+  );
+  const partPath = () => join(corpus, "fixture-pack.sqlite.part");
+  const finalPath = () => join(corpus, "fixture-pack.sqlite");
+
+  it("la señal de la llamante a mitad de transferencia: DownloadPaused y el .part queda intacto, sin diario", async () => {
+    const entry = entryFor(BODY);
+    handler = serveSlow(BODY);
+    const controller = new AbortController();
+    const pending = downloadPack(entry, { signal: controller.signal });
+    await waitPartSize(partPath(), 1);
+    controller.abort();
+    await expect(pending).rejects.toBeInstanceOf(DownloadPaused);
+    const size = statSync(partPath()).size;
+    expect(size).toBeGreaterThan(0);
+    expect(size).toBeLessThan(BODY.length);
+    expect(existsSync(finalPath())).toBe(false);
+    expect(existsSync(join(corpus, "pack-install-records.json"))).toBe(false);
+  });
+
+  it("la compuerta armada niega la salida antes de crear fichero alguno, sin pedir a la red", async () => {
+    const entry = entryFor(BODY);
+    handler = serveSlow(BODY);
+    packDownloader.pauseAllPackDownloads();
+    try {
+      const before = requests.length;
+      await expect(downloadPack(entry)).rejects.toBeInstanceOf(DownloadPaused);
+      expect(requests.length).toBe(before);
+      expect(existsSync(partPath())).toBe(false);
+      expect(existsSync(finalPath())).toBe(false);
+    } finally {
+      packDownloader.resumeAllPackDownloads();
+    }
+  });
+
+  it("tras el aborto y el desarme, la misma descarga reanuda por Range y cierra verificada", async () => {
+    const entry = entryFor(BODY);
+    const controller = new AbortController();
+    handler = serveSlow(BODY);
+    const pending = downloadPack(entry, { signal: controller.signal });
+    await waitPartSize(partPath(), 1);
+    controller.abort();
+    await expect(pending).rejects.toBeInstanceOf(DownloadPaused);
+    packDownloader.resumeAllPackDownloads();
+    handler = serveBytes(BODY);
+    const r = await downloadPack(entry);
+    expect(r.bytes).toBe(BODY.length);
+    expect(r.resumedFrom).toBeGreaterThan(0);
+    expect(readFileSync(finalPath())).toEqual(BODY);
+    const journal = JSON.parse(readFileSync(join(corpus, "pack-install-records.json"), "utf8")) as {
+      [id: string]: { sha256: string };
+    };
+    expect(journal["fixture-pack"]?.sha256).toBe(sha256Hex(BODY));
+  });
+
+  it("guarda: con la señal viva, una descarga con opts transfiere y cierra como sin opts", async () => {
+    const entry = entryFor(BODY);
+    handler = serveBytes(BODY);
+    const controller = new AbortController();
+    const r = await downloadPack(entry, { signal: controller.signal });
+    expect(r.bytes).toBe(BODY.length);
+    expect(readFileSync(finalPath())).toEqual(BODY);
+    expect(existsSync(partPath())).toBe(false);
+  });
+});
+
+describe("ronda 14 · H-6 · la retirada de catálogo borra también el asiento del registro", () => {
+  afterEach(() => {
+    rmSync(join(corpus, "imported-packs.json"), { force: true });
+  });
+
+  it("R1 · con asiento del registro bajo su nombre desnudo, la retirada lo borra además de todo lo que ya hace", async () => {
+    handler = serveBytes(V1);
+    const entry = entryFor(V1);
+    await downloadPack(entry);
+    // El estado que la puerta deja al importar los bytes del
+    // pin bajo su nombre de catálogo: fichero, asiento del
+    // diario y asiento del registro bajo el nombre desnudo.
+    await writeImportedPacks({
+      "fixture-pack.sqlite": {
+        origin: "nido",
+        sha256: sha256Hex(V1),
+        sizeBytes: V1.length,
+        name: "Fixture",
+        importedAt: "2026-11-28T00:00:00.000Z",
+      },
+    });
+    await packDownloader.removeCatalogPack(entry);
+    expect(existsSync(join(corpus, "fixture-pack.sqlite"))).toBe(false);
+    const journal = JSON.parse(readFileSync(join(corpus, "pack-install-records.json"), "utf8"));
+    expect(journal["fixture-pack"]).toBeUndefined();
+    // Hoy el asiento del registro queda: rojo.
+    expect(await readImportedPacks()).toEqual({});
+  });
+
+  it("V1 · sin asiento del registro, la retirada deja intactos los asientos de otros nombres y no escribe un registro nuevo", async () => {
+    handler = serveBytes(V1);
+    const entry = entryFor(V1);
+    await downloadPack(entry);
+    const other = {
+      origin: "salvora" as const,
+      sha256: sha256Hex(V2),
+      sizeBytes: V2.length,
+      name: "Otro",
+      importedAt: "2026-11-28T00:00:00.000Z",
+    };
+    await writeImportedPacks({ "otro.sqlite": other });
+    await packDownloader.removeCatalogPack(entry);
+    expect(await readImportedPacks()).toEqual({ "otro.sqlite": other });
   });
 });

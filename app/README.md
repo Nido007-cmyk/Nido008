@@ -1,15 +1,21 @@
-# Electron + TypeScript + React + Vite + `node-llama-cpp`
-This template provides a minimal setup to get an Electron app working with TypeScript and `node-llama-cpp`, React with TypeScript for the renderer, and some ESLint rules.
+# NIDO PC · la app de escritorio
 
-## Get started
-Install node modules and download the model files used by `node-llama-cpp`:
+Esta carpeta es la carcasa Electron de NIDO PC. El README del
+proyecto vive en la raíz del repositorio:
+[../README.md](../README.md); su sección «Instalación /
+Installation» trae la instalación, la verificación por huella
+y el aviso de SmartScreen. La arquitectura vive en
+[../ARQUITECTURA.md](../ARQUITECTURA.md).
+
+Para trabajar en esta carpeta:
+
 ```bash
 npm install
+npm run build:vite   # compila el núcleo y el renderizador
+npm run dist:dir     # empaqueta la app (directorio)
+npm run bench        # el banco de la carcasa
+npm run hardening    # la suite de endurecimiento
 ```
 
-Start the project:
-```bash
-npm start
-```
-
-> Generated using `npm create node-llama-cpp@latest` ([learn more](https://node-llama-cpp.withcat.ai/guide/))
+No hay `npm start`: la app se ejecuta desde el paquete
+construido, como la usa la persona que la instala.

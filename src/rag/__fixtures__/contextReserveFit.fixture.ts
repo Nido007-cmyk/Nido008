@@ -108,11 +108,11 @@ export const MODEL_CATALOG: MobileCatalogEntry[] = [
     // GQA with 2 KV heads, head dim 128. Declared so estimateContextBytes
     // uses this model's real architecture instead of the fallback.
     arch: { nLayer: 28, nKvHeads: 2, headDim: 128 },
-    // Real-device Phase 9 test ("whats up?" -> a long, rambling,
-    // free-associated multi-question response) traced to the app's
-    // hand-built "Question: ...\n\nAnswer:" prompt shape being outside
-    // Qwen2.5-Instruct's own fine-tuned ChatML template — see
-    // routing/types.ts's ModelCapabilities.usesChatTemplate doc comment.
+    // Traced in the Phase 9 real-device test ("whats up?" -> a long,
+    // rambling, free-associated response asking several questions at
+    // once): the cause was the app's hand-built "Question: ...\n\nAnswer:"
+    // prompt shape, which sits outside the ChatML template Qwen2.5-
+    // Instruct was fine-tuned on; see the ModelCapabilities.usesChatTemplate note in routing/types.ts.
     capabilities: { roles: ["fast"], usesChatTemplate: true, sampling: { topP: 0.8, topK: 20 } },
   },
   {

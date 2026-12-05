@@ -258,6 +258,18 @@ CREATE TABLE IF NOT EXISTS agent_action_log (
   undone INTEGER NOT NULL DEFAULT 0
 );
 
+-- Registro de red (D-8): cada petición de red del propio app,
+-- en la forma cerrada de la letra (tipo, destino saneado, bytes,
+-- hora y resultado; nunca contenido). La fila lleva la entrada
+-- como JSON validado al leer; el tope de 500 lo poda el almacén
+-- en cada append. Vive en esta base: el borrado total se lo lleva
+-- con ella, sin gancho propio.
+CREATE TABLE IF NOT EXISTS network_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL,
+  entry TEXT NOT NULL
+);
+
 -- Learned skills store
 CREATE TABLE IF NOT EXISTS learned_skills (
   name TEXT PRIMARY KEY,

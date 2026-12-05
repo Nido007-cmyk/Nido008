@@ -126,7 +126,3 @@ export async function withNativeLoadGate<T>(task: () => Promise<T>): Promise<T> 
   }
 }
 
-/** ¿Hay una carga de motor en vuelo (o encolada) ahora mismo? */
-export function isNativeLoadGateTaken(): boolean {
-  return loadHolders > 0;
-}

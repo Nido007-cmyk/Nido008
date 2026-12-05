@@ -69,9 +69,12 @@ function harness() {
 }
 
 describe("O-1 · open_app retirada del catálogo de PC (forma A)", () => {
-  it("el manifiesto no contiene open_app y el catálogo queda en 25", () => {
+  it("el manifiesto no contiene open_app y el catálogo queda en 26", () => {
+    // Sucesión E14: el catálogo crece a 26 con find_help_nearby
+    // (la herramienta de la capa de lugares); open_app sigue
+    // retirada, que es lo que este caso guarda.
     expect(LOCAL_TOOLS.map((t) => t.name)).not.toContain("open_app");
-    expect(LOCAL_TOOLS).toHaveLength(25);
+    expect(LOCAL_TOOLS).toHaveLength(26);
   });
 
   it("ningún handler construido responde a open_app", () => {

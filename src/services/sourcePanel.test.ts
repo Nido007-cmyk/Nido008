@@ -51,6 +51,7 @@ import { retrieve } from "../rag/retrieve.js";
 import { buildEvidenceCard } from "../rag/evidenceCard.js";
 import { stripInvalidCitations } from "../rag/grounding.js";
 import {
+  listCollectionChunks,
   resetDatabase,
   setKnowledgeDbDekProvider,
   setKnowledgeDbDir,
@@ -134,6 +135,39 @@ describe("D-1 · la cita dice la página del fragmento que sostuvo la respuesta"
     const panel = await sourcePanelData(chunks[0], "es");
     expect(panel.pageHeader).toBeNull();
     expect(panel.pageText).toBeNull();
+  }, 60_000);
+});
+
+describe("ronda 15 · H-5: el panel nombra la colección cuando el título colisiona", () => {
+  it("dos colecciones con documentos del mismo título: el panel etiqueta el fragmento con su colección", async () => {
+    const a = await importDocuments(
+      [write("Informe.pdf", makePdf(["La presion de la caldera del edificio norte es de dos bares."]))],
+      "Informes 2024",
+    );
+    await importDocuments(
+      [write("Informe.pdf", makePdf(["El balance del ejercicio cierra con superavit en el edificio sur."]))],
+      "Informes 2025",
+    );
+    const rows = await listCollectionChunks(a.id);
+    expect(rows.length).toBeGreaterThan(0);
+    const panel = await sourcePanelData(
+      { title: rows[0].title, page: rows[0].page, docId: rows[0].doc_id, collectionId: a.id },
+      "es",
+    );
+    expect(panel.label).toBe("Informe · Informes 2024 · pág. 1");
+  }, 60_000);
+
+  it("título único en la base: la etiqueta es la de hoy", async () => {
+    const a = await importDocuments(
+      [write("Unico.pdf", makePdf(["Documento sin gemelo en ninguna otra coleccion del aparato."]))],
+      "Colección única",
+    );
+    const rows = await listCollectionChunks(a.id);
+    const panel = await sourcePanelData(
+      { title: rows[0].title, page: rows[0].page, docId: rows[0].doc_id, collectionId: a.id },
+      "es",
+    );
+    expect(panel.label).toBe("Unico · pág. 1");
   }, 60_000);
 });
 

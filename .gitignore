@@ -1,29 +1,14 @@
-# NIDO PC: ficheros generados, locales o sensibles. Nada de esto
-# entra en el repo público.
-
-# Dependencias y salidas de construcción
 node_modules/
-app/node_modules/
-app/dist/
-app/out/
-dist/
-out/
-release/
-*.tsbuildinfo
-
-# Modelos y pesos: jamás se redistribuyen
 /models/
-*.gguf
-
-# Secretos y material de firma
-.env
-.env.*
-*.pem
-*.key
-*.p12
-keystores/
-
-# Datos locales, bancos y registros de ejecución
-app/bench-results/
-src/eval/blind-results/
+dist/
 *.log
+app/release-bench/
+resultados-*.json
+.tmp-vitest/
+.tmp-apertura/
+app/bench-results/instance/ventanax
+app/bench-results/canary.txt
+app/bench-results/strace-outbound.txt
+.ref/
+fotos/
+modelos/

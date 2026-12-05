@@ -81,6 +81,15 @@ export default {
         : {}),
     icon: "./public/app-icon.png",
 
+    // El registro del protocolo nido:// (partida de E12 heredada
+    // de E11): el instalador registra la asociación del protocolo
+    // a la app y la retira al desinstalar, con la misma política
+    // de datos firmada para el resto de la instalación; el guion
+    // de desinstalación de la cura C-3 la retira además en
+    // expreso. El mecanismo (recibir y enrutar el enlace) es de
+    // la carcasa y llega probado en el banco.
+    protocols: [{name: "NIDO", schemes: ["nido"]}],
+
     async afterPack(context) {
         // Fusibles de Electron (SEGURIDAD-PC §5.6), volcados en el
         // binario empaquetado en cada construcción: la suite de
@@ -179,11 +188,20 @@ export default {
             // (CARCASA-BANCO-FUERA); en sabor banco viaja entera.
             ...(buildFlavor === "bench" ? [] : ["!dist-electron/bench.js"]),
             "!node_modules/node-llama-cpp/bins/**/*",
-            "node_modules/node-llama-cpp/bins/${os}-${arch}*/**/*",
+            // El dirimen de la GPU de E12 (c1): a cada familia
+            // viajan solo dos formas exactas, la base y la de
+            // Vulkan. La familia CUDA (el paquete -cuda y su
+            // copia -cuda-ext) queda fuera, nombrada: con el
+            // globo anterior entraban 624.888.906 B de más en
+            // el paquete desempaquetado.
+            "node_modules/node-llama-cpp/bins/${os}-${arch}/**/*",
+            "node_modules/node-llama-cpp/bins/${os}-${arch}-vulkan/**/*",
             "!node_modules/node-llama-cpp/llama/localBuilds/**/*",
-            "node_modules/node-llama-cpp/llama/localBuilds/${os}-${arch}*/**/*",
+            "node_modules/node-llama-cpp/llama/localBuilds/${os}-${arch}/**/*",
+            "node_modules/node-llama-cpp/llama/localBuilds/${os}-${arch}-vulkan/**/*",
             "!node_modules/@node-llama-cpp/*/bins/**/*",
-            "node_modules/@node-llama-cpp/${os}-${arch}*/bins/**/*",
+            "node_modules/@node-llama-cpp/${os}-${arch}/bins/**/*",
+            "node_modules/@node-llama-cpp/${os}-${arch}-vulkan/bins/**/*",
             // La misma forma para los prebuilds de la base cifrada
             // (cura F-E6-BUILD, segundo filo): el paquete npm trae
             // los .node de todas las plataformas y la verificación
@@ -252,7 +270,40 @@ export default {
         oneClick: false,
         perMachine: false,
         allowToChangeInstallationDirectory: true,
-        deleteAppDataOnUninstall: true
+        // La política de datos al desinstalar (E12, firmada):
+        // el constructor no borra datos por su cuenta ni en
+        // silencio. Qué se borra lo decide la página del
+        // guion de desinstalación (build/uninstall-data.nsh,
+        // cura C-3) contra la carpeta declarada, con los
+        // defectos escritos de la política para el modo /S.
+        deleteAppDataOnUninstall: false,
+        // El icono del instalador y del desinstalador, expreso
+        // (forma B del censo de marca): el mismo activo que el
+        // icono de la app, el maestro dorado de 1024 en
+        // public/app-icon.png, para que instalador, app y
+        // desinstalador sirvan el mismo fichero y la herencia
+        // deje de ser implícita. En estas dos ranuras el
+        // constructor pasa la ruta tal cual a makensis, y el
+        // makensis del paquete vigente se estrella con
+        // cualquier PNG como icono (probado en la etapa con
+        // el maestro, su RGBA y el salvia): las claves quedan
+        // expresas sobre el mismo activo dorado en su forma
+        // .ico, el fichero build/app-icon.ico construido
+        // desde el maestro y censado en la prep de la etapa.
+        installerIcon: "./build/app-icon.ico",
+        uninstallerIcon: "./build/app-icon.ico",
+        // Los idiomas del instalador (E12): la página de datos
+        // del desinstalador se enseña en el idioma del sistema
+        // entre los tres de la casa, con en_US declarado primero
+        // (cura J-1 de §B-258): en un sistema que no es es/en/pt
+        // el repliegue de NSIS cae en el inglés gobernado de la
+        // casa, no en el primer idioma de la lista.
+        installerLanguages: ["en_US", "es_ES", "pt_BR"],
+        // El guion de la página de datos del desinstalador
+        // (cura C-3): implementa la política firmada contra
+        // la carpeta declarada. Su texto entero vive en el
+        // fichero citado; esta clave es parte del cobro.
+        include: "build/uninstall-data.nsh"
     },
     linux: {
         target: [{

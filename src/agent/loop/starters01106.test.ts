@@ -314,38 +314,18 @@ const RESUMEN_CRECIDO =
   "- El usuario usa un tono conciso y directo.";
 
 describe("E · la lista entera de ejemplos del app contra la conversación crecida", () => {
-  const STARTER_KIND = { reminder: "reminderStarter", note: "noteStarter", message: "messageStarter" } as const;
   const LOCALES = [
     ["es", esJson],
     ["en", enJson],
     ["pt", ptJson],
   ] as const;
 
-  it.each(LOCALES.map(([lang]) => [lang] as const))(
-    "las 4 sugerencias de %s: las de herramienta se capturan y ninguna muere en el ensamblado fijo a 1024",
-    (lang) => {
-      const json = LOCALES.find(([l]) => l === lang)![1] as typeof esJson;
-      const s = json.chatScreen.suggestions;
-      const personality = getPersonality("succinct");
-      for (const key of ["reminder", "note", "documents", "message"] as const) {
-        const prompt = s[key].prompt;
-        if (key === "reminder" || key === "note" || key === "message") {
-          const a = extractToolAction(prompt, NOW);
-          expect(a?.kind, `${lang}/${key}`).toBe(STARTER_KIND[key]);
-        }
-        // Documentos no es una orden de herramienta: su turno es el de
-        // la vía de conocimiento, y lo que se le exige es no morir.
-        expect(
-          () =>
-            assembleChatMessages(prompt, [], personality.systemPrompt, { summary: RESUMEN_CRECIDO, turns: TURNOS_CRECIDOS }, personality.styleReminder, false, {
-              nCtx: 1024,
-              reserveGeneration: 512,
-            }),
-          `${lang}/${key}`,
-        ).not.toThrow();
-      }
-    },
-  );
+  // E13 (2026-11-26): el caso que corría las 4 sugerencias de
+  // chatScreen.suggestions (es/en/pt) retiró con esa letra en la
+  // apertura de la letra muerta: era letra del móvil que ninguna
+  // superficie de PC pinta (la lista viva de ejemplos de PC es la
+  // del carrusel, que el caso de abajo sigue ejerciendo entera
+  // contra los mismos extractores y el mismo ensamblado).
 
   it("los ejemplos del carrusel (es/en/pt) tampoco mueren en el ensamblado fijo a 1024", () => {
     const personality = getPersonality("succinct");

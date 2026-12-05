@@ -5,7 +5,7 @@
  */
 
 import { createReadStream } from "node:fs";
-import { open, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { extractPdfPages, PdfTextError, type PaginaTexto } from "./pdfText.js";
 import {
   CHUNK_CHARS,
@@ -22,9 +22,11 @@ import {
   insertChunk,
   insertChunkWithoutEmbedding,
   createCustomCollection,
+  markCustomCollectionComplete,
   measureCollectionStoredBytes,
   setCustomCollectionSizeBytes,
   deleteCustomCollection,
+  deleteIncompleteCollections,
   deleteOrphanCollectionChunks,
   setCustomCollectionActive,
   listCustomCollections,
@@ -43,6 +45,10 @@ import {
   StoredImportWarning,
 } from "../rag/db.js";
 import { enforceStorageBudget, DEFAULT_DOC_STORAGE_BUDGET_BYTES } from "../rag/docStorageBudget.js";
+// Porte del lote 0.1.133 del móvil (hallazgo 2; auditoría
+// de Claude a PC, F-07): el título de un documento
+// importado se sanea al importar, como en el móvil.
+import { sanitizeUntrustedTitle } from "../agent/policy/policyEngine.js";
 import { sha256Hex } from "../models/sha256.js";
 
 /**
@@ -67,9 +73,6 @@ export interface PickedDocumentFile {
 /** El selector del sistema, registrado por la carcasa (null = sin selección). */
 export type DocumentPickerFn = () => Promise<PickedDocumentFile[] | null>;
 let documentPicker: DocumentPickerFn | null = null;
-export function setDocumentPicker(fn: DocumentPickerFn | null): void {
-  documentPicker = fn;
-}
 
 /** La salida de una exportación (guardar como / compartir del sistema), registrada por la carcasa. */
 export type CollectionShareFn = (path: string, collection: CustomCollection) => Promise<void>;
@@ -86,15 +89,19 @@ export function setImportCacheDirProvider(fn: ImportCacheDirProvider | null): vo
 }
 
 /**
- * User-supplied document import for the local knowledge base (Settings >
- * Knowledge Base > Import Documents). Formats:
+ * La importación de documentos que la persona trae a su
+ * base local (Ajustes > Base de conocimiento > Importar
+ * documentos). Formatos:
  *
- * - .txt / .md: read as plain text.
- * - .csv: naive comma-split per line (no quoted-field escaping) - fine for
- *   simple exports, not a full CSV parser.
- * - .json: if it matches the same {title, source, body}[] shape used by the
- *   app's own downloadable corpus packs (assets/corpus/*.json), each entry
- *   is imported as its own doc; otherwise the whole file is chunked as text.
+ * - .txt / .md: se leen como texto plano.
+ * - .csv: corte ingenuo por comas, línea a línea (sin
+ *   escape de campos entrecomillados): vale para
+ *   exportaciones sencillas, no es un parser CSV completo.
+ * - .json: si trae la forma {title, source, body}[] de
+ *   los paquetes de corpus descargables de la propia app
+ *   (assets/corpus/*.json), cada entrada entra como su
+ *   propio documento; si no, el fichero entero se trocea
+ *   como texto.
  * - .pdf: embedded/selectable text via the pdfText contract (in PC,
  *   pdfjs-dist packaged locally, no network). Scanned pages (the
  *   whole PDF, or loose pages inside a mixed one) go through OCR
@@ -108,7 +115,6 @@ export function setImportCacheDirProvider(fn: ImportCacheDirProvider | null): vo
  *   Password-protected PDFs are rejected with a clear error rather
  *   than attempted.
  */
-
 
 export const SUPPORTED_MIME_TYPES = [
   "text/plain",
@@ -198,11 +204,12 @@ function tooManyChunks(count: number): DocImportError {
 }
 
 function csvToText(raw: string): string {
-  return raw
-    .split(/\r?\n/)
-    .filter((line) => line.trim().length > 0)
-    .map((line) => line.split(",").join(" | "))
-    .join("\n");
+  const lines: string[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    if (line.trim().length === 0) continue;
+    lines.push(line.split(",").join(" | "));
+  }
+  return lines.join("\n");
 }
 
 type ParsedDoc = {
@@ -262,6 +269,20 @@ interface ImportSink {
    * el mensaje sobrevivían a ninguna superficie.
    */
   ocrErrorByName: Map<string, { code: string; message: string }>;
+  /**
+   * Ronda 15 (H-3): las páginas escaneadas que el tope de OCR
+   * dejó sin leer, por nombre de fichero, con sus dos números
+   * (leídas / total). El aviso es sobre páginas no leídas, no
+   * sobre texto no encontrado: se anota haya vuelto el OCR
+   * con texto o vacío.
+   */
+  ocrTruncatedByName: Map<string, { read: number; total: number }>;
+  /**
+   * Ronda 15 (H-4): los ficheros cuyo desenlace fue el tope
+   * de píxeles de la imagen, no un reconocimiento que falló.
+   * Se anotan aparte para que su aviso lleve su propia razón.
+   */
+  oversizedImageNames: string[];
 }
 
 /** Tope del mensaje de error de OCR que se conserva: el del módulo nativo, sin contenido del usuario. */
@@ -277,6 +298,10 @@ function noteOcrFailure(sink: ImportSink | undefined, filename: string, e: unkno
   const code = e instanceof OcrError ? e.code : "OCR_FAILED";
   const message = (e instanceof Error ? e.message : String(e)).slice(0, OCR_ERROR_MESSAGE_MAX);
   sink.ocrErrorByName.set(filename, { code, message });
+  // Ronda 15 (H-4): el tope de píxeles se anota en su lista
+  // propia — importWarningFor la consulta antes que la rama
+  // ocrFailed, porque el desenlace del fichero es el tope.
+  if (code === "IMAGE_TOO_MANY_PIXELS") sink.oversizedImageNames.push(filename);
 }
 
 /**
@@ -299,13 +324,29 @@ export type ImportWarningReason =
   /** C-06: el contenido ya vive en la biblioteca y no ha entrado. */
   | "alreadyImported"
   /** C-06: el contenido entra, pero es casi igual a un documento ya presente. */
-  | "similarImported";
+  | "similarImported"
+  /** Ronda 15 (H-3): el tope de OCR dejó páginas escaneadas sin leer; el aviso lleva sus dos números. */
+  | "ocrTruncated"
+  /** Ronda 15 (H-4): la imagen pasa del tope de píxeles y su texto no se intentó leer. */
+  | "imageTooManyPixels"
+  /** Segunda auditoría (F-21): el fichero pasa del tope de tamaño. Esta razón
+   * nace solo en la respuesta del canal de importación por ficheros (la tanda
+   * sin nombre): una llamada del importador lo lanza como error, nunca lo
+   * persiste como aviso. */
+  | "tooLarge"
+  /** Segunda auditoría (F-21): la colección pasaría del tope de trozos; misma sede que tooLarge. */
+  | "tooManyChunks"
+  /** Segunda auditoría (F-21): el PDF escaneado sin OCR disponible; misma sede que tooLarge. */
+  | "scannedNoOcr";
 
 export interface ImportWarning {
   name: string;
   reason: ImportWarningReason;
   ocrCode?: string;
   ocrMessage?: string;
+  /** Ronda 15 (H-3): las páginas escaneadas leídas y las que había, cuando la razón es ocrTruncated. */
+  pagesRead?: number;
+  pagesTotal?: number;
   /**
    * C-06 (alreadyImported/similarImported): la colección donde el
    * documento ya vive. Ausente cuando la única copia está en la
@@ -324,12 +365,32 @@ export interface ImportWarning {
 export interface ImportedCollection extends CustomCollection {
   importWarnings: ImportWarning[];
   /**
+   * Ronda 15 (H-2): los nombres de las colecciones que la
+   * pasada de presupuesto posterior a esta importación
+   * expulsó para hacer sitio, en el orden en que la
+   * expulsión las retiró; vacío cuando no hubo ninguna.
+   * Hasta esta cura el resultado de enforceStorageBudget se
+   * descartaba entero y la expulsión era invisible.
+   */
+  evictedNames: string[];
+  /**
    * C-06, caso 1 con el lote entero: todo documento con contenido
    * ya vivía en la biblioteca, así que NO se ha creado colección
    * alguna y esta es la que ya guarda el primer duplicado. No es un
    * error: la tarjeta ofrece «importar de todos modos» en el momento.
    */
   duplicateImport?: boolean;
+  /**
+   * A-U4 (el hallazgo ALTA de la auditoría de usuario): la
+   * importación entró degradada porque el motor no tenía su
+   * modelo cargado («model not loaded»): los trozos viven en
+   * FTS y la búsqueda por significado queda pendiente hasta
+   * que el modelo de búsqueda se descargue y el completado
+   * de fondo (pieza 5) los incruste. Solo lo levanta esa
+   * rama: la vía «native embedding unavailable» es propiedad
+   * del build, no un fichero descargable, y no lo levanta.
+   */
+  searchPending: boolean;
 }
 
 /** Opciones extra de una importación (C-06). */
@@ -348,6 +409,11 @@ function importWarningFor(name: string, sink: ImportSink): ImportWarning {
   if (rejectedUnsupported) return { name, reason: "unsupported" };
   const rejectedPdf = sink.rejectedPdfByName.get(name);
   if (rejectedPdf) return { name, reason: rejectedPdf };
+  // Ronda 15 (H-4): el tope de píxeles manda sobre la rama de
+  // OCR fallido — el fichero también está en ocrFailedNames
+  // (su rechazo pasó por noteOcrFailure), pero su desenlace
+  // es el tope, no un reconocimiento que falló.
+  if (sink.oversizedImageNames.includes(name)) return { name, reason: "imageTooManyPixels" };
   if (sink.ocrFailedNames.includes(name)) {
     const detail = sink.ocrErrorByName.get(name);
     return {
@@ -361,6 +427,24 @@ function importWarningFor(name: string, sink: ImportSink): ImportWarning {
   return { name, reason: "noText" };
 }
 
+/**
+ * Ronda 15 (H-3): la forma guardada de un aviso. La
+ * persistencia no gana columnas: el aviso ocrTruncated lleva
+ * sus dos números en el `detail` con la forma «30/45»,
+ * compuesta aquí, y listImportWarnings los descompone al
+ * leer — el vocabulario cerrado vive en el importador y
+ * db.ts sigue opaco, como su StoredImportWarning declara.
+ */
+function toStoredWarnings(warnings: readonly ImportWarning[]): StoredImportWarning[] {
+  return warnings.map((w) => {
+    if (w.reason === "ocrTruncated" && w.pagesRead != null && w.pagesTotal != null) {
+      const { pagesRead: _read, pagesTotal: _total, ...rest } = w;
+      return { ...rest, detail: `${w.pagesRead}/${w.pagesTotal}` };
+    }
+    return w;
+  });
+}
+
 /** H-11: los avisos persistidos de unas colecciones, leídos de la base. */
 export async function listImportWarnings(
   collectionIds: readonly string[]
@@ -368,7 +452,21 @@ export async function listImportWarnings(
   const stored = await listImportWarningsInDb(collectionIds);
   const out: Record<string, ImportWarning[]> = {};
   for (const [id, warnings] of Object.entries(stored)) {
-    out[id] = warnings.map((w) => ({ ...w, reason: w.reason as ImportWarningReason }));
+    out[id] = warnings.map((w) => {
+      const base: ImportWarning = { ...w, reason: w.reason as ImportWarningReason };
+      // Ronda 15 (H-3): el detail «leídas/total» de un aviso
+      // ocrTruncated se descompone en sus dos campos y no
+      // viaja como detail — era la codificación, no un dato.
+      if (base.reason === "ocrTruncated" && base.detail) {
+        const m = /^(\d+)\/(\d+)$/.exec(base.detail);
+        if (m) {
+          delete base.detail;
+          base.pagesRead = Number(m[1]);
+          base.pagesTotal = Number(m[2]);
+        }
+      }
+      return base;
+    });
   }
   return out;
 }
@@ -492,7 +590,11 @@ export async function ensureImportFingerprintRegistry(opts?: {
     if (await getMetaValue(REGISTRY_MARK_KEY)) return;
     const writeOpts =
       opts?.lifecycleEpoch != null ? { lifecycleEpoch: opts.lifecycleEpoch } : undefined;
-    const collections = await listCustomCollections();
+    // Ronda 15 (H-1): el registro salta las colecciones
+    // incompletas — huellar el cuerpo parcial de una
+    // importación muerta envenenaría la identidad (su prefijo
+    // pasaría por el documento) aunque el resolvedor fallara.
+    const collections = (await listCustomCollections()).filter((c) => c.importComplete);
     const createdAtById = new Map(collections.map((c) => [c.id, c.createdAt]));
     const existing = await listAllCollectionDocFingerprints();
     const have = new Set(existing.map((r) => `${r.collectionId}${r.docId}`));
@@ -595,7 +697,7 @@ type TextFileRead =
   | { kind: "tooLarge"; bytes: number }
   | { kind: "undecodable" };
 
-async function readTextFileCapped(uri: string, maxBytes: number): Promise<TextFileRead> {
+export async function readTextFileCapped(uri: string, maxBytes: number): Promise<TextFileRead> {
   const parts: Buffer[] = [];
   let total = 0;
   for await (const chunk of createReadStream(uri)) {
@@ -616,13 +718,16 @@ async function readTextFileCapped(uri: string, maxBytes: number): Promise<TextFi
 }
 
 /**
- * PDFs are binary - reading them with readAsStringAsync (used for every
- * other format) would just return garbage, so extraction has its own path
- * via the native module rather than going through the raw-text branches
- * below. Password-protected PDFs surface a clear message instead of the
- * native module's raw PASSWORD_REQUIRED/INCORRECT_PASSWORD error code -
- * this importer has no password-prompt UI, so there's nothing useful to do
- * with an encrypted PDF beyond telling the user why it was skipped.
+ * Un PDF es binario: leerlo con la lectura de texto que
+ * sirve para los demás formatos devolvería basura, así
+ * que su extracción va por su propio camino con el
+ * módulo nativo, sin pasar por las ramas de texto de
+ * abajo. Un PDF con contraseña enseña un mensaje claro
+ * en vez del código crudo del módulo
+ * (PASSWORD_REQUIRED/INCORRECT_PASSWORD): este
+ * importador no tiene pantalla para pedir la contraseña,
+ * y con un PDF cifrado no hay nada útil que hacer más
+ * allá de decir por qué se saltó.
  */
 async function extractPdf(uri: string, filename: string, maxChars: number): Promise<PaginaTexto[]> {
   try {
@@ -797,7 +902,18 @@ async function parseFileContent(
     if (env?.ocrAvailable) {
       env.onProgress?.({ stage: "ocr" });
       try {
-        const ocrPages = await recognizeScannedPdfPages(file.uri, env.lang);
+        const ocrResult = await recognizeScannedPdfPages(file.uri, env.lang);
+        const ocrPages = ocrResult?.pages ?? null;
+        // Ronda 15 (H-3): el corte del tope se anota con sus
+        // dos números haya vuelto el OCR con texto o vacío —
+        // el aviso es sobre páginas no leídas, no sobre texto
+        // no encontrado.
+        if (ocrResult && ocrResult.scannedTotal > ocrPages!.length) {
+          sink?.ocrTruncatedByName.set(filename, {
+            read: ocrPages!.length,
+            total: ocrResult.scannedTotal,
+          });
+        }
         if (ocrPages === null) {
           // Auditoría completa, F-1: el PDF no tiene páginas
           // escaneadas; no hay nada que avisar.
@@ -866,36 +982,45 @@ async function parseFileContent(
     return [{ title: fallbackTitle, source: filename, body: "" }];
   }
   const raw = read.text;
+  // El documento único que sale de un fichero sin forma
+  // de corpus: su título es el del fichero sin extensión
+  // y su fuente, el nombre del fichero.
+  const oneDoc = (body: string): ParsedDoc[] => [
+    { title: fallbackTitle, source: filename, body },
+  ];
 
   if (ext === "json") {
     try {
-      const parsed = JSON.parse(raw);
-      if (
-        Array.isArray(parsed) &&
-        parsed.every((d) => typeof d?.title === "string" && typeof d?.body === "string")
-      ) {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.every(isCorpusEntry)) {
         return parsed.map((d) => ({
-          title: d.title,
+          title: sanitizeUntrustedTitle(d.title),
           source: typeof d.source === "string" ? d.source : filename,
           body: d.body,
         }));
       }
     } catch {
-      // not valid JSON, or not the corpus-pack shape - fall through to plain text
+      // JSON no válido, o sin la forma de corpus: sigue a texto plano
     }
-    return [{ title: fallbackTitle, source: filename, body: raw }];
+    return oneDoc(raw);
   }
 
-  if (ext === "csv") {
-    return [{ title: fallbackTitle, source: filename, body: csvToText(raw) }];
-  }
+  if (ext === "csv") return oneDoc(csvToText(raw));
 
-  // .md / .txt / anything else we let through the picker filter
-  return [{ title: fallbackTitle, source: filename, body: raw }];
+  // .md / .txt / lo demás que el filtro del selector deje pasar
+  return oneDoc(raw);
+}
+
+/** Una entrada con la forma de corpus {title, body[, source]}. */
+function isCorpusEntry(d: unknown): d is { title: string; body: string; source?: unknown } {
+  if (typeof d !== "object" || d === null) return false;
+  const entry = d as { title?: unknown; body?: unknown };
+  return typeof entry.title === "string" && typeof entry.body === "string";
 }
 
 function slug(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+  const lowered = s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return lowered.replace(/^-+/, "").replace(/-+$/, "").slice(0, 60);
 }
 
 /**
@@ -922,12 +1047,15 @@ const inFlightCollectionIds = new Set<string>();
 let importChain: Promise<unknown> = Promise.resolve();
 
 /**
- * Imports one or more already-picked files as a single named collection:
- * reads each file, splits into docs (see parseFileContent), chunks each doc,
- * embeds every chunk on-device (sequentially - the shared llama.cpp
- * embedding context can't run concurrent embeddings), and inserts into the
- * FTS5 + vector tables tagged with this collection's id so it can be
- * toggled or deleted as a unit later.
+ * Importa uno o más ficheros ya elegidos como una sola
+ * colección con nombre: lee cada fichero, lo parte en
+ * documentos (ver parseFileContent), trocea cada
+ * documento, calcula el embedding de cada trozo en el
+ * aparato (en serie: el contexto de embeddings compartido
+ * de llama.cpp no admite embeddings concurrentes) y lo
+ * inserta en las tablas FTS5 y de vectores con el id de
+ * esta colección, para poder encenderla, apagarla o
+ * borrarla como una unidad.
  *
  * Las importaciones van EN SERIE, una tras otra (sonda del carril
  * F-REV): el llamante de la UI no tenía guarda de reentrada y dos
@@ -988,7 +1116,7 @@ async function importDocumentsSerial(
   const env: ImportEnv = { lang, ocrAvailable, onProgress };
   let estimatedChunks = 0;
   for (const file of files) {
-    const fallbackTitle = file.name.replace(/\.[^.]+$/, "");
+    const fallbackTitle = sanitizeUntrustedTitle(file.name.replace(/\.[^.]+$/, ""));
     const sink: ImportSink = {
       emptyPdfNames: [],
       ocrFailedNames: [],
@@ -997,6 +1125,8 @@ async function importDocumentsSerial(
       ocrErrorByName: new Map(),
       rejectedPdfByName: new Map(),
       rejectedUnsupportedByName: new Map(),
+      ocrTruncatedByName: new Map(),
+      oversizedImageNames: [],
     };
     const docs = await parseFileContent(file, fallbackTitle, MAX_IMPORT_CHUNKS - estimatedChunks, sink, env);
     // Se corta en cuanto la suma pasa del tope, sin leer los archivos que
@@ -1013,6 +1143,17 @@ async function importDocumentsSerial(
     outcomes.push({ name: file.name, sink, docs });
   }
 
+  // Ronda 15 (H-1): el resolvedor de las importaciones
+  // muertas corre en la cabeza, inmediatamente antes del
+  // registro de huellas: el cuerpo parcial de una muerta
+  // nunca llega a huellarse ni a reconstruirse como
+  // candidato de parecido, y su reimportación entra limpia.
+  // Best-effort con catch, en el patrón de la barrida de
+  // huérfanos, excluyendo lo que está en vuelo.
+  await deleteIncompleteCollections({
+    lifecycleEpoch: runEpoch,
+    excludeCollectionIds: [...inFlightCollectionIds],
+  }).catch(() => {});
   // C-06: antes de trocear nada, el registro perezoso de lo ya
   // importado (best-effort) y la detección por huella — lo idéntico
   // no llega ni al embedding.
@@ -1031,7 +1172,12 @@ async function importDocumentsSerial(
   const similarByFile = new Map<string, { detail: string; previousName: string }>();
   let existingCollections: CustomCollection[] = [];
   if (!force) {
-    existingCollections = await listCustomCollections();
+    // Ronda 15 (H-1): la detección tampoco reconstruye
+    // candidatos desde una colección incompleta (su prefijo
+    // no es un documento de nadie); el resolvedor de la
+    // cabeza ya la retiró, y este filtro es la correa por si
+    // aquel fallara en silencio.
+    existingCollections = (await listCustomCollections()).filter((c) => c.importComplete);
     const liveRows = await listAllCollectionDocFingerprints();
     const liveByFp = new Map<string, AllDocFingerprintRow[]>();
     for (const r of liveRows) {
@@ -1147,6 +1293,21 @@ async function importDocumentsSerial(
       ) {
         warnings.push(importWarningFor(o.name, o.sink));
       }
+      // Ronda 15 (H-3): el aviso del tope de OCR nace en su
+      // propio suelo, como el segundo suelo de ocrEmpty: se
+      // emite siempre que el sumidero lo trae, aporte el
+      // fichero trozos o no, y puede convivir con su aviso de
+      // sin-texto — son dos hechos distintos (páginas no
+      // leídas y texto no encontrado).
+      const truncated = o.sink.ocrTruncatedByName.get(o.name);
+      if (truncated) {
+        warnings.push({
+          name: o.name,
+          reason: "ocrTruncated",
+          pagesRead: truncated.read,
+          pagesTotal: truncated.total,
+        });
+      }
       if (!identityWarned.has(o.name)) {
         const dup = dupByFile.get(o.name);
         if (dup) {
@@ -1195,10 +1356,16 @@ async function importDocumentsSerial(
       await recordImportWarnings(
         target.id,
         outcomes.map((o) => o.name),
-        warnings,
+        toStoredWarnings(warnings),
         { lifecycleEpoch: runEpoch }
       );
-      return { ...target, importWarnings: warnings, duplicateImport: true };
+      return {
+        ...target,
+        importWarnings: warnings,
+        duplicateImport: true,
+        searchPending: false,
+        evictedNames: [],
+      };
     }
   }
   const importWarnings = buildWarnings();
@@ -1326,6 +1493,10 @@ async function importDocumentsSerial(
   // nazca o muera la importación — si muere, el catch de abajo ya
   // limpió sus trozos y su fila.
   inFlightCollectionIds.add(collectionId);
+  // A-U4: el hecho de la degradación por el modelo ausente,
+  // local a esta importación (pieza 1 de la forma D); lo
+  // levanta el bucle de trozos y lo lee el retorno.
+  let searchPending = false;
   try {
     // F3-17: antes de insertar, barrer los trozos huérfanos de una
     // importación anterior muerta a mitad. Best-effort: si la barrida
@@ -1350,7 +1521,7 @@ async function importDocumentsSerial(
     // de un documento: queda NULL y cada panel cae al máximo
     // de su propio documento.
     const paginatedDocs = accepted.filter((e) => (e.doc.pages?.length ?? 0) > 0);
-    const collection: Omit<CustomCollection, "active" | "createdAt" | "lastAccessed"> = {
+    const collection: Omit<CustomCollection, "active" | "createdAt" | "lastAccessed" | "importComplete"> = {
       id: collectionId,
       name: collectionName,
       sourceFilename: files.map((f) => f.name).join(", "),
@@ -1373,7 +1544,20 @@ async function importDocumentsSerial(
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        if (!/native embedding unavailable/i.test(msg)) throw err;
+        // A-U4 (pieza 1): la regex gemela de la búsqueda
+        // (retrieve.ts) — el importador era el único
+        // consumidor que no recibió la regla de fase 4, y en
+        // una instalación limpia el GGUF de embeddings nunca
+        // llega a disco, así que «model not loaded» mataba la
+        // importación entera y la letra culpaba al archivo.
+        // Cualquier otro error sigue relanzándose.
+        if (!/native embedding unavailable/i.test(msg) && !/model not loaded/i.test(msg)) throw err;
+        // El hecho nace solo en la rama del modelo ausente:
+        // es un fichero que la persona puede descargar, y la
+        // letra de la tarjeta y el completado de fondo se
+        // apoyan en él. La vía «native unavailable» degrada
+        // igual que siempre y no lo levanta.
+        if (/model not loaded/i.test(msg)) searchPending = true;
         await insertChunkWithoutEmbedding({ ...chunk, collectionId }, { lifecycleEpoch: runEpoch });
       }
     }
@@ -1417,9 +1601,15 @@ async function importDocumentsSerial(
     await recordImportWarnings(
       collectionId,
       outcomes.map((o) => o.name),
-      importWarnings,
+      toStoredWarnings(importWarnings),
       { lifecycleEpoch: runEpoch }
     );
+    // Ronda 15 (H-1): la vuelta de la marca es la ÚLTIMA
+    // línea del try, tras las huellas y los avisos: si el
+    // proceso muere antes, la colección queda marcada y la
+    // resuelve el resolvedor; si la vuelta misma falla por
+    // ciclo de vida, el catch borra la colección, como hoy.
+    await markCustomCollectionComplete(collectionId, { lifecycleEpoch: runEpoch });
   } catch (e) {
     // Half-imported chunks had no collection row: invisible in search but
     // taking space forever. Remove them (best-effort) and report the error.
@@ -1438,25 +1628,42 @@ async function importDocumentsSerial(
   // reintenta. La colección recién creada va protegida en esta
   // pasada (si ella sola pasara del tope, la expulsará la siguiente
   // ya asentada, no el gesto que la trajo).
-  await enforceStorageBudget(DEFAULT_DOC_STORAGE_BUDGET_BYTES, {
+  // Ronda 15 (H-2): el resultado de la pasada ya no se
+  // descarta — los nombres de las expulsadas se cobran con
+  // la foto anterior a la pasada y viajan en el resultado,
+  // porque la expulsión solo puede ocurrir dentro de este
+  // gesto (su único llamador de producción es el importador)
+  // y el momento del aviso es el momento del hecho. Un fallo
+  // de la pasada sigue siendo best-effort: nombres vacíos.
+  const namesBeforeBudget = new Map(
+    (await listCustomCollections()).map((c) => [c.id, c.name]),
+  );
+  const budgetResult = await enforceStorageBudget(DEFAULT_DOC_STORAGE_BUDGET_BYTES, {
     protectIds: [collectionId],
-  }).catch(() => {});
+  }).catch(() => null);
+  const evictedNames = (budgetResult?.evictedIds ?? [])
+    .map((id) => namesBeforeBudget.get(id))
+    .filter((n): n is string => typeof n === "string");
 
   const [created] = (await listCustomCollections()).filter((c) => c.id === collectionId);
-  return { ...created, importWarnings };
+  return { ...created, importWarnings, searchPending, evictedNames };
 }
 
 export { listCustomCollections, setCustomCollectionActive, deleteCustomCollection };
 
 /**
- * Exports a collection back out as JSON in the same {title, source, body}[]
- * shape as the app's own downloadable corpus packs - portable, small, and
- * re-embeddable by any instance of the app regardless of embedding model
- * version. Not a raw .sqlite/.db export: that would bake in this device's
- * specific embedding vectors, which are meaningless (or wrong-dimension) on
- * a phone running a different embedding model. Hands off to the OS share
- * sheet so the user picks the transport (Bluetooth, Nearby Share, a file
- * manager, etc.) themselves.
+ * Exporta una colección como JSON con la misma forma
+ * {title, source, body}[] de los paquetes de corpus
+ * descargables de la app: portable, pequeño y capaz de
+ * re-embeberse en cualquier instancia de la app sea
+ * cual sea su versión del modelo de embeddings. No es
+ * una exportación .sqlite/.db en crudo: eso fijaría los
+ * vectores concretos de este aparato, que en un teléfono
+ * con otro modelo de embeddings no significan nada (o
+ * traen la dimensión equivocada). La entrega va a la
+ * hoja de compartir del sistema, y la persona elige el
+ * transporte (Bluetooth, Nearby Share, un gestor de
+ * ficheros) por sí misma.
  */
 /**
  * SEC-04: exportaciones de colección vivas en ESTE proceso. El JSON de
@@ -1477,6 +1684,12 @@ export async function exportCollection(collection: CustomCollection): Promise<vo
   if (!cacheDir) throw new Error("Sharing isn't available on this device");
   const path = `${cacheDir}nido-export-${slug(collection.name)}.json`;
   liveCollectionExports.add(path);
+  // Auditoría final (F-12): la caché de importación puede no
+  // existir aún en el perfil (nada la crea antes de la primera
+  // exportación) y el JSON se escribe en ella: asegurarla
+  // antes de escribir. Sin esto la exportación moría con
+  // ENOENT y la superficie solo decía «La exportación falló.»
+  await mkdir(cacheDir, { recursive: true });
   await writeFile(path, json, "utf8");
 
   try {

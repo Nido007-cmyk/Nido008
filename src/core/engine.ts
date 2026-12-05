@@ -38,9 +38,10 @@ import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { getLlama, LlamaChatSession } from "node-llama-cpp";
-import type { LlamaContext, LlamaModel } from "node-llama-cpp";
+import type { GgmlType, LlamaContext, LlamaModel } from "node-llama-cpp";
 import type { CatalogEntry } from "./catalog.js";
 import { verifiedModelPath, verifyModelFile } from "./loadPath.js";
+import type { KvCacheType } from "./ram.js";
 
 /**
  * Alineación al móvil, cierre R1 (paso 6): los dos tipos del motor del
@@ -67,6 +68,50 @@ export interface GenerationStats {
 export interface EngineAnswer {
   text: string;
   stats: GenerationStats;
+}
+
+/**
+ * La lectura de vuelta de una carga (VEL-1): lo que la librería
+ * resolvió de verdad, leído de sus propios getters tras cargar,
+ * nunca lo que se le pidió. Hasta esta tanda ninguna vía pedía
+ * flash attention ni leía la resolución: corría el defecto de
+ * node-llama-cpp (sin petición, el defecto es la cadena «auto»
+ * cuando el modelo la soporta y false cuando no) sin que la
+ * casa lo pidiera ni lo supiera. La fijación asentada en el
+ * acto 0 de VEL-1: la petición expresa es
+ * `defaultContextFlashAttention: "auto"` al cargar el modelo y
+ * `flashAttention: true` al crear el contexto, con reintento
+ * expreso en false si la creación lanza (la cascada del móvil:
+ * su perfil CPU corre FA en «auto» y cae al perfil siguiente).
+ * `contextFlashAttention` registra lo que CORRIÓ: true si el
+ * primer intento aterrizó, false si corrió la cascada. La
+ * sonda del dirimen midió sobre esta pila que la resolución
+ * sin petición ya era «auto» en los tres modelos de la casa:
+ * la ganancia de la fijación es que quede pedida, leída y
+ * guardada por batería, no una mejora de velocidad, y ningún
+ * texto la declara como tal.
+ */
+export interface LoadReadback {
+  flashAttentionSupported: boolean;
+  defaultContextFlashAttention: boolean | "auto";
+  contextFlashAttention: boolean | "auto";
+  /**
+   * Los tipos de KV del contexto que corrió, leídos de sus
+   * getters (VEL-3B): la enumeración ggml de la librería
+   * (F16 = 1, Q8_0 = 8). Registran lo que la creación
+   * resolvió de verdad, no el tipo que el plan pidió: si la
+   * cascada cayó a F16, aquí se lee F16.
+   */
+  kvCacheKeyType: GgmlType;
+  kvCacheValueType: GgmlType;
+  /**
+   * Las capas que corrieron en GPU, leídas del getter del
+   * modelo tras cargar (VEL-4): 0 en una máquina sin GPU es
+   * la verdad de esa máquina dicha en voz alta, y es lo que
+   * la superficie de G-1 enseña. Hasta esta tanda nadie
+   * pedía la descarga ni la leía: era un comentario.
+   */
+  gpuLayers: number;
 }
 
 /** El prompt de sistema por defecto: NIDO nunca conversa sin el suyo. */
@@ -128,6 +173,12 @@ export class LocalEngine {
   private context: LlamaContext | null = null;
   /** El prompt de sistema con el que cargó la sesión residente. */
   private systemPrompt: string = DEFAULT_SYSTEM_PROMPT;
+  /**
+   * La lectura de vuelta de la carga residente (VEL-1), o null
+   * si no hay modelo cargado. Pública porque es el resultado de
+   * carga que las superficies y VEL-4 consumen.
+   */
+  loadReadback: LoadReadback | null = null;
 
   private constructor() {}
 
@@ -149,6 +200,7 @@ export class LocalEngine {
     modelsDir: string,
     entry: CatalogEntry,
     contextSize: number,
+    kvCacheType: KvCacheType = "F16",
     systemPrompt: string = DEFAULT_SYSTEM_PROMPT,
   ): Promise<LocalEngine> {
     // La vía de carga (auditoría de ataque 1, A-2): la ruta sale del
@@ -181,21 +233,83 @@ export class LocalEngine {
     try {
       await copyFile(modelPath, stagedPath);
       await verifyModelFile(stagedPath, entry);
-      model = await llama.loadModel({ modelPath: stagedPath });
+      // VEL-1: la flash attention se pide EXPRESA al nacer el
+      // modelo («auto»: la resuelve la librería según el modelo
+      // y el backend), la forma del perfil CPU del móvil.
+      // VEL-4: la descarga a GPU se pide EXPRESA con el mismo
+      // «auto» (llama.cpp decide cuántas capas caben en la
+      // GPU que haya; sin GPU, cero, y la lectura de vuelta
+      // lo dice). `useMmap` no se pasa: medido y fuera en el
+      // acto 0 de VEL-4 (sin ganancia clara más allá del
+      // ruido y, en esta vía staged, con un cambio al
+      // mecanismo D-4 que la ganancia no paga).
+      model = await llama.loadModel({
+        modelPath: stagedPath,
+        defaultContextFlashAttention: "auto",
+        gpuLayers: "auto",
+      });
     } finally {
       await rm(staging, { recursive: true, force: true }).catch(() => undefined);
     }
-    const context = await model.createContext({
+    // VEL-1: el contexto se intenta primero CON flash attention
+    // y, si la creación lanza, cae en cascada a crearla sin ella
+    // y sin error (la cascada del móvil entre perfiles). Lo que
+    // corrió queda leído en la lectura de vuelta, abajo.
+    // VEL-3B: la KV nace con el tipo que el plan declara. Solo
+    // si el plan dice Q8_0 se pide el par homogéneo (la V
+    // cuantizada exige flash attention en esta pila: por eso
+    // el primer intento la lleva); en F16 no se pasa nada,
+    // porque el defecto de la librería ya es F16. La cascada
+    // gana un último peldaño solo para el plan q8: si la
+    // creación con su KV lanza dos veces, se crea en F16
+    // antes que no crear, y la lectura registra lo que corrió.
+    const contextOptions = {
       contextSize,
       batchSize: 512,
       // 0 = el máximo de hilos que el hardware admite: en escritorio
       // no hay la presión térmica ni de batería del móvil, y la orden
       // de la casa es usar toda la máquina.
       threads: 0,
-    });
+    };
+    const kvOptions =
+      kvCacheType === "Q8_0"
+        ? {
+            experimentalKvCacheKeyType: "Q8_0" as const,
+            experimentalKvCacheValueType: "Q8_0" as const,
+          }
+        : {};
+    let context: LlamaContext;
+    try {
+      context = await model.createContext({
+        ...contextOptions,
+        ...kvOptions,
+        flashAttention: true,
+      });
+    } catch {
+      try {
+        context = await model.createContext({
+          ...contextOptions,
+          ...kvOptions,
+          flashAttention: false,
+        });
+      } catch (err) {
+        if (kvCacheType !== "Q8_0") throw err;
+        context = await model.createContext({ ...contextOptions, flashAttention: false });
+      }
+    }
     const engine = new LocalEngine();
     engine.model = model;
     engine.context = context;
+    // VEL-1: la lectura de vuelta se asienta desde los getters
+    // del modelo y del contexto que de verdad corrieron.
+    engine.loadReadback = {
+      flashAttentionSupported: model.flashAttentionSupported,
+      defaultContextFlashAttention: model.defaultContextFlashAttention,
+      contextFlashAttention: context.flashAttention,
+      kvCacheKeyType: context.kvCacheKeyType,
+      kvCacheValueType: context.kvCacheValueType,
+      gpuLayers: model.gpuLayers,
+    };
     engine.systemPrompt = systemPrompt;
     engine.session = new LlamaChatSession({
       contextSequence: context.getSequence(),
@@ -218,6 +332,7 @@ export class LocalEngine {
     this.session = null;
     this.context = null;
     this.model = null;
+    this.loadReadback = null;
     try {
       session?.dispose({ disposeSequence: true });
     } catch { /* disposición en mejor esfuerzo */ }

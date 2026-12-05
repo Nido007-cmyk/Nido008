@@ -41,6 +41,8 @@ const state = vi.hoisted(() => ({
   due: [] as ScheduledTask[],
   deleted: [] as string[],
   notified: [] as string[],
+  payloads: [] as Array<{ title: string; body: string; kind: string }>,
+  savedNotes: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("../memory/memoryStore.js", () => ({
@@ -70,7 +72,10 @@ vi.mock("../tools/handlers.js", () => ({
     nido_read_inbox: async () => "Sin mensajes nuevos.",
     calculate: async () => "42",
     convert_units: async () => "ok",
-    save_note: async () => "Nota guardada.",
+    save_note: async (args: Record<string, unknown>) => {
+      state.savedNotes.push(args);
+      return "Nota guardada.";
+    },
     delete_note: async (args: Record<string, unknown>) => {
       state.deleted.push(String(args.id));
       return "Nota borrada.";
@@ -79,8 +84,9 @@ vi.mock("../tools/handlers.js", () => ({
 }));
 
 vi.mock("../../notify/notifications.js", () => ({
-  notifyNow: vi.fn(async (payload: { title: string }) => {
+  notifyNow: vi.fn(async (payload: { title: string; body: string; kind: string }) => {
     state.notified.push(payload.title);
+    state.payloads.push(payload);
   }),
   scheduleTaskNotification: vi.fn(async () => {}),
   scheduleReminderNotification: vi.fn(async () => {}),
@@ -88,6 +94,11 @@ vi.mock("../../notify/notifications.js", () => ({
 
 import { runScheduledTasksNow } from "./runScheduled.js";
 import type { AgentEngine } from "../loop/agentLoop.js";
+import {
+  extractToolAction,
+  notePendingStarter,
+  resetConversationState,
+} from "../loop/toolRouter.js";
 
 function fakeEngine(): AgentEngine & { calls: number } {
   const engine = {
@@ -127,6 +138,9 @@ beforeEach(() => {
   state.due = [];
   state.deleted = [];
   state.notified = [];
+  state.payloads = [];
+  state.savedNotes = [];
+  resetConversationState();
   vi.clearAllMocks();
 });
 
@@ -183,5 +197,103 @@ describe("composición de tareas programadas (runScheduledTasksNow real)", () =>
     const results = await runScheduledTasksNow({ engine, lang: "es", strings });
     expect(state.deleted).toEqual([]);
     expect(results[0].toolsUsed).not.toContain("delete_note");
+  }, 60_000);
+});
+
+describe("Cura 4 de la ronda 4 · el fin de tarea se compone con la regla del despachador", () => {
+  const gateClosed = {
+    osNoticeGate: async () => ({
+      withText: false,
+      familyTitle: "Tareas programadas",
+      genericBody: "Una tarea terminó.",
+    }),
+  };
+  const gateOpen = {
+    osNoticeGate: async () => ({
+      withText: true,
+      familyTitle: "Tareas programadas",
+      genericBody: "Una tarea terminó.",
+    }),
+  };
+
+  it("éxito sin texto: la carga es solo el título de familia y el cuerpo genérico, sin nombre ni resumen", async () => {
+    state.due = [dueTask("busca flores en mis notas")];
+    const results = await runScheduledTasksNow({ engine: fakeEngine(), lang: "es", strings, ...gateClosed });
+    expect(results[0].success).toBe(true);
+    expect(state.payloads).toHaveLength(1);
+    const p = state.payloads[0];
+    expect(p.kind).toBe("task");
+    expect(p.title).toBe("Tareas programadas");
+    expect(p.body).toBe("Una tarea terminó.");
+    expect(p.title).not.toContain("Tarea de prueba");
+    expect(p.body).not.toContain("cumpleaños de Ana");
+  }, 60_000);
+
+  it("fallo sin texto: el nombre tampoco sale, ni en el título de fallo", async () => {
+    // Sin la herramienta de notas, la instrucción cae a la
+    // ruta del modelo; el motor que lanza hace fallar la
+    // corrida de verdad (runInstruction lanza y el runner
+    // la registra como fallo).
+    state.due = [dueTask("busca flores en mis notas", ["device_time"])];
+    const engine = fakeEngine();
+    engine.generate = vi.fn(async () => {
+      throw new Error("el modelo se cayó");
+    });
+    const results = await runScheduledTasksNow({ engine, lang: "es", strings, ...gateClosed });
+    expect(results[0].success).toBe(false);
+    expect(state.payloads).toHaveLength(1);
+    const p = state.payloads[0];
+    expect(p.title).toBe("Tareas programadas");
+    expect(p.body).toBe("Una tarea terminó.");
+    expect(p.title).not.toContain("Tarea de prueba");
+  }, 60_000);
+
+  it("guarda · con texto, la carga de hoy: título con el nombre y cuerpo igual al resumen", async () => {
+    state.due = [dueTask("busca flores en mis notas")];
+    const results = await runScheduledTasksNow({ engine: fakeEngine(), lang: "es", strings, ...gateOpen });
+    expect(results[0].success).toBe(true);
+    expect(state.payloads).toHaveLength(1);
+    const p = state.payloads[0];
+    expect(p.title).toBe("Hecho: Tarea de prueba");
+    expect(p.body).toContain("cumpleaños de Ana");
+  }, 60_000);
+});
+
+describe("Curas de la auditoría de #116 · V-2: la tarea no roba ni siembra pendientes", () => {
+  // Auditoría profunda de #116, V-2 (sondas S2): lo pendiente
+  // del enrutador es estado de módulo sin dueño, y la vía
+  // programada corre el mismo bucle sin beginUserTurn: una
+  // tarea podía EXTRAER el relleno del arrancador del usuario
+  // y ejecutarlo (save_note es herramienta legal de tarea), y
+  // podía ANOTAR un arrancador que la siguiente respuesta del
+  // usuario rellenaba. Los casos corren por la forma real
+  // (runScheduledTasksNow) y cobran el estado del enrutador
+  // con la extracción de chat tras la tarea.
+  it("R1 · el robo con ejecución no ocurre: la tarea no guarda la nota con su instrucción ni consume el arrancador del usuario", async () => {
+    notePendingStarter("note", "es", new Date());
+    state.due = [dueTask("prepara el informe semanal de gastos")];
+    const results = await runScheduledTasksNow({ engine: fakeEngine(), lang: "es", strings });
+    expect(results).toHaveLength(1);
+    expect(state.savedNotes).toEqual([]);
+    // El arrancador del usuario sigue abierto tras la tarea.
+    expect(extractToolAction("comprar leche", new Date())?.kind).toBe("noteStarterFill");
+  }, 60_000);
+
+  it("R3 · la tarea no siembra: tras una tarea «save a note:» ningún arrancador queda abierto", async () => {
+    state.due = [dueTask("save a note:")];
+    const results = await runScheduledTasksNow({ engine: fakeEngine(), lang: "es", strings });
+    expect(results).toHaveLength(1);
+    expect(state.savedNotes).toEqual([]);
+    expect(extractToolAction("comprar leche", new Date())).toBeNull();
+  }, 60_000);
+
+  it("V2 · la herramienta legal de tarea sigue ejecutando su forma completa (guarda contra la sobre-guarda)", async () => {
+    state.due = [dueTask("guarda una nota: informe semanal listo")];
+    const results = await runScheduledTasksNow({ engine: fakeEngine(), lang: "es", strings });
+    expect(results).toHaveLength(1);
+    expect(state.savedNotes).toHaveLength(1);
+    expect(state.savedNotes[0]).toMatchObject({ body: "informe semanal listo" });
+    // Y tras ella ningún pendiente queda anotado.
+    expect(extractToolAction("comprar leche", new Date())).toBeNull();
   }, 60_000);
 });

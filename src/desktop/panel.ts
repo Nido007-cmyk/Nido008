@@ -44,7 +44,7 @@ export interface PanelFigure {
   hole: boolean;
 }
 
-/** La forma del pie de hoy: GB con una decimal y coma. */
+/** La forma del pie de hoy: GiB con una decimal y coma (PC-A: se reporta la unidad en que se computa, 1024³). */
 function gb(bytes: number): string {
   return (bytes / 1024 ** 3).toFixed(1).replace(".", ",");
 }
@@ -56,14 +56,14 @@ export function composePanelFigures(src: PanelSources): PanelFigure[] {
 
   figures.push({
     id: "ram",
-    text: `${gb(src.ramUsedBytes)} / ${gb(src.ramTotalBytes)} GB`,
+    text: `${gb(src.ramUsedBytes)} / ${gb(src.ramTotalBytes)} GiB`,
     hole: false,
   });
 
   if (src.diskUsedBytes != null && src.diskTotalBytes != null) {
     figures.push({
       id: "disk",
-      text: `${gb(src.diskUsedBytes)} / ${gb(src.diskTotalBytes)} GB`,
+      text: `${gb(src.diskUsedBytes)} / ${gb(src.diskTotalBytes)} GiB`,
       hole: false,
     });
   } else {
@@ -81,7 +81,7 @@ export function composePanelFigures(src: PanelSources): PanelFigure[] {
       id: "model",
       text:
         src.modelSizeBytes != null
-          ? `${src.modelName} · ${gb(src.modelSizeBytes)} GB`
+          ? `${src.modelName} · ${gb(src.modelSizeBytes)} GiB`
           : src.modelName,
       hole: false,
     });
@@ -104,7 +104,7 @@ export function composePanelFigures(src: PanelSources): PanelFigure[] {
 
   figures.push({
     id: "memory",
-    text: `${Math.round(src.memoryUsedBytes() / 1024 ** 2)} MB`,
+    text: `${Math.round(src.memoryUsedBytes() / 1024 ** 2)} MiB`,
     hole: false,
   });
 

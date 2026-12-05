@@ -89,28 +89,34 @@ const hasTerm = (v: string): boolean => termCI.test(v) || termCS.test(v);
  * etapa). Ninguna entrada sin etapa ni pieza.
  */
 const DORMANT: Record<string, string> = {
-  // E9 (voz): su apertura las retira o reescribe con la forma C de D-1.
-  "voiceSettings.engineOnDevice": "E9",
-  "voiceSettings.onDeviceOnlyValue": "E9",
-  "voiceSettings.onDeviceOnlyLabel": "E9",
-  "voiceSettings.onlineOnlyNote": "E9",
-  "voiceInputAlert.onlineOnlyMessage": "E9",
+  // Nota de sucesión (2026-11-29, bucle · huérfanas):
+  // las 5 de voz de E9 que esta lista nombraba
+  // (voiceSettings.engineOnDevice, onDeviceOnlyValue,
+  // onDeviceOnlyLabel, onlineOnlyNote y
+  // voiceInputAlert.onlineOnlyMessage) ya no existían
+  // en los locales: el asiento E9 de voz queda vacío
+  // y cobrado, y cuando E9 abra, su letra nacerá con
+  // su superficie y su asiento será el de su tanda.
+  // El cobro 5 de esta batería guarda desde entonces
+  // que toda clave nombrada aquí existe.
   // E11 (respaldo): sus textos nacen con O-1 en esa tanda.
-  "backup.restoreConfirm": "E11",
-  "backup.restoreConfirmDated": "E11",
-  "backup.keyNeedsLockBody": "E11",
-  "backup.rotateErrors.noKey": "E11",
-  "backup.errors.storage": "E11",
-  "backup.errors.noDeviceKey": "E11",
-  "backup.restoreWithKeyTitle": "E11",
-  "backup.restoreWithKeyBody": "E11",
+  // (backup.errors.noDeviceKey, backup.restoreWithKeyTitle
+  // y backup.restoreWithKeyBody salieron de esta lista en
+  // E13: decidida D-1 por la rama (a), las 4 claves de la
+  // vía de clave pegada retiraron de los locales sin
+  // cablearse, con sede en la tanda del canal
+  // PREP-CANAL-D1A, cuya letra nace nueva en pcSurface.)
   // E7/E8 (tareas y avisos): su superficie escribe su letra al construirse.
+  // (exactAlarm.off y las dos de dailySummary salieron de
+  // esta lista en E13: su letra retiró con la apertura de
+  // la letra muerta, así que ya no hay clave que guardar.)
   "scheduledTasks.body": "E7/E8",
-  "exactAlarm.off": "E7/E8",
-  "dailySummary.value": "E7/E8",
-  "dailySummary.needsPermission": "E7/E8",
-  // Etapa de emparejamiento: cobra esta clave y su asiento gemelo en código.
-  "agentConfirm.pairInvalidChoice": "emparejamiento",
+  // (agentConfirm.pairInvalidChoice salió de esta lista en la
+  // segunda auditoría, unidad F-19 (C-12): su letra dejó de
+  // nombrar el teléfono como el marco («otro dispositivo» /
+  // «another device» / «outro dispositivo») en los tres locales
+  // y en su asiento gemelo en código, así que ya no hay residuo
+  // que guardar.)
 };
 
 /**
@@ -128,7 +134,18 @@ const LEGITIMATE: Record<string, string> = {
   "guide.modules[0].lessons[0].tip": "la guía compara PC con una tableta",
   // La lección de emergencias declara la conducta sellada de PC.
   "guide.modules[2].lessons[0].what": "la lección de emergencias declara la conducta sellada",
-  "guide.modules[2].lessons[0].steps[3]": "la lección de emergencias declara la conducta sellada",
+  // AJ-1: el paso nuevo de la lección (elegir el país en la
+  // propia sección) corre el paso de la conducta sellada del
+  // índice 3 al 4: el mismo texto, con la misma causa.
+  "guide.modules[2].lessons[0].steps[4]": "la lección de emergencias declara la conducta sellada",
+  // AJ-1: la línea de la tarjeta de emergencias declara la
+  // misma conducta sellada (la computadora enseña el número;
+  // se marca desde el teléfono de la persona).
+  "pcSurface.emergencyDialFromPhone": "la tarjeta de emergencias declara la conducta sellada",
+  // Ronda 11 (H-5): la tarjeta del estado degradado de la
+  // sección de Emergencia declara la misma conducta: si es
+  // urgente, se llama desde el teléfono de la persona.
+  "emergency.unavailableBody": "la tarjeta del estado degradado declara la conducta sellada",
   // E7 (paso 6): la lección de la Agenda declara la honestidad
   // de PC (H-1): en este PC no se llama; el teléfono de la
   // persona es el aparato desde el que se marca.
@@ -190,6 +207,21 @@ describe("guarda del residuo de móvil en PC (censo §9)", () => {
     });
   }
 
+  // Cobro 5 · La lista dormida solo nombra claves que
+  // existen (bucle · huérfanas): una entrada dormida
+  // cuyo quite ya ocurrió, o cuya clave salió sin
+  // salir de la lista, es un asiento vacío que ningún
+  // otro cobro anuncia. Nació en rojo sobre las 5 de
+  // voz de E9, que ya no existían en los locales.
+  it("cobro 5 · toda clave nombrada en la lista dormida existe en los tres locales", () => {
+    for (const lang of Object.keys(locales) as Lang[]) {
+      const routes = new Set([...flat(locales[lang])].map(([route]) => route));
+      for (const route of Object.keys(DORMANT)) {
+        expect(routes.has(route), `${route} nombrada en DORMANT existe en ${lang}`).toBe(true);
+      }
+    }
+  });
+
   // Cobro 2 · Identidad, un caso por asiento y el barrido de la afirmación.
   it("cobro 2 · la línea de identidad del prompt dice computadora en los tres idiomas", () => {
     const src = readSrc("agent/loop/agentLoop.ts");
@@ -237,5 +269,65 @@ describe("guarda del residuo de móvil en PC (censo §9)", () => {
       if (/marcador|dialer|discador/i.test(readSrc(rel))) bad.push(rel);
     }
     expect(bad, "ficheros con marcador/dialer/discador en sus tablas").toEqual([]);
+  });
+
+  // Ronda 12 · H-3: la letra de la guía no presupone lo que la
+  // primera instalación no tiene. El paquete sale con cero
+  // paquetes de conocimiento y sin modelo de búsqueda hasta
+  // que la persona los descarga: las dos lecciones del módulo
+  // de conocimiento que hablan de ellos nombran la descarga y
+  // los requisitos, en los tres idiomas, por marcadores de
+  // cada idioma (no por cadena entera: la prosa puede
+  // respirar sin perder la verdad que se cobra).
+  const lesson = (lang: Lang, id: string): Record<string, unknown> => {
+    const guide = locales[lang].guide as unknown as {
+      modules: { lessons: Record<string, unknown>[] }[];
+    };
+    for (const m of guide.modules) {
+      const found = m.lessons.find((l) => l.id === id);
+      if (found) return found;
+    }
+    throw new Error(`la lección ${id} existe en ${lang}`);
+  };
+
+  it("ronda 12 · H-3: «preguntar-sin-internet» nombra la descarga y la lección que la enseña, en los tres locales", () => {
+    const markers: Record<Lang, string[]> = {
+      es: ["La primera instalación no trae ninguno", "se descargan"],
+      en: ["The first installation ships with none", "packs are downloaded"],
+      pt: ["A primeira instalação não traz nenhum", "são baixados"],
+    };
+    for (const lang of Object.keys(locales) as Lang[]) {
+      const what = String(lesson(lang, "preguntar-sin-internet").what ?? "");
+      for (const marker of markers[lang]) {
+        expect(what, `${lang}: el what nombra «${marker}»`).toContain(marker);
+      }
+      // La remisión cita el título real de la lección de
+      // paquetes en el idioma propio, cobrado del local.
+      const title = String(lesson(lang, "paquetes-y-salvora").title ?? "");
+      expect(title.length, `${lang}: la lección de paquetes tiene título`).toBeGreaterThan(0);
+      expect(what, `${lang}: el what cita el título de su propio idioma`).toContain(title);
+    }
+  });
+
+  it("ronda 12 · H-3: «busqueda-en-espanol-y-portugues» nombra sus dos requisitos y el tip condiciona la traducción, en los tres locales", () => {
+    const whatMarkers: Record<Lang, string[]> = {
+      es: ["necesita su modelo de búsqueda", "sin guías o sin ese modelo"],
+      en: ["needs its search model", "with no guides or no such model"],
+      pt: ["precisa do seu modelo de busca", "sem guias ou sem esse modelo"],
+    };
+    const tipMarkers: Record<Lang, string> = {
+      es: "cuando la búsqueda multilingüe está instalada",
+      en: "once multilingual search is installed",
+      pt: "quando a busca multilíngue está instalada",
+    };
+    for (const lang of Object.keys(locales) as Lang[]) {
+      const found = lesson(lang, "busqueda-en-espanol-y-portugues");
+      const what = String(found.what ?? "");
+      const tip = String(found.tip ?? "");
+      for (const marker of whatMarkers[lang]) {
+        expect(what, `${lang}: el what nombra «${marker}»`).toContain(marker);
+      }
+      expect(tip, `${lang}: el tip condiciona la traducción`).toContain(tipMarkers[lang]);
+    }
   });
 });

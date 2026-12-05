@@ -182,3 +182,46 @@ describe("vaultWipe · la primitiva extendida de borrado (PAQ-2)", () => {
     expect(leftovers).toContain("store");
   });
 });
+
+describe("vaultWipe · #116 · el borrado olvida también lo pendiente en memoria (cola de adopciones de la casa)", () => {
+  it("tras wipeAllState con su gancho, lo pendiente del enrutador está olvidado (las dos clases)", async () => {
+    const { wipeAllState } = P();
+    const router = await import("../agent/loop/toolRouter.js");
+    const now = new Date(2026, 10, 28, 10, 0);
+    const due = new Date(2026, 10, 30, 9, 0).toISOString();
+    const base = freshBase();
+    seedTree(base);
+    // La pregunta de recordatorio abierta antes del borrado:
+    router.resetConversationState();
+    router.notePendingReminderAsk(due, "es", now);
+    const leftovers = wipeAllState(base, undefined, {
+      forgetInMemoryState: () => router.resetConversationState(),
+    });
+    expect(leftovers).toEqual([]);
+    expect(router.extractToolAction("pagar la luz", now)).toBeNull();
+    // Y el arrancador abierto antes de otro borrado, igual:
+    router.notePendingStarter("note", "es", now);
+    wipeAllState(base, undefined, {
+      forgetInMemoryState: () => router.resetConversationState(),
+    });
+    expect(router.extractToolAction("comprar leche", now)).toBeNull();
+  });
+
+  it("el borrado con su marca en curso sigue recuperando como hoy: la segunda llamada lo completa", () => {
+    const { wipeAllState, wipeInterrupted } = P();
+    const base = freshBase();
+    seedTree(base);
+    const storeAbs = path.join(base, "store");
+    const first = wipeAllState(base, (abs) => {
+      if (abs === storeAbs) throw new Error("sabotaje de la batería: la base no se deja borrar");
+      rmSync(abs, { recursive: true, force: true });
+    });
+    expect(first).toContain("store");
+    expect(wipeInterrupted(base)).toBe(true);
+    // La recuperación de la casa: la siguiente llamada
+    // completa el borrado y retira la marca.
+    const second = wipeAllState(base);
+    expect(second).toEqual([]);
+    expect(wipeInterrupted(base)).toBe(false);
+  });
+});

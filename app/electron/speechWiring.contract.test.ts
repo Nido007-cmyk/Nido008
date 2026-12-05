@@ -50,10 +50,20 @@ describe("la lectura en la superficie (E9 paso 2)", () => {
     const llamadas = appSrc.match(/speakText\(/g) ?? [];
     expect(llamadas).toHaveLength(1);
     const gancho = region(appSrc, "function useReading", "/** La presencia de la voz de lectura");
-    expect(gancho).toContain("speakText(text, lang)");
+    // Sucesión V1 (ronda 6, tanda 6+7, Δ +0): el gancho pasa
+    // el origen declarado a speakText (opts, con auto solo
+    // desde el efecto de lectura automática); el camino
+    // único es el mismo y el pin cobra la forma curada.
+    expect(gancho).toContain("speakText(text, lang, opts)");
     expect(gancho).toContain("stopSpeaking()");
     // El botón del turno asentado le pasa el texto del turno.
-    expect(appSrc).toContain("toggleRead(`turn:${currentId}:${i}`, t.text)");
+    // Sucesión OPT-3 (2026-11-26, Δ +0): el botón vive en la
+    // fila memoizada TurnRow; el camino único es el mismo: la
+    // vista pasa su toggleRead como onToggleRead y la fila lo
+    // llama con el id del turno y el texto del turno.
+    expect(appSrc).toContain("onToggleRead={toggleRead}");
+    expect(appSrc).toContain("const readId = `turn:${currentId}:${i}`;");
+    expect(appSrc).toContain("onToggleRead(readId, t.text)");
     // El dictado detiene la lectura y ni él ni el composer leen.
     const dictado = region(
       appSrc,
@@ -63,6 +73,20 @@ describe("la lectura en la superficie (E9 paso 2)", () => {
     expect(dictado).toContain("stopSpeaking()");
     expect(dictado).not.toContain("toggleRead");
     expect(dictado).not.toContain("speakText");
+  });
+
+  it("al bloquearse la bóveda, la vista detiene la lectura en curso (hallazgo 23 de la ronda 2)", () => {
+    // El oyente de onVaultLocked corta el bucle de lectura
+    // para las dos voces, la de la casa y la reserva del
+    // sistema: sin esta línea, la reserva sigue leyendo el
+    // texto entero sobre la pantalla de bloqueo. La suelta
+    // del motor en el principal la cobra voiceLockWiring.
+    const oyente = region(
+      appSrc,
+      "window.nido?.onVaultLocked(() => {",
+      "}, [refresh]);",
+    );
+    expect(oyente).toContain("stopSpeaking()");
   });
 
   it("la práctica de RCP lee la guía del porte con la voz del idioma", () => {

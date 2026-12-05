@@ -38,12 +38,17 @@
  *   no build/CI infrastructure, no other-user data, no internal
  *   codenames beyond NIDO.
  * - Capabilities describe ONLY what this build ships (src/agent/tools/
- *   manifest.ts + real UI). The Bluetooth phone-to-phone link is labeled
- *   experimental until proven on hardware — never claimed as working.
- * - Encryption at rest is stated as implemented design with an explicit
- *   "final on-device verification pending" qualifier (GATE-1 stays open
- *   for public-release claims; this in-app text must not read as
- *   device-verified).
+ *   manifest.ts + real UI). A capability this build does not ship is
+ *   named as absent ("not yet", "does not exist at this stage") or as
+ *   roadmap direction — never as present, and never as "experimental":
+ *   on this platform the label would claim a running feature that is
+ *   not there. The guard battery (selfKnowledge.guard.test.ts)
+ *   enforces the class over the whole table.
+ * - Encryption at rest is stated as what it is on this platform: the
+ *   database is encrypted (SQLCipher) and its key is wrapped by the
+ *   user's vault password. No pending-verification qualifier is
+ *   served to the user; that qualifier was the mobile's GATE-1
+ *   artifact and has no referent in this tree.
  * - Roadmap is sanitized: direction only, no dates as promises, no
  *   internal IDs, no security-sensitive items.
  */
@@ -571,16 +576,16 @@ const ANSWERS: AnswerTable = {
       "• Reminders through the system alarm, and the device's date and time.\n" +
       "• Math: a calculator and a unit converter; I can also analyze tables or CSV " +
       "files you share with me.\n" +
-      "• Calendar: create and list events (with your permission); search your " +
-      "contacts; open other apps; place calls or prepare text messages — you always " +
-      "confirm before anything happens.\n" +
-      `• Phone-to-phone: pair another ${APP_DISPLAY_NAME} device by scanning its QR ` +
-      "code and exchange encrypted messages. The Bluetooth link is still being " +
-      "proven on real hardware, so treat this as experimental.\n" +
-      "• Friend to friend (new, experimental): if a contact is out of range, a " +
-      "message can travel through another contact you both know, sealed so the " +
-      "one carrying it can't read or change it. Carrying other people's messages " +
-      "is off unless you turn it on (NIDO › Contacts).\n\n" +
+      "• Calendar: create and list events in this computer's NIDO calendar, and " +
+      "search your NIDO contacts. I can't make calls or send messages from this " +
+      "computer: if you ask me to call or text someone, I'll show you the saved " +
+      "number so you can dial it from your phone.\n" +
+      `• ${APP_DISPLAY_NAME} messages: you can pair ${APP_DISPLAY_NAME} contacts ` +
+      "with their QR code and save messages for them in this session's outbox, " +
+      "unencrypted. On PC there is " +
+      `no ${APP_DISPLAY_NAME}-to-${APP_DISPLAY_NAME} transport yet: a message is ` +
+      "not delivered on its own and is lost when the app closes. " +
+      "Friend-to-friend relay does not exist at this stage either.\n\n" +
       "I ask for confirmation before any sensitive action.",
     es:
       "Esto es lo que puedo hacer — todo funciona en este dispositivo, sin conexión:\n\n" +
@@ -593,16 +598,17 @@ const ANSWERS: AnswerTable = {
       "• Recordatorios con la alarma del sistema, y la fecha y hora del dispositivo.\n" +
       "• Matemáticas: calculadora y conversor de unidades; también puedo analizar " +
       "tablas o archivos CSV que me compartas.\n" +
-      "• Calendario: crear y listar eventos (con tu permiso); buscar contactos; abrir " +
-      "otras apps; marcar números o preparar mensajes — siempre confirmas tú antes " +
-      "de que pase nada.\n" +
-      `• De teléfono a teléfono: empareja otro dispositivo ${APP_DISPLAY_NAME} ` +
-      "escaneando su código QR e intercambia mensajes cifrados. El enlace Bluetooth " +
-      "aún está en pruebas en hardware real, así que trátalo como experimental.\n" +
-      "• De amigo en amigo (nuevo, experimental): si un contacto no está al " +
-      "alcance, un mensaje puede llegarle a través de otro contacto que conozca a " +
-      "los dos, en un sobre sellado que quien lo lleva no puede leer ni cambiar. " +
-      "Llevar mensajes de otros está apagado salvo que lo actives (NIDO › Contactos).\n\n" +
+      "• Calendario: crear y listar eventos en el calendario de NIDO de esta " +
+      "computadora, y buscar en tu agenda de NIDO. Desde la computadora no puedo " +
+      "hacer llamadas ni enviar mensajes: si me pides llamar o escribir a " +
+      "alguien, te enseño el número guardado para que lo marques desde tu " +
+      "teléfono.\n" +
+      `• Mensajes ${APP_DISPLAY_NAME}: puedes emparejar contactos ${APP_DISPLAY_NAME} ` +
+      "con su código QR y guardarles mensajes en la cola de salida de esta " +
+      "sesión, sin cifrar. En " +
+      `PC todavía no hay transporte ${APP_DISPLAY_NAME} a ${APP_DISPLAY_NAME}: el ` +
+      "mensaje no se entrega solo y se pierde al cerrar la app. El relevo de " +
+      "amigo en amigo tampoco existe en esta etapa.\n\n" +
       "Pido confirmación antes de cualquier acción sensible.",
     pt:
       "Isto é o que posso fazer — tudo roda neste dispositivo, offline:\n\n" +
@@ -615,16 +621,17 @@ const ANSWERS: AnswerTable = {
       "• Lembretes pelo alarme do sistema, e a data e hora do dispositivo.\n" +
       "• Matemática: calculadora e conversor de unidades; também analiso tabelas ou " +
       "arquivos CSV que você compartilhar.\n" +
-      "• Calendário: criar e listar eventos (com sua permissão); buscar contatos; " +
-      "abrir outros apps; ligar ou preparar mensagens — você sempre confirma antes " +
-      "de qualquer coisa acontecer.\n" +
-      `• De telefone a telefone: emparelhe outro dispositivo ${APP_DISPLAY_NAME} ` +
-      "escaneando o código QR e troque mensagens criptografadas. O link Bluetooth " +
-      "ainda está em testes em hardware real, então trate como experimental.\n" +
-      "• De amigo em amigo (novo, experimental): se um contato não está ao " +
-      "alcance, uma mensagem pode chegar por meio de outro contato que conheça " +
-      "vocês dois, num envelope selado que quem o leva não pode ler nem alterar. " +
-      "Levar mensagens de outros fica desligado a menos que você ative (NIDO › Contatos).\n\n" +
+      "• Calendário: criar e listar eventos no calendário NIDO deste " +
+      "computador e buscar na sua agenda NIDO. Não faço chamadas nem envio " +
+      "mensagens deste computador: se você me pedir para ligar ou escrever " +
+      "para alguém, mostro o número guardado para você discar do seu " +
+      "telefone.\n" +
+      `• Mensagens ${APP_DISPLAY_NAME}: você pode parear contatos ${APP_DISPLAY_NAME} ` +
+      "com o código QR deles e guardar mensagens na fila de saída desta " +
+      "sessão, sem criptografia. " +
+      `No PC ainda não há transporte ${APP_DISPLAY_NAME} a ${APP_DISPLAY_NAME}: a ` +
+      "mensagem não é entregue sozinha e se perde ao fechar o app. O repasse " +
+      "de amigo em amigo também não existe nesta etapa.\n\n" +
       "Peço confirmação antes de qualquer ação sensível.",
   },
   advantages: {
@@ -633,29 +640,28 @@ const ANSWERS: AnswerTable = {
       "• Offline-first, zero network by design: after the one-time model download, " +
       "everything runs on this device. No account, no subscription, no analytics.\n" +
       "• Your data stays yours: chats, notes and memory live only on this device — " +
-      "nothing is uploaded to any cloud, and system backups of the app are disabled.\n" +
+      "nothing is uploaded to any cloud. Your backup is a file you create " +
+      "yourself, sealed with its own password.\n" +
       "• Encrypted local storage: the app's database is encrypted (SQLCipher) and " +
-      "its key is kept in the device's secure store, which refuses to silently " +
-      "regenerate a damaged key. (Final on-device verification of encryption at " +
-      "rest is still pending.)\n" +
+      "its key is wrapped by your vault password: without it, no one can open " +
+      "your data.\n" +
       "• The AI model is a replaceable part: your identity, memory, permissions and " +
       "tools don't depend on any single model or provider.\n" +
-      "• Measurable on your own phone: built-in evaluation and execution telemetry " +
+      "• Measurable on this computer: built-in evaluation and execution telemetry " +
       "show model load time, tokens per second and which sources each answer used.",
     es:
       `Por qué ${APP_DISPLAY_NAME} en lugar de un asistente en la nube:\n\n` +
       "• Offline primero, cero red por diseño: tras la descarga inicial del modelo, " +
       "todo corre en tu dispositivo. Sin cuenta, sin suscripción, sin analíticas.\n" +
       "• Tus datos siguen siendo tuyos: chats, notas y memoria viven solo en este " +
-      "dispositivo — nada se sube a ninguna nube y las copias de seguridad del " +
-      "sistema están desactivadas para la app.\n" +
+      "dispositivo — nada se sube a ninguna nube. Tu respaldo es un fichero que " +
+      "tú creas, cerrado con su propia contraseña.\n" +
       "• Almacenamiento local cifrado: la base de datos de la app está cifrada " +
-      "(SQLCipher) y su clave la guarda el almacén seguro del dispositivo, que se " +
-      "niega a regenerar en silencio una clave dañada. (La verificación final del " +
-      "cifrado en reposo en el hardware aún está pendiente.)\n" +
+      "(SQLCipher) y su clave vive envuelta por tu contraseña de bóveda: sin " +
+      "ella, nadie puede abrir tus datos.\n" +
       "• El modelo de IA es una pieza reemplazable: tu identidad, memoria, permisos " +
       "y herramientas no dependen de ningún modelo ni proveedor concreto.\n" +
-      "• Medible en tu propio teléfono: la evaluación integrada y la telemetría de " +
+      "• Medible en esta computadora: la evaluación integrada y la telemetría de " +
       "ejecución muestran el tiempo de carga del modelo, tokens por segundo y qué " +
       "fuentes usó cada respuesta.",
     pt:
@@ -663,16 +669,15 @@ const ANSWERS: AnswerTable = {
       "• Offline primeiro, zero rede por design: após o download inicial do modelo, " +
       "tudo roda no seu dispositivo. Sem conta, sem assinatura, sem analytics.\n" +
       "• Seus dados continuam seus: conversas, notas e memória vivem apenas neste " +
-      "dispositivo — nada é enviado para nenhuma nuvem e os backups do sistema " +
-      "estão desativados para o app.\n" +
+      "dispositivo — nada é enviado para nenhuma nuvem. Seu backup é um arquivo " +
+      "que você mesmo cria, fechado com sua própria senha.\n" +
       "• Armazenamento local criptografado: o banco de dados do app é criptografado " +
-      "(SQLCipher) e sua chave fica no cofre seguro do dispositivo, que se recusa " +
-      "a regenerar silenciosamente uma chave danificada. (A verificação final da " +
-      "criptografia em repouso no hardware ainda está pendente.)\n" +
+      "(SQLCipher) e sua chave fica envolvida pela sua senha do cofre: sem ela, " +
+      "ninguém pode abrir seus dados.\n" +
       "• O modelo de IA é uma peça substituível: sua identidade, memória, " +
       "permissões e ferramentas não dependem de nenhum modelo ou provedor " +
       "específico.\n" +
-      "• Mensurável no seu próprio telefone: a avaliação integrada e a telemetria " +
+      "• Mensurável neste computador: a avaliação integrada e a telemetria " +
       "de execução mostram o tempo de carregamento do modelo, tokens por segundo " +
       "e quais fontes cada resposta usou.",
   },
@@ -680,51 +685,49 @@ const ANSWERS: AnswerTable = {
     en:
       `Where ${APP_DISPLAY_NAME} is heading — direction, not promises (planned / ` +
       "in exploration, no dates):\n\n" +
-      // 0.1.76: «de amigo en amigo» ya está en la app como experimento
-      // (docs/RELAY.md); falta probarlo con teléfonos reales y una revisión externa.
-      "• Friend-to-friend messages (in the app as an experiment): testing on " +
-      "real phones and an outside review of its cryptography.\n" +
-      "• Keep your identity, memory and permissions when you change phones — in " +
+      `• ${APP_DISPLAY_NAME}-to-${APP_DISPLAY_NAME} transport for messages between ` +
+      "devices, with its friend-to-friend relay: in exploration, no dates.\n" +
+      "• Keep your identity, memory and permissions when you change computers — in " +
       "exploration.\n" +
       "• More local models to choose from, with easier switching.\n" +
       "• More interface languages (today: English, Spanish, Portuguese).\n" +
       "• Richer search over your own documents.\n" +
       "• Delegate tasks to your other devices, with your explicit approval each " +
       "time.\n\n" +
-      "Features land when they're proven — including on a real phone.",
+      "Features land when they're proven — including on a real computer.",
     es:
       `Hacia dónde va ${APP_DISPLAY_NAME} — dirección, no promesas (planeado / ` +
       "en exploración, sin fechas):\n\n" +
-      "• Mensajes de amigo en amigo (ya en la app como experimento): probarlos " +
-      "con teléfonos reales y una revisión externa de su criptografía.\n" +
-      "• Conservar tu identidad, memoria y permisos al cambiar de teléfono — en " +
+      `• Transporte ${APP_DISPLAY_NAME} a ${APP_DISPLAY_NAME} para los mensajes entre ` +
+      "dispositivos, con su relevo de amigo en amigo: en exploración, sin fechas.\n" +
+      "• Conservar tu identidad, memoria y permisos al cambiar de computadora — en " +
       "exploración.\n" +
       "• Más modelos locales para elegir, con cambio más fácil entre ellos.\n" +
       "• Más idiomas de interfaz (hoy: inglés, español, portugués).\n" +
       "• Búsqueda más potente en tus propios documentos.\n" +
       "• Delegar tareas a tus otros dispositivos, con tu aprobación explícita cada " +
       "vez.\n\n" +
-      "Las funciones llegan cuando están probadas — también en un teléfono real.",
+      "Las funciones llegan cuando están probadas — también en una computadora real.",
     pt:
       `Para onde ${APP_DISPLAY_NAME} está indo — direção, não promessas ` +
       "(planejado / em exploração, sem datas):\n\n" +
-      "• Mensagens de amigo em amigo (já no app como experimento): testá-las " +
-      "com telefones reais e uma revisão externa da sua criptografia.\n" +
-      "• Manter sua identidade, memória e permissões ao trocar de telefone — em " +
+      `• Transporte ${APP_DISPLAY_NAME} a ${APP_DISPLAY_NAME} para as mensagens entre ` +
+      "dispositivos, com seu repasse de amigo em amigo: em exploração, sem datas.\n" +
+      "• Manter sua identidade, memória e permissões ao trocar de computador — em " +
       "exploração.\n" +
       "• Mais modelos locais para escolher, com troca mais fácil entre eles.\n" +
       "• Mais idiomas de interface (hoje: inglês, espanhol, português).\n" +
       "• Busca mais poderosa nos seus próprios documentos.\n" +
       "• Delegar tarefas aos seus outros dispositivos, com sua aprovação explícita " +
       "a cada vez.\n\n" +
-      "Os recursos chegam quando estiverem testados — inclusive em um telefone real.",
+      "Os recursos chegam quando estiverem testados — inclusive em um computador real.",
   },
   usage: {
     en:
       `How to use ${APP_DISPLAY_NAME}'s main features:\n\n` +
-      "• Chat: just type and send. Use the stop button to interrupt. Long-press one " +
-      "of your messages to reuse it. Rate answers with thumbs up or down — it helps " +
-      "improve the app.\n" +
+      "• Chat: just type and send. Use the stop button to interrupt. If a message " +
+      "doesn't get generated, your text stays in the box so you can fix it and " +
+      "send it again.\n" +
       "• Deep Research: turn it on in Settings, then ask a complex question. It " +
       "breaks the question into parts, researches each one against your offline " +
       "sources, and writes one unified answer with citations.\n" +
@@ -733,14 +736,14 @@ const ANSWERS: AnswerTable = {
       "are kept — and you can review or clear everything there.\n" +
       "• Voice: enable voice input in Settings to dictate instead of typing; " +
       "read-aloud speaks answers back to you.\n" +
-      "• Lock: the app asks for your system biometrics or PIN when opened and after " +
-      "being in the background for a while, so someone picking up your unlocked " +
-      "phone still can't open it.",
+      "• Lock: your vault locks with your password. While it is open, your data " +
+      "lives only on this device; once locked, it stays encrypted and no one " +
+      "can open it without that password.",
     es:
       `Cómo usar las funciones principales de ${APP_DISPLAY_NAME}:\n\n` +
-      "• Chat: escribe y envía. Usa el botón de detener para interrumpir. Mantén " +
-      "pulsado uno de tus mensajes para reutilizarlo. Valora las respuestas con " +
-      "pulgar arriba/abajo — ayuda a mejorar la app.\n" +
+      "• Chat: escribe y envía. Usa el botón de detener para interrumpir. Si un " +
+      "mensaje no llega a generarse, tu texto se queda en el campo para que lo " +
+      "corrijas y lo reenvíes.\n" +
       "• Deep Research: actívalo en Ajustes y haz una pregunta compleja. La divide " +
       "en partes, investiga cada una en tus fuentes offline y redacta una respuesta " +
       "unificada con citas.\n" +
@@ -749,14 +752,14 @@ const ANSWERS: AnswerTable = {
       "cuántas sesiones se guardan — y puedes revisar o borrar todo ahí.\n" +
       "• Voz: activa la entrada de voz en Ajustes para dictar en vez de escribir; la " +
       "lectura en voz alta te lee las respuestas.\n" +
-      "• Bloqueo: la app pide tu biometría o PIN del sistema al abrirla y tras " +
-      "estar un rato en segundo plano, así alguien con tu teléfono desbloqueado no " +
-      "puede abrirla.",
+      "• Bloqueo: tu bóveda se bloquea con tu contraseña. Mientras está " +
+      "abierta, tus datos solo viven en este dispositivo; al bloquearla, " +
+      "quedan cifrados y nadie puede abrirlos sin esa contraseña.",
     pt:
       `Como usar os recursos principais do ${APP_DISPLAY_NAME}:\n\n` +
-      "• Chat: digite e envie. Use o botão de parar para interromper. Toque e segure " +
-      "uma das suas mensagens para reutilizá-la. Avalie as respostas com joinha " +
-      "para cima/baixo — ajuda a melhorar o app.\n" +
+      "• Chat: digite e envie. Use o botão de parar para interromper. Se uma " +
+      "mensagem não chegar a ser gerada, seu texto fica no campo para você " +
+      "corrigir e reenviar.\n" +
       "• Deep Research: ative em Ajustes e faça uma pergunta complexa. Ele divide a " +
       "pergunta em partes, pesquisa cada uma nas suas fontes offline e redige uma " +
       "resposta unificada com citações.\n" +
@@ -765,9 +768,9 @@ const ANSWERS: AnswerTable = {
       "quantas sessões são mantidas — e você pode revisar ou apagar tudo lá.\n" +
       "• Voz: ative a entrada de voz em Ajustes para ditar em vez de digitar; a " +
       "leitura em voz alta lê as respostas para você.\n" +
-      "• Bloqueio: o app pede sua biometria ou PIN do sistema ao abrir e depois de " +
-      "um tempo em segundo plano, então alguém com seu telefone desbloqueado não " +
-      "consegue abri-lo.",
+      "• Bloqueio: seu cofre se bloqueia com a sua senha. Enquanto está " +
+      "aberto, seus dados vivem apenas neste dispositivo; ao bloqueá-lo, eles " +
+      "ficam criptografados e ninguém pode abri-los sem essa senha.",
   },
 };
 

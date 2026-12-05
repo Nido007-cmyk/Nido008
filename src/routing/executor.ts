@@ -5,24 +5,27 @@
  */
 
 /**
- * Adaptive routing Phase 4 — the execution engine. Runs a RoutingPlan
- * (Phase 3's output) step by step against the real inference/retrieval
- * services. Orchestration only — no low-level llama.cpp logic lives here,
- * everything actually touching the model goes through the existing
- * LlamaEngine, same as every other caller in this app.
+ * El motor de ejecución de planes: corre un RoutingPlan
+ * paso a paso contra los servicios reales de inferencia
+ * y recuperación. Es orquestación y nada más: aquí no
+ * vive lógica de bajo nivel de llama.cpp, y todo lo que
+ * toca el modelo pasa por el LlamaEngine de siempre,
+ * como en cualquier otro llamante de la app.
  *
- * Sequential by design, not a limitation to fix later: this app can only
- * hold one generation context resident at a time (docs/ADAPTIVE_ROUTING.md
- * §3/§13), so a plan spanning multiple roles genuinely does pay a real
- * unload+reload cost each time it switches — tracked here as
- * `modelSwitches` rather than hidden.
+ * Va en serie por diseño, no por limitación a arreglar
+ * después: la app solo puede tener un contexto de
+ * generación residente a la vez, así que un plan con
+ * varios papeles paga de verdad el coste de descargar y
+ * recargar en cada cambio — y ese coste se cuenta aquí
+ * (modelSwitches), no se esconde.
  *
- * Generalizes the same step-loop shape src/services/orchestrator.ts already
- * uses for Deep Research Mode (shouldStop checked between steps, a generous
- * per-step timeout, no new cancellation mechanism) rather than inventing a
- * different one — orchestrator.ts is untouched by this file and keeps
- * working exactly as before; this is new, separate infrastructure existing
- * alongside it, not a replacement.
+ * El bucle de pasos tiene la misma forma que el de la
+ * investigación profunda de orchestrator.ts (la parada
+ * se consulta entre pasos, un tiempo generoso por paso,
+ * ningún mecanismo de cancelación nuevo): generaliza esa
+ * forma en vez de inventar otra. orchestrator.ts no se
+ * toca desde aquí y sigue funcionando como antes; esto
+ * es infraestructura nueva y separada, no su reemplazo.
  */
 import { llamaEngine } from "../inference/LlamaEngine.js";
 import { withBoundedRepair } from "../agent/loop/structuredOutput.js";
@@ -33,26 +36,37 @@ import { RoutingPlan, RoutingStep } from "./router.js";
 import { VerificationStatus } from "./types.js";
 
 /**
- * "cold" — nothing was resident in LlamaEngine at all before this request.
- * "switched" — something else was resident, now a different model.
- * "resident" — the target model was already the resident one; no load()
- * call was even made. Classified once, for the primary generate step only
- * (the model whose output the user actually reads) — see
- * PipelineResult.modelResidency's own doc comment.
+ * La residencia del modelo del paso de generación
+ * principal, clasificada una sola vez:
+ * «cold» — no había nada residente en el motor al
+ * empezar esta petición; «switched» — había otra cosa
+ * residente y ahora es otro modelo; «resident» — el
+ * modelo destino ya era el residente y ni siquiera se
+ * llamó a load(). Ver el comentario de
+ * PipelineResult.modelResidency.
  */
 export type ModelResidency = "cold" | "switched" | "resident";
 
-/** The bits of a CatalogModel the executor actually needs — kept minimal and injected (resolveModel) rather than importing MODEL_CATALOG directly, so this stays testable without a real catalog and doesn't silently ignore discovered/custom models the router might reference. */
+/**
+ * Lo que el ejecutor necesita de un modelo del catálogo,
+ * y nada más: se mantiene mínimo y se inyecta
+ * (resolveModel) en vez de importar el catálogo entero,
+ * para que la pieza se pueda probar sin un catálogo real
+ * y no ignore en silencio modelos descubiertos o
+ * personalizados que el enrutador pueda nombrar.
+ */
 export interface ExecutableModel {
   id: string;
   filename: string;
   /**
-   * Prompt format for the generate step. true/false mirror
-   * ModelCapabilities.usesChatTemplate (src/routing/types.ts); absent/false
-   * means "use assemblePrompt, unchanged". "if-embedded" uses the model's own
-   * chat template whenever the loaded GGUF ships one, and assemblePrompt only
-   * when it doesn't — used by the evaluation harness so each model is
-   * measured in its own instruction format.
+   * El formato de prompt del paso de generación.
+   * true/false espejan ModelCapabilities.usesChatTemplate
+   * (src/routing/types.ts); ausente o falso significa
+   * «assemblePrompt, sin cambios». «if-embedded» usa la
+   * plantilla de chat del propio modelo cuando el GGUF
+   * cargado trae una, y assemblePrompt solo cuando no —
+   * lo usa el banco de evaluación para medir cada modelo
+   * en su propio formato de instrucción.
    */
   usesChatTemplate?: boolean | "if-embedded";
   /**
@@ -73,7 +87,7 @@ export type PromptFormat = "chat-template" | "plain";
 export interface PipelineInput {
   query: string;
   systemPrompt?: string;
-  /** Personality.styleReminder of the selected tone. */
+  /** El styleReminder de la personalidad elegida. */
   styleReminder?: string;
   history?: ConversationHistory;
 }
@@ -81,8 +95,10 @@ export interface PipelineInput {
 export interface PipelineCallbacks {
   onToken?: (piece: string) => void;
   onStepStart?: (step: RoutingStep) => void;
-  /** Checked between every step, same contract as orchestrator.ts's shouldStop — llamaEngine.stop() alone only halts whichever single completion is in flight right now, not a multi-step plan. */
+  /** Se consulta entre paso y paso, el mismo contrato que el shouldStop de orchestrator.ts: parar el motor solo detiene la llamada en vuelo, no un plan de varios pasos. */
   shouldStop?: () => boolean;
+  /** ARRANQUE-1b: se invoca justo antes de una carga fría del modelo (la que mide modelLoadMs), para que la superficie enseñe «cargando el modelo» en vez de la fase anterior. Opcional: sin el gancho, la ejecución corre idéntica. */
+  onModelLoading?: () => void;
   /** The turn's own abort signal, resolved at call time and handed to llamaEngine.generate so a stop reaches INSIDE a generation, not just between steps — the M-20 pattern the agent loop already uses (agentLoop.ts). A getter, not the signal itself: the executor asks when it is about to generate. (§3.4 del bloque del loop.) */
   signal?: () => AbortSignal | undefined;
 }
@@ -95,48 +111,52 @@ export interface PipelineResult {
   warnings: string[];
   stepsExecuted: number;
   /**
-   * How many times THIS plan's own execution needed to swap the resident
-   * model (a plan spanning multiple roles, e.g. retrieve+generate+verify
-   * with a distinct verifier) — plan-local, deliberately NOT "did the
-   * model differ from whatever the previous, separate request left
-   * loaded." Each executeRoutingPlan() call starts counting from a fresh
-   * `loadedModelId = null`, so a single-generate-step plan always reports
-   * 0 here regardless of what was resident before this call began — see
-   * `crossMessageModelSwitch` for that question instead.
+   * Cuántas veces la ejecución de ESTE plan necesitó
+   * cambiar el modelo residente (un plan de varios
+   * papeles, p. ej. recuperar+generar+verificar con un
+   * verificador distinto). Es local al plan, a propósito
+   * NO «si el modelo difiere del que la petición anterior
+   * dejó cargado»: cada llamada a executeRoutingPlan
+   * empieza su cuenta con loadedModelId en null, así que
+   * un plan de un solo paso de generación declara siempre
+   * 0 aquí viniera lo que viniera de antes — para esa
+   * otra pregunta está crossMessageModelSwitch.
    */
   modelSwitches: number;
   /**
-   * Whether the model actually resident in LlamaEngine (via
-   * llamaEngine.getModelInfo(), the real source of truth — never an
-   * assumption about what the previous request supposedly left loaded)
-   * changed between the start and end of THIS execution. False for a cold
-   * start (nothing was resident before this call — there's nothing to
-   * have switched FROM), false when nothing loaded successfully (a failed
-   * or skipped load leaves residency unchanged, so no false positive),
-   * true for a genuine Qwen->Phi or Phi->Qwen transition either within
-   * this plan or carried over from a previous, separate request.
+   * Si el modelo de verdad residente en el motor (por
+   * llamaEngine.getModelInfo(), la fuente real, nunca una
+   * suposición sobre lo que la petición anterior dejó)
+   * cambió entre el principio y el fin de ESTA ejecución.
+   * Falso en un arranque en frío (no había nada residente
+   * de lo que cambiar), falso cuando nada cargó con éxito
+   * (una carga fallida o saltada no mueve la residencia,
+   * sin falsos positivos) y cierto en una transición
+   * genuina entre modelos, dentro de este plan o traída
+   * de una petición anterior separada.
    */
   crossMessageModelSwitch: boolean;
   /**
-   * Timing/residency for the primary generate step specifically — verify
-   * step timing isn't captured here (it's a much smaller, secondary cost;
-   * see docs/ADAPTIVE_ROUTING.md if that's ever needed). All undefined if
-   * no generate step ran at all (e.g. no model available — see `warnings`).
+   * Los tiempos y la residencia del paso de generación
+   * principal en concreto — el paso de verificar no se
+   * captura aquí (su coste es mucho menor y secundario).
+   * Todo undefined si no corrió ningún paso de generación
+   * (p. ej. sin modelo disponible; ver warnings).
    *
-   * Deliberately NOT the previous, ill-defined "generationLatencyMs =
-   * whole executeRoutingPlan() duration" — see adaptiveChat.ts, which used
-   * to compute that separately; it's superseded by these, scoped
-   * precisely, per an explicit request not to just rename the old field
-   * while keeping its timing boundaries.
+   * A propósito NO es la antigua «duración entera de
+   * executeRoutingPlan» que adaptiveChat calculaba aparte:
+   * estas medidas tienen sus fronteras precisas, por la
+   * petición expresa de no limitarse a renombrar el campo
+   * viejo conservando sus fronteras de tiempo.
    */
   modelResidency?: ModelResidency;
-  /** Time spent inside llamaEngine.load() for the generate step's model — 0 when modelResidency is "resident" (no load() call was made at all). */
+  /** El tiempo dentro de llamaEngine.load() para el modelo del paso de generación — 0 cuando la residencia es «resident» (no se llamó a load()). */
   modelLoadMs?: number;
-  /** From the moment llamaEngine.generate() was called (model already loaded/ready — load time is NOT included) to the first streamed token. */
+  /** Desde que se llamó a llamaEngine.generate() (el modelo ya cargado; el tiempo de carga NO entra) hasta el primer token emitido. */
   ttftMs?: number;
-  /** From the first streamed token to the generate() call resolving — i.e. the whole generate() call's duration MINUS ttftMs, matching the existing tokPerSec convention (tokensGenerated / time-after-first-token) already used elsewhere in this app. */
+  /** Desde el primer token hasta que generate() resuelve: la duración entera de la llamada MENOS el ttft, en la convención de tokens por segundo que la app ya usa en otros sitios. */
   generationLatencyMs?: number;
-  /** Which prompt format the generate step actually used: the model's own chat template, or assemblePrompt's plain text. */
+  /** Qué formato de prompt usó de verdad el paso de generación: la plantilla del propio modelo o el texto plano de assemblePrompt. */
   promptFormat?: PromptFormat;
   /**
    * Whether any "retrieve" step actually executed during this run — the
@@ -150,74 +170,133 @@ export interface PipelineResult {
   stopped: boolean;
 }
 
-// Same generous safety-net used for orchestrator.ts's Deep Research stages —
-// not a performance target, see docs/ADAPTIVE_ROUTING.md §14.
+// La misma red de seguridad generosa de las etapas de
+// investigación profunda de orchestrator.ts: no es una
+// meta de rendimiento (docs/ADAPTIVE_ROUTING.md §14).
 const STEP_TIMEOUT_MS = 120_000;
 
-export async function executeRoutingPlan(
-  plan: RoutingPlan,
-  input: PipelineInput,
-  resolveModel: (modelId: string) => ExecutableModel | undefined,
-  callbacks: PipelineCallbacks = {}
-): Promise<PipelineResult> {
-  const warnings: string[] = [];
-  let answer = "";
-  let citations: RetrievedChunk[] = [];
-  let verification: { status: VerificationStatus; note?: string } = { status: "not_applicable" };
-  let stepsExecuted = 0;
-  let timedOut = false;
-  let loadedModelId: string | null = null;
-  let modelSwitches = 0;
-  // Read once, before anything in this execution can touch it — the real
-  // resident state at the moment this request started, not an assumption.
-  const residentFilenameBefore = llamaEngine.getModelInfo()?.filename ?? null;
+/**
+ * El estado de una ejecución de plan, entero en un
+ * objeto: la foto de resultado se compone en un solo
+ * sitio (snapshot) la acabe quien la acabe — la parada,
+ * un fracaso de generación o el fin del bucle — y cada
+ * campo nace con su valor honesto.
+ */
+class PlanRun {
+  answer = "";
+  citations: RetrievedChunk[] = [];
+  verification: { status: VerificationStatus; note?: string } = { status: "not_applicable" };
+  readonly warnings: string[] = [];
+  stepsExecuted = 0;
+  timedOut = false;
+  retrievalAttempted = false;
 
-  // Captured once, on the FIRST successful ensureModelLoaded call — per
-  // plan step ordering (retrieve, generate, verify) that's always the
-  // generate step's, so verify's own (separate, smaller) load cost never
-  // overwrites it.
-  let modelResidency: ModelResidency | undefined;
-  let modelLoadMs: number | undefined;
-  let ttftMs: number | undefined;
-  let generationLatencyMs: number | undefined;
-  let promptFormat: PromptFormat | undefined;
-  let genLoadCaptured = false;
-  // Honest no-result signal (2026-09-28): set the moment a retrieve step
-  // actually runs. "Retrieval attempted and found nothing" is different
-  // from "retrieval never ran" — only the former earns the UI note.
-  let retrievalAttempted = false;
+  private loadedModelId: string | null = null;
+  private switches = 0;
+  // Se lee una vez, antes de que nada de esta ejecución
+  // lo toque: el estado residente real en el instante en
+  // que la petición empezó, no una suposición.
+  private readonly residentBefore: string | null =
+    llamaEngine.getModelInfo()?.filename ?? null;
 
-  const markTimedOut = () => {
-    timedOut = true;
+  // La residencia y los tiempos de la generación se
+  // capturan una vez, en la PRIMERA carga que sale bien:
+  // por el orden de pasos del plan (recuperar, generar,
+  // verificar) esa es siempre la del paso de generación,
+  // y el coste de carga del verificador, separado y
+  // menor, nunca la sobrescribe.
+  private residency: ModelResidency | undefined;
+  private loadMs: number | undefined;
+  private loadCaptured = false;
+  ttftMs: number | undefined;
+  generationLatencyMs: number | undefined;
+  promptFormat: PromptFormat | undefined;
+
+  constructor(
+    private readonly plan: RoutingPlan,
+    private readonly input: PipelineInput,
+    private readonly resolveModel: (modelId: string) => ExecutableModel | undefined,
+    private readonly callbacks: PipelineCallbacks,
+  ) {}
+
+  readonly markTimedOut = (): void => {
+    this.timedOut = true;
   };
 
-  // Re-reads llamaEngine's actual current state (never the filename
-  // ensureModelLoaded merely *intended* to load) at whichever point the
-  // function is about to return, so a failed/skipped load that never
-  // actually changed residency can't produce a false positive.
-  const crossMessageModelSwitch = (): boolean => {
-    if (residentFilenameBefore === null) return false; // cold start — nothing to have switched from
-    const residentFilenameAfter = llamaEngine.getModelInfo()?.filename ?? null;
-    return residentFilenameAfter !== residentFilenameBefore;
-  };
+  stopAsked(): boolean {
+    return this.callbacks.shouldStop?.() ?? false;
+  }
 
-  const ensureModelLoaded = async (modelId: string | undefined): Promise<boolean> => {
+  /**
+   * Si el modelo residente de verdad cambió entre el
+   * principio y este momento. Se re-lee el estado real
+   * del motor (nunca el nombre que ensureLoaded se
+   * proponía cargar) en el punto en que la función está a
+   * punto de devolver, para que una carga fallida o
+   * saltada, que nunca movió la residencia, no produzca
+   * un falso positivo.
+   */
+  private crossMessageSwitch(): boolean {
+    if (this.residentBefore === null) return false; // arranque en frío: no hay DESDE qué cambiar
+    const residentAfter = llamaEngine.getModelInfo()?.filename ?? null;
+    return residentAfter !== this.residentBefore;
+  }
+
+  /** La foto del resultado tal como va en este instante. */
+  snapshot(stopped: boolean): PipelineResult {
+    return {
+      answer: this.answer,
+      plan: this.plan,
+      citations: this.citations,
+      verification: this.verification,
+      warnings: this.warnings,
+      stepsExecuted: this.stepsExecuted,
+      modelSwitches: this.switches,
+      timedOut: this.timedOut,
+      crossMessageModelSwitch: this.crossMessageSwitch(),
+      modelResidency: this.residency,
+      modelLoadMs: this.loadMs,
+      ttftMs: this.ttftMs,
+      generationLatencyMs: this.generationLatencyMs,
+      promptFormat: this.promptFormat,
+      retrievalAttempted: this.retrievalAttempted,
+      stopped,
+    };
+  }
+
+  /**
+   * Deja el modelo del paso cargado, o declara el fracaso
+   * con el aviso de modelo no disponible. La comparación
+   * es contra el estado REAL del motor (residentBefore),
+   * no solo contra el seguidor propio de esta ejecución:
+   * loadedModelId empieza en null en cada llamada y sin
+   * esto un modelo ya residente de verdad (caliente de
+   * una petición anterior) dispararía un load() redundante.
+   * load() del motor ya es no-op cuando nada cambió, así
+   * que la conducta observable del motor no cambia: solo
+   * se evita medir una ejecución caliente como si su
+   * carga costara.
+   */
+  async ensureLoaded(modelId: string | undefined): Promise<boolean> {
     if (!modelId) return false;
-    const model = resolveModel(modelId);
+    const model = this.resolveModel(modelId);
     if (!model) {
-      warnings.push(`model-unavailable:${modelId}`);
+      this.warnings.push(`model-unavailable:${modelId}`);
       return false;
     }
-    // Compares against the REAL engine state (residentFilenameBefore), not
-    // just this execution's own loadedModelId tracker — loadedModelId
-    // starts null every call, so without this a model that's genuinely
-    // already resident (warm from a previous, separate request) would
-    // still trigger a redundant load() call. LlamaEngine.load() itself
-    // already no-ops when nothing changed, so this doesn't change
-    // observable engine behavior — it only avoids mismeasuring a warm
-    // execution as having a nonzero load cost.
-    const alreadyResident = loadedModelId === modelId || (loadedModelId === null && residentFilenameBefore === model.filename);
-    if (!alreadyResident) {
+    const alreadyResident =
+      this.loadedModelId === modelId ||
+      (this.loadedModelId === null && this.residentBefore === model.filename);
+    if (alreadyResident) {
+      if (!this.loadCaptured) {
+        this.residency = "resident";
+        this.loadMs = 0;
+        this.loadCaptured = true;
+      }
+    } else {
+      // ARRANQUE-1b: la ventana de carga fría se anuncia
+      // antes de abrirla; la residencia caliente no emite.
+      this.callbacks.onModelLoading?.();
       const loadStart = performance.now();
       try {
         await llamaEngine.load(model.filename);
@@ -228,252 +307,252 @@ export async function executeRoutingPlan(
         // fracaso declarado: nunca escapa como excepción del turno
         // (H-3 de la caza de errores de la tanda 14, en su forma
         // viva: la batería del pipeline lo cazó escapando).
-        warnings.push(`model-unavailable:${modelId}`);
+        this.warnings.push(`model-unavailable:${modelId}`);
         return false;
       }
       const loadMs = performance.now() - loadStart;
-      if (loadedModelId !== null) modelSwitches++;
-      if (!genLoadCaptured) {
-        modelResidency = residentFilenameBefore === null ? "cold" : "switched";
-        modelLoadMs = loadMs;
-        genLoadCaptured = true;
+      if (this.loadedModelId !== null) this.switches++;
+      if (!this.loadCaptured) {
+        this.residency = this.residentBefore === null ? "cold" : "switched";
+        this.loadMs = loadMs;
+        this.loadCaptured = true;
       }
-    } else if (!genLoadCaptured) {
-      modelResidency = "resident";
-      modelLoadMs = 0;
-      genLoadCaptured = true;
     }
-    loadedModelId = modelId;
+    this.loadedModelId = modelId;
     return true;
-  };
+  }
+
+  /** El paso de recuperación. Devuelve cierto si la parada pide cerrar ya. */
+  async runRetrieve(): Promise<boolean> {
+    // R-03: retrieval sees the conversation — a thin follow-up
+    // ("¿En qué sala?") inherits the previous question's terms. The
+    // generate step below still uses input.query verbatim: only the
+    // search is contextualized, never what the user asked.
+    this.citations = await retrieve(
+      contextualizeQuery(this.input.query, this.input.history),
+      ANSWER_CONTEXT_CHUNKS,
+    );
+    this.retrievalAttempted = true;
+    this.stepsExecuted++;
+    // §3.4: la parada se cobra donde la espera acaba, no en la
+    // frontera del paso siguiente — con retrieve como último
+    // paso del plan, sin esta consulta la parada no dejaba ni
+    // marca. La misma forma literal del retorno de frontera.
+    return this.stopAsked();
+  }
+
+  /**
+   * El paso de generación. Devuelve el resultado cerrado
+   * si el paso acaba la ejecución (parada o fracaso
+   * requerido), o null si el bucle sigue.
+   */
+  async runGenerate(step: RoutingStep): Promise<PipelineResult | null> {
+    const ok = await this.ensureLoaded(step.modelId);
+    // §3.4: si la parada llegó durante la recuperación o la
+    // carga, la generación ni se intenta. Va antes de la rama
+    // de !ok porque la parada manda sobre el diagnóstico de
+    // la carga: si la carga además falló, su aviso ya quedó
+    // en warnings desde dentro de ensureLoaded, y el
+    // asentamiento honesto del turno es «parado».
+    if (this.stopAsked()) return this.snapshot(true);
+    if (!ok) {
+      if (!step.required) return null;
+      this.warnings.push("generate-step-failed-no-model");
+      return this.snapshot(false);
+    }
+    // La segunda resolución del modelo (ensureLoaded ya la
+    // hizo una vez) es barata — un mapa inyectado, no E/S —
+    // y mantiene los datos de capacidades fuera de la
+    // preocupación más estrecha de ensureLoaded, que es
+    // solo «¿hay algo cargado?».
+    const generateModel = this.resolveModel(step.modelId!);
+    const { input } = this;
+
+    // Los tiempos se miden desde que generate() se llama
+    // de verdad — el modelo ya está cargado a estas
+    // alturas, así que modelLoadMs NO entra aquí. El
+    // primer token se captura con una envoltura propia en
+    // vez de fiarse del onToken del llamante (que puede ni
+    // venir) para saber nada de tiempos.
+    let firstTokenAt: number | null = null;
+    const genStart = performance.now();
+    const timedOnToken = (piece: string): void => {
+      if (firstTokenAt === null) firstTokenAt = performance.now();
+      this.callbacks.onToken?.(piece);
+    };
+
+    const useTemplate =
+      generateModel?.usesChatTemplate === "if-embedded"
+        ? llamaEngine.hasEmbeddedChatTemplate()
+        : !!generateModel?.usesChatTemplate;
+    this.promptFormat = useTemplate ? "chat-template" : "plain";
+
+    // Estudio de modelos: el piso del modelo (razonamiento) manda
+    // sobre el default del paso tanto en la reserva de contexto
+    // como en el nPredict real — deben coincidir o el prompt se
+    // presupuesta para 512 y se genera con 2048.
+    const genTokens = Math.max(step.maxTokens ?? 512, generateModel?.minGenerationTokens ?? 0);
+
+    // Sin fuentes: la recuperación corrió y devolvió cero
+    // trozos, así que el prompt le dice al modelo que lo
+    // diga en breve en vez de responder de conocimiento
+    // general como si las fuentes locales lo respaldaran.
+    // (La superficie pinta también su nota determinista:
+    // esto es la mitad del prompt.)
+    const noSourcesFoundNote = this.retrievalAttempted && this.citations.length === 0;
+
+    // 0.1.102 (turno desfondado): el presupuesto de ensamblado es la
+    // ventana CARGADA, no la del catálogo. Con el modelo servido a
+    // 1024 por la escalera de RAM y el catálogo diciendo 4096, el
+    // prompt nacía imposible (~3354 tokens estimados contra 1024),
+    // el motor lo rechazaba y el turno caía a la ruta fija o a la
+    // burbuja de error cruda (foto del dueño 2026-11-15).
+    const loadedNCtx = llamaEngine.getModelInfo()?.nCtx ?? generateModel?.defaultNCtx ?? 4096;
+
+    // Lo que las dos vías de generación comparten, en un
+    // solo sitio: presupuesto, tiempos, parada y muestreo.
+    const shared = {
+      nPredict: genTokens,
+      onToken: timedOnToken,
+      timeoutMs: step.timeoutMs ?? STEP_TIMEOUT_MS,
+      onTimeout: this.markTimedOut,
+      // §3.4: la señal del turno, para que la parada entre
+      // en la generación en vuelo (patrón M-20 del agente).
+      signal: this.callbacks.signal?.(),
+      // P2.4: label for on-device telemetry.
+      telemetryContext: { taskType: "research-generate" as const },
+      // RAG-GROUNDING 2026-10-11: con fuentes, muestreo factual
+      // (0.3) en vez del 0.7 de charla: menos "creatividad" = menos
+      // datos inventados alrededor de la fuente.
+      samplingPreset: (this.citations.length > 0 ? "factual" : "chat") as "factual" | "chat",
+    };
+    this.answer = useTemplate
+      ? await llamaEngine.generate({
+          ...shared,
+          messages: assembleChatMessages(
+            input.query,
+            this.citations,
+            input.systemPrompt,
+            input.history,
+            input.styleReminder,
+            noSourcesFoundNote,
+            // P2.3: budget history against the model's context window instead
+            // of hoping it fits; reserves the step's generation headroom.
+            { nCtx: loadedNCtx, reserveGeneration: genTokens },
+          ),
+        })
+      : await llamaEngine.generate({
+          ...shared,
+          // La ruta sin plantilla tampoco ensamblaba con presupuesto:
+          // mismo desborde, misma cura (ventana cargada).
+          prompt: assemblePrompt(input.query, this.citations, input.systemPrompt, input.history, input.styleReminder, noSourcesFoundNote, {
+            nCtx: loadedNCtx,
+            reserveGeneration: genTokens,
+          }),
+        });
+
+    const genEnd = performance.now();
+    // firstTokenAt puede quedarse en null en una respuesta
+    // de verdad vacía (parada o tiempo agotado antes de
+    // ningún token): toda la llamada cuenta como espera, no
+    // como una división por algo indefinido.
+    this.ttftMs = (firstTokenAt ?? genEnd) - genStart;
+    this.generationLatencyMs = genEnd - genStart - this.ttftMs;
+    this.stepsExecuted++;
+    return null;
+  }
+
+  /** El paso de verificación, con su reintento de reparo acotado. */
+  async runVerify(step: RoutingStep): Promise<void> {
+    // Sin nada contra lo que comprobar, o sin nada
+    // generado, verificar sería pedir a un modelo que
+    // corrija un vacío: no es una comprobación con
+    // sentido. «not_applicable» es el estado honesto, no
+    // «uncertain» (ese implica que lo intentó y no pudo
+    // decidir).
+    if (this.citations.length === 0 || !this.answer) {
+      this.verification = { status: "not_applicable" };
+      return;
+    }
+    const ok = await this.ensureLoaded(step.modelId);
+    // §3.4: si la parada llegó durante la carga del
+    // verificador, el veredicto ni se intenta — degradar a
+    // not_applicable es la letra honesta (la verificación no
+    // corrió) y el retorno final asienta la marca de parada.
+    if (!ok || this.stopAsked()) {
+      this.verification = { status: "not_applicable" };
+      return;
+    }
+    const { input } = this;
+    const verifyPrompt = buildVerificationPrompt(input.query, this.answer, this.citations);
+    const verifyMessages = buildVerificationMessages(input.query, this.answer, this.citations);
+    const useTemplate = llamaEngine.hasEmbeddedChatTemplate();
+    // P1.5: one bounded repair retry on verdict *format* failure. A
+    // legitimate PARTIAL verdict is not a failure — only retry when
+    // the text doesn't start with any valid keyword.
+    const generateVerdict = (repairError?: string): Promise<string> => {
+      const suffix = repairError
+        ? `\n\nYour previous output failed validation: ${repairError}. Respond with exactly one word first: SUPPORTED, PARTIAL, or UNSUPPORTED, then a single sentence.`
+        : "";
+      const params = useTemplate
+        ? {
+            messages: [
+              verifyMessages[0],
+              { role: "user", content: verifyMessages[1].content + suffix },
+            ],
+          }
+        : { prompt: verifyPrompt + suffix };
+      return llamaEngine.generate({
+        ...params,
+        nPredict: step.maxTokens ?? 200,
+        temperature: 0.2,
+        timeoutMs: step.timeoutMs ?? STEP_TIMEOUT_MS,
+        onTimeout: this.markTimedOut,
+        // §3.4: intento y reparo heredan la señal por
+        // construcción — una parada durante el veredicto lo
+        // compone el motor como hace con la principal.
+        signal: this.callbacks.signal?.(),
+      });
+    };
+    this.verification = await withBoundedRepair({
+      attempt: () => generateVerdict(),
+      repair: (_bad, error) => generateVerdict(error),
+      validate: (text) =>
+        verdictFormatFailure(text)
+          ? { ok: false as const, error: "verdict must start with SUPPORTED, PARTIAL, or UNSUPPORTED" }
+          : { ok: true as const, value: parseVerificationVerdict(text) },
+      fallback: { status: "uncertain" as const, note: "verifier output failed validation twice" },
+    });
+    this.stepsExecuted++;
+  }
+}
+
+export async function executeRoutingPlan(
+  plan: RoutingPlan,
+  input: PipelineInput,
+  resolveModel: (modelId: string) => ExecutableModel | undefined,
+  callbacks: PipelineCallbacks = {}
+): Promise<PipelineResult> {
+  const run = new PlanRun(plan, input, resolveModel, callbacks);
 
   for (const step of plan.steps) {
-    if (callbacks.shouldStop?.()) {
-      return { answer, plan, citations, verification, warnings, stepsExecuted, modelSwitches, timedOut, crossMessageModelSwitch: crossMessageModelSwitch(), modelResidency, modelLoadMs, ttftMs, generationLatencyMs, promptFormat, retrievalAttempted, stopped: true };
-    }
+    if (run.stopAsked()) return run.snapshot(true);
     callbacks.onStepStart?.(step);
 
-    switch (step.type) {
-      case "retrieve": {
-        // R-03: retrieval sees the conversation — a thin follow-up
-        // ("¿En qué sala?") inherits the previous question's terms. The
-        // generate step below still uses input.query verbatim: only the
-        // search is contextualized, never what the user asked.
-        citations = await retrieve(contextualizeQuery(input.query, input.history), ANSWER_CONTEXT_CHUNKS);
-        retrievalAttempted = true;
-        stepsExecuted++;
-        // §3.4: la parada se cobra donde la espera acaba, no en la
-        // frontera del paso siguiente — con retrieve como último
-        // paso del plan, sin esta consulta la parada no dejaba ni
-        // marca. La misma forma literal del retorno de frontera.
-        if (callbacks.shouldStop?.()) {
-          return { answer, plan, citations, verification, warnings, stepsExecuted, modelSwitches, timedOut, crossMessageModelSwitch: crossMessageModelSwitch(), modelResidency, modelLoadMs, ttftMs, generationLatencyMs, promptFormat, retrievalAttempted, stopped: true };
-        }
-        break;
-      }
-
-      case "generate": {
-        const ok = await ensureModelLoaded(step.modelId);
-        // §3.4: si la parada llegó durante la recuperación o la
-        // carga, la generación ni se intenta. Va antes de la rama
-        // de !ok porque la parada manda sobre el diagnóstico de
-        // la carga: si la carga además falló, su aviso ya quedó
-        // en warnings desde dentro de ensureModelLoaded, y el
-        // asentamiento honesto del turno es «parado».
-        if (callbacks.shouldStop?.()) {
-          return { answer, plan, citations, verification, warnings, stepsExecuted, modelSwitches, timedOut, crossMessageModelSwitch: crossMessageModelSwitch(), modelResidency, modelLoadMs, ttftMs, generationLatencyMs, promptFormat, retrievalAttempted, stopped: true };
-        }
-        if (!ok) {
-          if (step.required) {
-            warnings.push("generate-step-failed-no-model");
-            return { answer, plan, citations, verification, warnings, stepsExecuted, modelSwitches, timedOut, crossMessageModelSwitch: crossMessageModelSwitch(), modelResidency, modelLoadMs, ttftMs, generationLatencyMs, promptFormat, retrievalAttempted, stopped: false };
-          }
-          break;
-        }
-        // resolveModel(step.modelId) is a second lookup (ensureModelLoaded
-        // already called it once) — cheap (an injected map/find, not I/O),
-        // and keeps ExecutableModel's capability data out of
-        // ensureModelLoaded's own narrower "is something loaded" concern.
-        const generateModel = resolveModel(step.modelId!);
-
-        // Measured from the moment generate() is actually called — the
-        // model is already loaded/ready by this point (ensureModelLoaded
-        // above already resolved), so modelLoadMs is deliberately NOT
-        // included here. firstTokenAt is captured via a wrapping callback
-        // rather than trusting the caller's own onToken (which may not
-        // even be provided) to tell us anything about timing.
-        let firstTokenAt: number | null = null;
-        const genStart = performance.now();
-        const timedOnToken = (piece: string) => {
-          if (firstTokenAt === null) firstTokenAt = performance.now();
-          callbacks.onToken?.(piece);
-        };
-
-        const useTemplate =
-          generateModel?.usesChatTemplate === "if-embedded"
-            ? llamaEngine.hasEmbeddedChatTemplate()
-            : !!generateModel?.usesChatTemplate;
-        promptFormat = useTemplate ? "chat-template" : "plain";
-
-        // Estudio de modelos: el piso del modelo (razonamiento) manda
-        // sobre el default del paso tanto en la reserva de contexto
-        // como en el nPredict real — deben coincidir o el prompt se
-        // presupuesta para 512 y se genera con 2048.
-        const genTokens = Math.max(step.maxTokens ?? 512, generateModel?.minGenerationTokens ?? 0);
-
-        // Honest no-result: retrieval ran and returned zero chunks, so the
-        // prompt tells the model to say so briefly rather than answering
-        // from general knowledge as if local sources backed it. (The UI
-        // renders a deterministic note too — this is the prompt half.)
-        const noSourcesFoundNote = retrievalAttempted && citations.length === 0;
-
-        // 0.1.102 (turno desfondado): el presupuesto de ensamblado es la
-        // ventana CARGADA, no la del catálogo. Con el modelo servido a
-        // 1024 por la escalera de RAM y el catálogo diciendo 4096, el
-        // prompt nacía imposible (~3354 tokens estimados contra 1024),
-        // el motor lo rechazaba y el turno caía a la ruta fija o a la
-        // burbuja de error cruda (foto del dueño 2026-11-15).
-        const loadedNCtx = llamaEngine.getModelInfo()?.nCtx ?? generateModel?.defaultNCtx ?? 4096;
-
-        answer = useTemplate
-          ? await llamaEngine.generate({
-              messages: assembleChatMessages(
-                input.query,
-                citations,
-                input.systemPrompt,
-                input.history,
-                input.styleReminder,
-                noSourcesFoundNote,
-                // P2.3: budget history against the model's context window instead
-                // of hoping it fits; reserves the step's generation headroom.
-                {
-                  nCtx: loadedNCtx,
-                  reserveGeneration: genTokens,
-                }
-              ),
-              nPredict: genTokens,
-              onToken: timedOnToken,
-              timeoutMs: step.timeoutMs ?? STEP_TIMEOUT_MS,
-              onTimeout: markTimedOut,
-              // §3.4: la señal del turno, para que la parada entre
-              // en la generación en vuelo (patrón M-20 del agente).
-              signal: callbacks.signal?.(),
-              // P2.4: label for on-device telemetry.
-              telemetryContext: { taskType: "research-generate" },
-              // RAG-GROUNDING 2026-10-11: con fuentes, muestreo factual
-              // (0.3) en vez del 0.7 de charla: menos "creatividad" = menos
-              // datos inventados alrededor de la fuente.
-              samplingPreset: citations.length > 0 ? ("factual" as const) : ("chat" as const),
-            })
-          : await llamaEngine.generate({
-              // La ruta sin plantilla tampoco ensamblaba con presupuesto:
-              // mismo desborde, misma cura (ventana cargada).
-              prompt: assemblePrompt(input.query, citations, input.systemPrompt, input.history, input.styleReminder, noSourcesFoundNote, {
-                nCtx: loadedNCtx,
-                reserveGeneration: genTokens,
-              }),
-              nPredict: genTokens,
-              onToken: timedOnToken,
-              timeoutMs: step.timeoutMs ?? STEP_TIMEOUT_MS,
-              onTimeout: markTimedOut,
-              // §3.4: la señal del turno, para que la parada entre
-              // en la generación en vuelo (patrón M-20 del agente).
-              signal: callbacks.signal?.(),
-              // P2.4: label for on-device telemetry.
-              telemetryContext: { taskType: "research-generate" },
-              // RAG-GROUNDING 2026-10-11: con fuentes, muestreo factual
-              // (0.3) en vez del 0.7 de charla: menos "creatividad" = menos
-              // datos inventados alrededor de la fuente.
-              samplingPreset: citations.length > 0 ? ("factual" as const) : ("chat" as const),
-            });
-
-        const genEnd = performance.now();
-        // firstTokenAt can stay null for a genuinely empty response (e.g.
-        // stopped/timed out before any token streamed) — treat the whole
-        // call as "waiting," not as a divide-by-something-undefined case.
-        ttftMs = (firstTokenAt ?? genEnd) - genStart;
-        generationLatencyMs = genEnd - genStart - ttftMs;
-
-        stepsExecuted++;
-        break;
-      }
-
-      case "verify": {
-        // Nothing to check claims against, or nothing was actually
-        // generated — verification would just be asking a model to grade a
-        // vacuum, not a meaningful check. "not_applicable" is the honest
-        // status, not "uncertain" (that implies it tried and couldn't
-        // decide).
-        if (citations.length === 0 || !answer) {
-          verification = { status: "not_applicable" };
-          break;
-        }
-        const ok = await ensureModelLoaded(step.modelId);
-        // §3.4: si la parada llegó durante la carga del
-        // verificador, el veredicto ni se intenta — degradar a
-        // not_applicable es la letra honesta (la verificación no
-        // corrió) y el retorno final asienta la marca de parada.
-        if (!ok || callbacks.shouldStop?.()) {
-          verification = { status: "not_applicable" };
-          break;
-        }
-        const verifyPrompt = buildVerificationPrompt(input.query, answer, citations);
-        const verifyMessages = buildVerificationMessages(input.query, answer, citations);
-        const useTemplate = llamaEngine.hasEmbeddedChatTemplate();
-        // P1.5: one bounded repair retry on verdict *format* failure. A
-        // legitimate PARTIAL verdict is not a failure — only retry when
-        // the text doesn't start with any valid keyword.
-        const isFormatFailure = (text: string): boolean => {
-          const upper = text.trim().toUpperCase();
-          return (
-            !upper.startsWith("SUPPORTED") &&
-            !upper.startsWith("UNSUPPORTED") &&
-            !upper.startsWith("PARTIAL")
-          );
-        };
-        const generateVerdict = (repairError?: string): Promise<string> => {
-          const suffix = repairError
-            ? `\n\nYour previous output failed validation: ${repairError}. Respond with exactly one word first: SUPPORTED, PARTIAL, or UNSUPPORTED, then a single sentence.`
-            : "";
-          const params = useTemplate
-            ? {
-                messages: [
-                  verifyMessages[0],
-                  { role: "user", content: verifyMessages[1].content + suffix },
-                ],
-              }
-            : { prompt: verifyPrompt + suffix };
-          return llamaEngine.generate({
-            ...params,
-            nPredict: step.maxTokens ?? 200,
-            temperature: 0.2,
-            timeoutMs: step.timeoutMs ?? STEP_TIMEOUT_MS,
-            onTimeout: markTimedOut,
-            // §3.4: intento y reparo heredan la señal por
-            // construcción — una parada durante el veredicto lo
-            // compone el motor como hace con la principal.
-            signal: callbacks.signal?.(),
-          });
-        };
-        verification = await withBoundedRepair({
-          attempt: () => generateVerdict(),
-          repair: (_bad, error) => generateVerdict(error),
-          validate: (text) =>
-            isFormatFailure(text)
-              ? { ok: false as const, error: "verdict must start with SUPPORTED, PARTIAL, or UNSUPPORTED" }
-              : { ok: true as const, value: parseVerificationVerdict(text) },
-          fallback: { status: "uncertain" as const, note: "verifier output failed validation twice" },
-        });
-        stepsExecuted++;
-        break;
-      }
-
-      default:
-        // "classify"/"synthesize" aren't produced by planRoute yet — Phase 3
-        // only builds single-pass retrieve/generate/verify plans. Reserved
-        // for a future multi-step plan shape; not silently ignored so a
-        // plan referencing one doesn't just look like it did nothing.
-        warnings.push(`unhandled-step-type:${step.type}`);
+    if (step.type === "retrieve") {
+      if (await run.runRetrieve()) return run.snapshot(true);
+    } else if (step.type === "generate") {
+      const closed = await run.runGenerate(step);
+      if (closed) return closed;
+    } else if (step.type === "verify") {
+      await run.runVerify(step);
+    } else {
+      // «classify»/«synthesize» aún no los produce planRoute:
+      // los planes son de una pasada recuperar/generar/
+      // verificar. Reservados para una forma de plan de
+      // varios pasos futura; no se ignoran en silencio, para
+      // que un plan que los nombre no parezca que no hizo nada.
+      run.warnings.push(`unhandled-step-type:${step.type}`);
     }
   }
 
@@ -484,41 +563,42 @@ export async function executeRoutingPlan(
   // marca, mientras el mismo clic sobre un plan con verify sí la
   // traía. La marca de un turno no puede depender de si el plan
   // tenía un paso después del interrumpido.
-  return { answer, plan, citations, verification, warnings, stepsExecuted, modelSwitches, timedOut, crossMessageModelSwitch: crossMessageModelSwitch(), modelResidency, modelLoadMs, ttftMs, generationLatencyMs, promptFormat, retrievalAttempted, stopped: callbacks.shouldStop?.() ?? false };
+  return run.snapshot(run.stopAsked());
 }
 
 /**
- * Task-specific per the build plan ("should not simply ask another model
- * whether the first model was correct") — this asks whether the answer's
- * claims are actually supported by the retrieved evidence, a narrower and
- * more checkable question than open-ended correctness.
+ * La pregunta de la verificación es estrecha a propósito
+ * (la del plan: no «preguntar a otro modelo si el primero
+ * acertó»): si lo que la respuesta afirma lo sostiene la
+ * evidencia recuperada. Eso se puede comprobar; la
+ * corrección abierta, no.
  */
 function buildVerificationPrompt(query: string, answer: string, citations: RetrievedChunk[]): string {
-  const evidence = citations.map((c, i) => `[${i + 1}] ${c.title}\n${c.body}`).join("\n\n");
+  const evidence = formatEvidence(citations);
   return (
-    `You are checking whether an answer is actually supported by the evidence below — ` +
-    `not whether it's well-written, not whether you personally agree with it. ` +
-    `Respond with exactly one word first: SUPPORTED, PARTIAL, or UNSUPPORTED, then a ` +
-    `single sentence explaining why.\n\n` +
+    `Your job is to check one thing: whether the answer below is supported by the evidence ` +
+    `given — not whether it reads well, and not whether you agree with it. ` +
+    `Begin with exactly one word: SUPPORTED, PARTIAL, or UNSUPPORTED. Then give ` +
+    `one sentence saying why.\n\n` +
     `Question: ${query}\n\nEvidence:\n${evidence}\n\nAnswer to check:\n${answer}\n\nVerdict:`
   );
 }
 
-/** P1.4: messages form of the verification prompt for models with a chat template. */
+/** La forma en mensajes del prompt de verificación, para modelos con plantilla de chat (P1.4). */
 function buildVerificationMessages(
   query: string,
   answer: string,
   citations: RetrievedChunk[]
 ): { role: string; content: string }[] {
-  const evidence = citations.map((c, i) => `[${i + 1}] ${c.title}\n${c.body}`).join("\n\n");
+  const evidence = formatEvidence(citations);
   return [
     {
       role: "system",
       content:
-        `You are checking whether an answer is actually supported by the evidence below — ` +
-        `not whether it's well-written, not whether you personally agree with it. ` +
-        `Respond with exactly one word first: SUPPORTED, PARTIAL, or UNSUPPORTED, then a ` +
-        `single sentence explaining why.`,
+        `Your job is to check one thing: whether the answer below is supported by the evidence ` +
+        `given — not whether it reads well, and not whether you agree with it. ` +
+        `Begin with exactly one word: SUPPORTED, PARTIAL, or UNSUPPORTED. Then give ` +
+        `one sentence saying why.`,
     },
     {
       role: "user",
@@ -527,13 +607,34 @@ function buildVerificationMessages(
   ];
 }
 
-function parseVerificationVerdict(text: string): { status: VerificationStatus; note?: string } {
+/** La evidencia numerada que los dos formatos de verificación comparten. */
+function formatEvidence(citations: RetrievedChunk[]): string {
+  return citations.map((c, i) => `[${i + 1}] ${c.title}\n${c.body}`).join("\n\n");
+}
+
+const VERDICT_KEYWORDS = ["SUPPORTED", "UNSUPPORTED", "PARTIAL"] as const;
+
+/** Si el texto del verificador no empieza por ninguna palabra de veredicto válida. */
+function verdictFormatFailure(text: string): boolean {
   const upper = text.trim().toUpperCase();
-  const note = text.trim().slice(0, 200) || undefined;
-  if (upper.startsWith("SUPPORTED")) return { status: "passed", note };
-  if (upper.startsWith("UNSUPPORTED")) return { status: "failed", note };
-  if (upper.startsWith("PARTIAL")) return { status: "uncertain", note };
-  // The verifier didn't follow the requested format — genuinely uncertain,
-  // not a crash: we asked for a specific answer shape and didn't get one.
+  return !VERDICT_KEYWORDS.some((word) => upper.startsWith(word));
+}
+
+const VERDICT_STATUSES: Array<[string, VerificationStatus]> = [
+  ["SUPPORTED", "passed"],
+  ["UNSUPPORTED", "failed"],
+  ["PARTIAL", "uncertain"],
+];
+
+function parseVerificationVerdict(text: string): { status: VerificationStatus; note?: string } {
+  const trimmed = text.trim();
+  const note = trimmed.slice(0, 200) || undefined;
+  const upper = trimmed.toUpperCase();
+  for (const [word, status] of VERDICT_STATUSES) {
+    if (upper.startsWith(word)) return { status, note };
+  }
+  // El verificador no siguió la forma pedida: incertidumbre
+  // genuina, no un cuelgue — se le pidió una forma de
+  // respuesta concreta y no llegó.
   return { status: "uncertain", note };
 }

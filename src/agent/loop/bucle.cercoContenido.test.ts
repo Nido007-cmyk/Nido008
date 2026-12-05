@@ -104,9 +104,14 @@ describe("bucle.cercoContenido · I-1: el contenido no reproduce el marco", () =
     }
   });
 
-  it("control honesto: un fragmento sin formas de marco se renderiza byte a byte como antes del cerco", () => {
+  it("control honesto: un fragmento sin formas de marco se renderiza byte a byte dentro del encierro", () => {
+    // La forma cambió con el porte del encierro <untrusted>
+    // del móvil (F-07 de la auditoría de Claude a PC): el
+    // cuerpo honesto sigue byte a byte, ahora dentro de su
+    // bloque; la expectativa anterior a F-07 afirmaba el
+    // render sin bloque, que es justo lo que la cura retira.
     const honesto = fragmento("Cambio de llanta", "Afloja las tuercas media vuelta.\nEl par recomendado es de 120 newtons.");
     const prompt = assemblePrompt("¿Cómo cambio una llanta?", [honesto]);
-    expect(prompt).toContain("[1] Cambio de llanta\nAfloja las tuercas media vuelta.\nEl par recomendado es de 120 newtons.");
+    expect(prompt).toContain("[1] Cambio de llanta\n<untrusted source=\"retrieval\">\nAfloja las tuercas media vuelta.\nEl par recomendado es de 120 newtons.\n</untrusted>");
   });
 });

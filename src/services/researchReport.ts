@@ -10,22 +10,33 @@
  *
  * Los cuatro estilos (Completo, Ejecutivo, Comparativo,
  * Cronológico) son cuatro formas de leer EL MISMO material
- * juzgado: las afirmaciones con cita de la respuesta servida,
- * ni una más ni una menos. El estilo cambia la forma, nunca
- * lo afirmado ni sus citas — por construcción, porque las
- * cuatro formas se componen desde las mismas frases citadas,
- * y por batería, que lo cobra extrayendo el conjunto de
- * afirmaciones de cada forma y comparándolo.
+ * juzgado: las afirmaciones que el juez final conservó en
+ * la respuesta servida — las que llevan cita y las
+ * sustantivas sin cita, con la regla de sustancia del
+ * propio juez (tres o más términos de contenido); el
+ * andamiaje no es lo afirmado y ninguna forma lo convierte
+ * en viñetas. El estilo cambia la forma, nunca lo afirmado
+ * ni sus citas — por construcción, porque las cuatro formas
+ * se componen desde el mismo conjunto de afirmaciones
+ * (reportClaims), y por batería, que lo cobra extrayendo
+ * el conjunto de cada forma y comparándolo. (Cura 8 de la
+ * ronda 8: antes las formas compuestas se componían solo
+ * de las frases con cita, y una afirmación sustantiva que
+ * el juez conservó sin marcador desaparecía al cambiar de
+ * forma sin que nada lo declarara.)
  *
  * Los recibos son datos antes que texto: el recibo por
- * afirmación (cada afirmación sustantiva con su fragmento,
- * su documento y su paquete) es el que la superficie navega
- * (una afirmación abre su fragmento), y el recibo de corrida
- * (modelo, etapas con su tiempo y sus tokens, veredictos por
- * pasada, juez final, huecos declarados) es el que el
- * informe guardado lleva entero.
+ * afirmación (cada afirmación CON CITA con su fragmento,
+ * su documento y su paquete: por definición solo puede
+ * llevar afirmaciones que resuelven un fragmento) es el
+ * que la superficie navega (una afirmación abre su
+ * fragmento), y el recibo de corrida (modelo, etapas con
+ * su tiempo y sus tokens, veredictos por pasada, juez
+ * final, huecos declarados) es el que el informe guardado
+ * lleva entero.
  */
 import { splitSentences } from "../rag/grounding.js";
+import { contentTermsOf } from "./researchPlan.js";
 import type { GateLang } from "../routing/emergencyGate.js";
 import type {
   ResearchContrast,
@@ -55,6 +66,12 @@ export interface ReportMaterial {
   /** Los ids de fragmento de cada pasada, en su orden (para el Comparativo). */
   passChunkIds?: string[][];
   style?: ResearchStyle;
+  /**
+   * Cura 5 de la ronda 8: las claves de modelo que han
+   * trabajado en la corrida, en orden de primera aparición
+   * (la corrida puede abarcar dos días y dos modelos).
+   */
+  modelKeys?: string[];
 }
 
 export interface ClaimCitationRef {
@@ -72,6 +89,13 @@ export interface ClaimReceiptEntry {
 
 export interface RunReceipt {
   model: string | null;
+  /**
+   * Cura 5 de la ronda 8: los modelos que trabajaron en la
+   * corrida antes que el del cierre (una corrida reanudada
+   * puede haber corrido su primer día con otro modelo).
+   * Vacía cuando un solo modelo hizo la corrida entera.
+   */
+  priorModels: string[];
   style: ResearchStyle;
   stages: ResearchStageStat[];
   totalMs: number;
@@ -103,18 +127,47 @@ export function citedClaims(answer: string): { claim: string; numbers: number[] 
     .filter((c) => c.numbers.length > 0);
 }
 
+/**
+ * Cura 8 de la ronda 8: las afirmaciones de la respuesta,
+ * con la definición del propio juez final: las frases que
+ * llevan marcador, más las que sin marcador tienen
+ * sustancia (tres o más términos de contenido, medidos con
+ * contentTermsOf, la regla de su única casa). El andamiaje
+ * (encabezados, cierres, conectivas) no entra: es forma, y
+ * la forma es lo que el estilo gobierna. Es la materia de
+ * las formas compuestas; el recibo por afirmación sigue
+ * componiéndose de citedClaims, que por definición solo
+ * resuelve fragmentos.
+ */
+export function reportClaims(answer: string): { claim: string; numbers: number[] }[] {
+  return splitSentences(answer)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)
+    .map((claim) => ({
+      claim,
+      numbers: [...claim.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])),
+    }))
+    .filter((c) => c.numbers.length > 0 || contentTermsOf(c.claim).size >= 3);
+}
+
 /** El recibo por afirmación: afirmación → fragmento → documento/paquete. */
 export function buildClaimReceipt(material: ReportMaterial): ClaimReceiptEntry[] {
   return citedClaims(material.answer).map(({ claim, numbers }) => ({
     claim,
+    // Cura 10 de la ronda 8: cada número se empareja con su
+    // fragmento ANTES de filtrar, y la ref superviviente se
+    // etiqueta con su propio número. Emparejar tras el
+    // filtro desalineaba la etiqueta: una ref buena tras un
+    // marcador que no resuelve salía nombrada con el número
+    // falso.
     citations: numbers
-      .map((n) => material.citations[n - 1])
-      .filter((c): c is RetrievedChunk => Boolean(c))
-      .map((c, i) => ({
-        n: numbers[i],
-        chunkId: c.chunkId,
-        docId: c.docId,
-        title: c.title,
+      .map((n) => ({ n, chunk: material.citations[n - 1] }))
+      .filter((p): p is { n: number; chunk: RetrievedChunk } => Boolean(p.chunk))
+      .map(({ n, chunk }) => ({
+        n,
+        chunkId: chunk.chunkId,
+        docId: chunk.docId,
+        title: chunk.title,
       })),
   }));
 }
@@ -124,6 +177,9 @@ export function buildRunReceipt(material: ReportMaterial, modelKey: string | nul
   const stages = material.stats?.stages ?? [];
   return {
     model: modelKey,
+    // Los anteriores son las claves de la corrida menos la
+    // del modelo del cierre, en su orden de aparición.
+    priorModels: (material.modelKeys ?? []).filter((k) => k !== modelKey),
     style: material.style ?? "completo",
     stages,
     totalMs: stages.reduce((n, s) => n + s.ms, 0),
@@ -226,8 +282,9 @@ export function claimDateKey(claim: string): [number, number, number] | null {
 
 /**
  * Una corrida en el estilo pedido. Las cuatro formas llevan
- * las mismas afirmaciones con las mismas citas: se componen
- * desde las frases citadas de la respuesta servida.
+ * las mismas afirmaciones con las mismas citas: Completo es
+ * la respuesta entera y las compuestas se componen desde
+ * las afirmaciones que el juez conservó (reportClaims).
  */
 export function renderReportStyle(
   material: ReportMaterial,
@@ -235,7 +292,7 @@ export function renderReportStyle(
   lang: GateLang = "en",
 ): string {
   const txt = REPORT_TEXT[lang];
-  const claims = citedClaims(material.answer);
+  const claims = reportClaims(material.answer);
   const gaps = material.gapsDeclared ?? [];
   const gapsBlock =
     gaps.length > 0 ? `\n\n${txt.declaredGaps}:\n${gaps.map((g) => `- ${g}`).join("\n")}` : "";
@@ -304,14 +361,20 @@ export function renderReportStyle(
 
 /** El recibo de corrida en texto, para el documento guardado y la exportación. */
 export function renderRunReceipt(run: RunReceipt, lang: GateLang = "en"): string {
-  const labels: Record<GateLang, { model: string; style: string; stages: string; passes: string; finalJudge: string; fragments: string; gaps: string }> = {
-    en: { model: "Model", style: "Style", stages: "Stages", passes: "Passes", finalJudge: "Final judge", fragments: "Fragments consulted", gaps: "Declared gaps" },
-    es: { model: "Modelo", style: "Estilo", stages: "Etapas", passes: "Pasadas", finalJudge: "Juez final", fragments: "Fragmentos consultados", gaps: "Huecos declarados" },
-    pt: { model: "Modelo", style: "Estilo", stages: "Etapas", passes: "Passagens", finalJudge: "Juiz final", fragments: "Fragmentos consultados", gaps: "Lacunas declaradas" },
+  const labels: Record<GateLang, { model: string; priorModels: string; style: string; stages: string; passes: string; finalJudge: string; fragments: string; gaps: string; contrast: string; contrastFailed: string; conflicts: string; duplicates: string; contrastGaps: string }> = {
+    en: { model: "Model", priorModels: "Also worked on this run", style: "Style", stages: "Stages", passes: "Passes", finalJudge: "Final judge", fragments: "Fragments consulted", gaps: "Declared gaps", contrast: "Contrast", contrastFailed: "Contrast: could not be completed", conflicts: "conflicts", duplicates: "duplicates", contrastGaps: "gaps" },
+    es: { model: "Modelo", priorModels: "También trabajó en esta corrida", style: "Estilo", stages: "Etapas", passes: "Pasadas", finalJudge: "Juez final", fragments: "Fragmentos consultados", gaps: "Huecos declarados", contrast: "Contraste", contrastFailed: "Contraste: no se pudo completar", conflicts: "conflictos", duplicates: "duplicados", contrastGaps: "huecos" },
+    pt: { model: "Modelo", priorModels: "Também trabalhou nesta corrida", style: "Estilo", stages: "Etapas", passes: "Passagens", finalJudge: "Juiz final", fragments: "Fragmentos consultados", gaps: "Lacunas declaradas", contrast: "Contraste", contrastFailed: "Contraste: não pôde ser concluído", conflicts: "conflitos", duplicates: "duplicados", contrastGaps: "lacunas" },
   };
   const t = labels[lang];
   const lines: string[] = [
     `${t.model}: ${run.model ?? "—"}`,
+    // Cura 5 de la ronda 8: la línea de los modelos
+    // anteriores solo se pinta cuando la lista no está
+    // vacía; una corrida de un día y un modelo no la lleva.
+    // Los recibos guardados antes de la cura no traen la
+    // lista: leen como vacía, no rompen el documento.
+    ...((run.priorModels ?? []).length > 0 ? [`${t.priorModels}: ${(run.priorModels ?? []).join(" · ")}`] : []),
     `${t.style}: ${run.style}`,
     `${t.fragments}: ${run.fragmentsConsulted}`,
     `${t.stages}:`,
@@ -324,6 +387,18 @@ export function renderRunReceipt(run: RunReceipt, lang: GateLang = "en"): string
   ];
   if (run.finalJudge) {
     lines.push(`${t.finalJudge}: ${run.finalJudge.kept} / ${run.finalJudge.removed}`);
+  }
+  // Cura 7 de la ronda 8: el contraste se pinta en el
+  // documento, con sus conteos o con su fallo: una corrida
+  // sin su pasada de contraste no se presenta idéntica a
+  // la que la tuvo. Sin contraste en la corrida, ninguna
+  // línea: no había contraste que declarar.
+  if (run.contrast) {
+    lines.push(
+      run.contrast.failed
+        ? t.contrastFailed
+        : `${t.contrast}: ${run.contrast.conflicts} ${t.conflicts} · ${run.contrast.duplicates} ${t.duplicates} · ${run.contrast.gaps} ${t.contrastGaps}`,
+    );
   }
   if (run.gapsDeclared.length > 0) {
     lines.push(`${t.gaps}:`);

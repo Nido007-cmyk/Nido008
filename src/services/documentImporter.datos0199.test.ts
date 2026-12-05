@@ -31,6 +31,7 @@ import { importDocuments, type PickedDocumentFile } from "./documentImporter.js"
 import {
   createCustomCollection,
   listCustomCollections,
+  markCustomCollectionComplete,
   measureCollectionStoredBytes,
   resetDatabase,
   setKnowledgeDbDekProvider,
@@ -102,6 +103,11 @@ describe("M-32: la contabilidad es lo almacenado y la cuota se aplica", () => {
       chunkCount: 10,
       sizeBytes: 60 * 1024 * 1024,
     });
+    // Ronda 15 (H-1): colección asentada, no una importación
+    // en vuelo: se marca completa tras sembrar para que la
+    // expulsión que el caso juzga sea la del presupuesto y
+    // no la del resolvedor (adaptación de instrumento, Δ 0).
+    await markCustomCollectionComplete("vieja");
     const file = write("nuevo.txt", "documento nuevo pequeno");
     const created = await importDocuments([file], "nueva");
     const collections = await listCustomCollections();
@@ -118,6 +124,8 @@ describe("M-32: la contabilidad es lo almacenado y la cuota se aplica", () => {
       chunkCount: 1,
       sizeBytes: 1024,
     });
+    // Ronda 15 (H-1): asentada como la anterior (Δ 0).
+    await markCustomCollectionComplete("previa");
     const file = write("otro.txt", "otro documento pequeno");
     const created = await importDocuments([file], "otra");
     const collections = await listCustomCollections();

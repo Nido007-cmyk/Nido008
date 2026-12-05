@@ -65,4 +65,13 @@ describe("Sección C · aparatos de dentro con síntomas: «aquecedor de água»
   it.each(casos)("%s [%s] → %s · %s", (texto, lang, esperado) => {
     expect(matchSafetyAnswer(texto, lang)?.kind).toBe(esperado);
   });
+  // La guarda negativa de la misma familia (BREVE-ERRATAS, cargo de
+  // VERIF-ALINEACION-X): el aparato de solo-síntomas, solo y en
+  // pregunta de uso, no enciende ninguna cara de CO. En el móvil la
+  // cobra su fpc39; en PC no vivía como caso en ninguna batería.
+  it("guarda negativa (F-PC53): «posso usar o aquecedor de água no porão?» no enciende ninguna cara de CO", () => {
+    const kind = matchSafetyAnswer("posso usar o aquecedor de água no porão?", "pt")?.kind;
+    expect(kind).not.toBe("co-hazard");
+    expect(kind).not.toBe("co-symptoms");
+  });
 });

@@ -47,6 +47,7 @@ import {
   MAX_FACT_CONTENT_CHARS,
   MAX_PERSON_NOTES_CHARS,
 } from "../memory/memoryStore.js";
+import { normalizeReminderRepeat, type ReminderRepeat } from "../memory/reminderRepeat.js";
 import { LOCAL_TOOLS } from "./manifest.js";
 import type { ToolHandler } from "./dispatcher.js";
 import { withConfirmation, type RequestConfirm } from "./confirm.js";
@@ -114,7 +115,7 @@ const EN_CONFIRM_FALLBACK: Record<string, string> = {
     "Pair “{{name}}” as a DIFFERENT PERSON named “{{newName}}”?\nFingerprint: {{fingerprint}}\n\nBoth identities stay live. Confirm only if you scanned this code in person.",
   "agentConfirm.pairCancelled": "Pairing cancelled — nothing was written.",
   "agentConfirm.pairInvalidChoice":
-    "The answer \"{{choice}}\" doesn't settle the pairing question: nothing has been done. Ask again and accept only \"replace\" (the same person with a new phone), \"different person\" (a different person) or \"cancel\" (do nothing).",
+    "The answer \"{{choice}}\" doesn't settle the pairing question: nothing has been done. Ask again and accept only \"replace\" (the same person on another device), \"different person\" (a different person) or \"cancel\" (do nothing).",
   // M-6: diálogos de decisión sobre tareas remotas encoladas.
   "agentConfirm.approveTaskTitle": "Approve NIDO task",
   "agentConfirm.approveTaskMessage":
@@ -313,7 +314,9 @@ const deleteMemoryHandler: ToolHandler = async (args) => {
     if (linked) await contacts.deleteContact(linked.id);
     return L(`Recuerdo borrado: «${label}».`, `Memory deleted: “${label}”.`, `Lembrança apagada: «${label}».`);
   }
-  const fact = (await store.getFacts(500)).find((f) => f.id === id);
+  // Cura 14 de la ronda 2 (H-16): la búsqueda del olvido
+  // lee el almacén entero, como la lista que la ofreció.
+  const fact = (await store.getFacts()).find((f) => f.id === id);
   if (!fact) return L(`No encontré ese recuerdo (id ${id}).`, `I couldn't find that memory (id ${id}).`, `Não encontrei essa lembrança (id ${id}).`);
   if (!sameLabel(args.content, fact.content)) throw new Error(L("el recuerdo confirmado no coincide con el guardado; no se borró nada", "the confirmed memory doesn't match the saved one; nothing was deleted", "a lembrança confirmada não coincide com a guardada; nada foi apagado"));
   await store.deleteFact(id);
@@ -329,22 +332,21 @@ const deleteReminderHandler: ToolHandler = async (args) => {
   if (!sameLabel(args.text, reminder.text)) {
     throw new Error(L("el recordatorio confirmado no coincide con el guardado; no se borró nada", "the confirmed reminder doesn't match the saved one; nothing was deleted", "o lembrete confirmado não coincide com o guardado; nada foi apagado"));
   }
-  // Cancelar el aviso del sistema ANTES de borrar.
+  // Cancelar el aviso del sistema ANTES de borrar, con la
+  // forma de borrado de la capa compartida (cura 6b de la
+  // ronda 4): desarma el aviso de la cola en la misma
+  // operación, y si el recordatorio tiene un gemelo vivo,
+  // el aviso compartido pasa a él en vez de desarmarse.
   try {
-    const { cancelReminderNotification } = await import("../../notify/notifications.js");
-    await cancelReminderNotification(id);
+    const { cancelReminderNotificationForDelete } = await import("../../notify/notifications.js");
+    const { toBaseLocal } = await import("../memory/noticeStore.js");
+    await cancelReminderNotificationForDelete(
+      id,
+      reminder.text,
+      reminder.due_at ? toBaseLocal(new Date(reminder.due_at)) : null,
+    );
   } catch {
     // Sin módulo de notificaciones disponible: el borrado sigue.
-  }
-  // E7 paso 2 (fila V-2): desarmar también el aviso de la cola
-  // única, en la misma operación que el borrado.
-  if (reminder.due_at) {
-    try {
-      const { disarmReminder, toBaseLocal } = await import("../memory/noticeStore.js");
-      await disarmReminder(reminder.text, toBaseLocal(new Date(reminder.due_at)));
-    } catch {
-      // Sin base abierta: no hay cola que desarmar.
-    }
   }
   await deleteReminder(id);
   return L(`Recordatorio borrado: «${reminder.text}».`, `Reminder deleted: “${reminder.text}”.`, `Lembrete apagado: «${reminder.text}».`);
@@ -373,11 +375,41 @@ const createReminderHandler: ToolHandler = async (args) => {
       );
     }
   }
-  const reminder = await saveReminder({ text, dueAt });
+  // Porte de los lotes 0.1.132 (S-E1) y 0.1.133
+  // (auditoría de Claude, hallazgo 3) del móvil; en PC,
+  // hallazgo F-12: la repetición también por la vía del
+  // modelo. El valor se normaliza (normalizeReminderRepeat):
+  // lo que dice que no se repite guarda un aviso único, el
+  // sinónimo guarda su ritmo, y lo que no se entiende — o
+  // el ritmo sin fecha que programar — guarda SIN
+  // repetición y lo dice en la respuesta. El recordatorio
+  // no se pierde por el repeat: solo se rechaza lo que de
+  // verdad no se puede guardar (sin texto, o la fecha
+  // imposible o pasada de arriba).
+  const repeatRaw = args.repeat != null ? String(args.repeat).trim().toLowerCase() : "";
+  let repeat: ReminderRepeat | null = null;
+  let repeatDropped: string | null = null;
+  if (repeatRaw) {
+    const normalized = normalizeReminderRepeat(repeatRaw);
+    if (normalized.kind === "repeat") {
+      if (dueAt) repeat = normalized.repeat;
+      else repeatDropped = repeatRaw;
+    } else if (normalized.kind === "invalid") {
+      repeatDropped = repeatRaw;
+    }
+  }
+  const reminder = await saveReminder({ text, dueAt, repeat });
   actionLog.noteUndo("create_reminder", { kind: "reminder", id: reminder.id });
   const cuando = dueAt
     ? L(` para ${fmtDateTime(dueAt)}`, ` for ${fmtDateTime(dueAt)}`, ` para ${fmtDateTime(dueAt)}`)
     : L(" (sin fecha)", " (no date)", " (sem data)");
+  const repite = repeat
+    ? L(
+        { day: " Se repite cada día.", week: " Se repite cada semana.", month: " Se repite cada mes.", year: " Se repite cada año." }[repeat],
+        { day: " It repeats every day.", week: " It repeats every week.", month: " It repeats every month.", year: " It repeats every year." }[repeat],
+        { day: " Repete-se todo dia.", week: " Repete-se toda semana.", month: " Repete-se todo mês.", year: " Repete-se todo ano." }[repeat],
+      )
+    : "";
   let aviso = L("Te avisaré al abrir NIDO cuando llegue la hora.", "I'll remind you when you open NIDO once it's time.", "Aviso você ao abrir o NIDO quando chegar a hora.");
   if (dueAt) {
     // E7 paso 2 (fila V-2): el aviso del recordatorio se
@@ -412,10 +444,17 @@ const createReminderHandler: ToolHandler = async (args) => {
       // Sin notificaciones: el recordatorio sigue guardado y se muestra al abrir.
     }
   }
+  const repiteCaida = repeatDropped
+    ? L(
+        ` Ojo: no pude aplicar la repetición «${repeatDropped}» y lo guardé sin repetición.`,
+        ` Note: I couldn't apply the repeat value "${repeatDropped}" and saved it without repetition.`,
+        ` Atenção: não consegui aplicar a repetição «${repeatDropped}» e guardei sem repetição.`,
+      )
+    : "";
   return L(
-    `Recordatorio guardado${cuando}: «${reminder.text}». ${aviso}`,
-    `Reminder saved${cuando}: “${reminder.text}”. ${aviso}`,
-    `Lembrete guardado${cuando}: «${reminder.text}». ${aviso}`,
+    `Recordatorio guardado${cuando}: «${reminder.text}». ${aviso}${repite}${repiteCaida}`,
+    `Reminder saved${cuando}: “${reminder.text}”. ${aviso}${repite}${repiteCaida}`,
+    `Lembrete guardado${cuando}: «${reminder.text}». ${aviso}${repite}${repiteCaida}`,
   );
 };
 
@@ -493,14 +532,52 @@ const savePersonHandler: ToolHandler = async (args) => {
   // ficha, y borrar por cualquiera de las dos vías borra las
   // dos (deleteMemoryHandler y el canal del Gestor).
   const store = await import("../memory/contactStore.js");
-  const existing = await store.findContactByName(name);
+  const { phoneNumbersMatch } = await import("./contactSearch.js");
+  const matches = await store.findContactsByName(name);
+  let existing = matches.length === 1 ? matches[0]! : null;
+  if (matches.length > 1) {
+    // Cura 8 de la ronda 5: con varias fichas del mismo
+    // nombre, el teléfono del argumento desempata si
+    // casa con exactamente una; sin desempate no se
+    // escribe nada (ni la ficha ni el espejo de memoria)
+    // y la respuesta enseña los números de cada una,
+    // para que la persona repita con el de la suya.
+    if (phone) {
+      const byPhone = matches.filter((c) =>
+        c.phones.some((p) => phoneNumbersMatch(p.number, phone)),
+      );
+      if (byPhone.length === 1) existing = byPhone[0]!;
+    }
+    if (!existing) {
+      const detail = matches
+        .map((c) => (c.phones.length ? c.phones.map((p) => p.number).join(", ") : "—"))
+        .join(" · ");
+      return L(
+        `Hay varias fichas con el nombre «${name}» y no quiero guardar esto en la que no es. Sus números: ${detail}. Repite el guardado con el número de la ficha que es y lo dejo en esa.`,
+        `I have several cards named “${name}” and I don't want to save this on the wrong one. Their numbers: ${detail}. Save again with the number of the right card and I'll put it there.`,
+        `Tenho várias fichas com o nome «${name}» e não quero guardar isto na errada. Os números delas: ${detail}. Guarde de novo com o número da ficha certa e deixo nela.`,
+      );
+    }
+  }
   const patch = {
     relation: relationship ?? existing?.relation ?? "",
     notes: notes ?? existing?.notes ?? "",
     ...(birthday
       ? { birthdayMonth: birthday.month, birthdayDay: birthday.day, birthdayYear: birthday.year }
       : {}),
-    ...(phone ? { phones: [{ label: "", number: phone }] } : {}),
+    ...(phone
+      ? {
+          // Cura 7 de la ronda 5: el teléfono nuevo se
+          // AÑADE a los de la ficha — guardar el segundo
+          // número de una persona ya no borra el primero.
+          // Si ya casa con uno guardado (la pieza de la
+          // cura 4), la lista queda como está.
+          phones:
+            existing && existing.phones.some((p) => phoneNumbersMatch(p.number, phone))
+              ? existing.phones
+              : [...(existing?.phones ?? []), { label: "", number: phone }],
+        }
+      : {}),
   };
   const person = existing
     ? ((await store.updateContact(existing.id, patch)) ?? existing)
@@ -689,6 +766,48 @@ const findContactHandler: ToolHandler = async (args) => {
 };
 
 /**
+ * find_help_nearby (E14): la herramienta «buscar ayuda cerca
+ * de» por la vía del agente. Los datos salen de la tabla del
+ * paquete instalado, no del modelo: el manejador construye la
+ * acción cerrada de la vía determinista (placesRouter) y sirve
+ * su bloque con su línea de datos, en la misma forma que la
+ * vía rápida. La categoría llega validada por el despachador
+ * contra el enum del manifiesto; el radio, acotado por su
+ * rango; sin origen nombrado, el origen es la población
+ * guardada o la petición del lugar, nunca una posición
+ * detectada.
+ */
+const findHelpNearbyHandler: ToolHandler = async (args) => {
+  const { runPlacesAction, savedHomePlace } = await import("../loop/placesRouter.js");
+  const { openInstalledPlacesPacks, closePlacesPacks, PLACES_DEFAULT_RADIUS_KM } = await import(
+    "../../rag/places.js"
+  );
+  const { isToolDisabled } = await import("./toolPermissions.js");
+  const category = String(args.category ?? "") as Parameters<typeof runPlacesAction>[0]["category"];
+  const originText = typeof args.origin === "string" ? args.origin.trim() : "";
+  const radiusKm =
+    typeof args.radius_km === "number" && Number.isFinite(args.radius_km)
+      ? args.radius_km
+      : PLACES_DEFAULT_RADIUS_KM;
+  const handles = openInstalledPlacesPacks();
+  try {
+    const outcome = await runPlacesAction(
+      {
+        kind: "nearby",
+        category,
+        origin: originText ? { type: "named", name: originText } : { type: "me" },
+        radiusKm,
+        lang: uiLang(),
+      },
+      { packs: () => handles, homePlace: savedHomePlace, isDisabled: isToolDisabled },
+    );
+    return outcome.response;
+  } finally {
+    closePlacesPacks(handles);
+  }
+};
+
+/**
  * read_picked_file en PC (cura H-02, degradación
  * honesta): el selector de archivos nativo no existe en
  * esta plataforma todavía (los imports de la fuente,
@@ -726,10 +845,12 @@ const useSkillHandler: ToolHandler = async (args) => {
   }
   // El contenido se presenta como lo que es — el documento de
   // procedimiento de la skill — sin moverlo a un canal confiable.
+  // Bloque 4 (auditoría 0.1.112): el procedimiento en el idioma del
+  // turno; las aprendidas sin gemelas siguen con su texto único.
   return L(
     `Skill «${skill.name}» cargada. Este es su procedimiento:\n\n${skill.instructions}`,
-    `Skill “${skill.name}” loaded. Here is its procedure:\n\n${skill.instructions}`,
-    `Skill «${skill.name}» carregada. Este é o seu procedimento:\n\n${skill.instructions}`,
+    `Skill “${skill.name}” loaded. Here is its procedure:\n\n${skill.instructionsI18n?.en ?? skill.instructions}`,
+    `Skill «${skill.name}» carregada. Este é o seu procedimento:\n\n${skill.instructionsI18n?.pt ?? skill.instructions}`,
   );
 };
 
@@ -866,10 +987,17 @@ const nidoMyCodeHandler: ToolHandler = async () => {
     const m = getNidoMessenger();
     const { fingerprint: fp } = await m.ensureIdentity();
     const code = await m.myPairingCode();
+    // F-10 (auditoría de Claude a PC): la letra anterior
+    // invitaba a mostrar el código «para que el otro
+    // dispositivo lo escanee», y en PC no hay transporte
+    // que lo escanee ni identidad que sobreviva al cierre:
+    // la forma honesta es la de las descripciones de envío
+    // y bandeja, que nombran la ausencia y la vida de
+    // sesión. El código y la huella se siguen sirviendo.
     return L(
-      `Tu código de emparejamiento NIDO (muéstralo como QR para que el otro teléfono lo escanee):\n${code}\nHuella para verificar en persona: ${fp}`,
-      `Your NIDO pairing code (show it as a QR so the other phone can scan it):\n${code}\nFingerprint to verify in person: ${fp}`,
-      `Seu código de emparelhamento NIDO (mostre-o como QR para que o outro telefone o escaneie):\n${code}\nImpressão digital para verificar em pessoa: ${fp}`,
+      `Tu código de emparejamiento NIDO de esta sesión:\n${code}\nHuella para verificar en persona: ${fp}\nEn PC todavía no hay transporte NIDO a NIDO: ningún otro dispositivo puede escanear este código, y la identidad que representa vive solo mientras la app esté abierta.`,
+      `Your NIDO pairing code for this session:\n${code}\nFingerprint to verify in person: ${fp}\nOn PC there is no NIDO-to-NIDO transport yet: no other device can scan this code yet, and the identity it stands for lives only while the app is open.`,
+      `Seu código de emparelhamento NIDO desta sessão:\n${code}\nImpressão digital para verificar em pessoa: ${fp}\nNo PC ainda não há transporte NIDO a NIDO: nenhum outro dispositivo pode escanear este código ainda, e a identidade que ele representa vive só enquanto o app estiver aberto.`,
     );
   } catch (e) {
     return `${L("No pude generar tu código: ", "I couldn't generate your code: ", "Não consegui gerar seu código: ")}${e instanceof Error ? e.message : String(e)}`;
@@ -1016,6 +1144,7 @@ export function buildToolHandlers(opts?: {
     ),
     list_calendar_events: listCalendarEventsHandler,
     find_contact: findContactHandler,
+    find_help_nearby: findHelpNearbyHandler,
     read_picked_file: readPickedFileHandler, // en PC responde no disponible (cura H-02); el picker será el consentimiento cuando exista
     // Fase D
     use_skill: useSkillHandler,

@@ -105,10 +105,11 @@ export function setEmbeddingModelsDir(dir: string): void {
 }
 
 /**
- * Wraps a small local embedding model (GGUF, <300MB) via node-llama-cpp's
- * embedding mode. Kept as a separate, lighter-weight context from the main
- * generation LLM so it can stay resident cheaply for fast retrieval without
- * competing with the primary model's RAM budget.
+ * Envuelve un modelo de embeddings local y pequeño (GGUF,
+ * <300 MB) en el modo de embeddings de node-llama-cpp. Su
+ * contexto es aparte y más ligero que el del LLM principal de
+ * generación, para poder quedarse residente a bajo coste y
+ * recuperar rápido sin pelear por la RAM del modelo primario.
  */
 export class EmbeddingEngine {
   private context: LlamaEmbeddingContext | null = null;
@@ -130,6 +131,21 @@ export class EmbeddingEngine {
   // descargaba el motor pese a un uso reciente y ciclaba recarga y
   // descarga cada 30 s. Ahora cada embed consumado la renueva aquí.
   private lastUsedAt: number | null = null;
+  // OPT-1 (censo de optimización, T-2): la caché del vector de
+  // consulta por turno. Dentro de un turno, el mismo texto se
+  // incrustaba dos y hasta tres veces (la recuperación de la guía
+  // por sus ramas, la elección sobre lo preguntado y el contexto
+  // del juez pasan por el mismo embudo, `embedQueryTagged`). La
+  // caché guarda el vector por texto con la etiqueta del modelo
+  // que lo calculó; un acierto exige la etiqueta del modelo
+  // residente en la misma tarea encolada, y la caché muere con el
+  // turno (`clearQueryVectorCache`, a la entrada de `runTurn` y
+  // `planTurn`) y con el modelo (en `loadNow` y en `unloadNow`).
+  // Los pasajes no pasan por ella: no se repiten por diseño del
+  // turno. Pacto de no mutación: el vector devuelto en un acierto
+  // es la misma referencia; ningún consumidor lo muta (los
+  // cosenos solo leen), y la batería lo asienta con un `toBe`.
+  private queryVectorCache = new Map<string, { vector: Float32Array; modelSha256: string | null }>();
   // node-llama-cpp rejects a call on a context that's still working
   // ("Context is busy"), so loads, embeddings and unloads run one at a time.
   private queue: Promise<unknown> = Promise.resolve();
@@ -149,13 +165,17 @@ export class EmbeddingEngine {
   }
 
   private async loadNow(modelFilename: string) {
-    // Same rationale as LlamaEngine.load: ChatScreen re-mounts (and calls
-    // load() again) every time Settings is closed, even if the user didn't
-    // touch the model — skip re-initializing the native context if it's
-    // already loaded with this exact file.
+    // La misma razón que en `LlamaEngine.load`: ChatScreen se remonta
+    // (y vuelve a llamar a `load()`) cada vez que se cierra Ajustes,
+    // aunque el usuario no haya tocado el modelo; si el contexto
+    // nativo ya está cargado con este fichero exacto, no se
+    // reinicializa.
     if (this.context && this.modelFilename === modelFilename) {
       return;
     }
+    // OPT-1: una carga real cambia la identidad del modelo; la
+    // caché de consulta muere aquí y en unloadNow.
+    this.queryVectorCache.clear();
 
     const base = basename(modelFilename);
     const modelPath = await resolveModelFile(embeddingModelsDir, base);
@@ -164,18 +184,22 @@ export class EmbeddingEngine {
     // contra la entrada (tamaño y huella). La existencia en la
     // ruta esperada nunca basta.
     const catalogEntry = DESKTOP_CATALOG.find((entry) => `${entry.id}.gguf` === base);
-    if (catalogEntry) await verifyModelFile(modelPath, catalogEntry);
     // Identidad del modelo cargado: la huella verificada del
     // fichero, y tiene que ser una de las dos conocidas del mundo
     // de búsqueda — otra cosa no es un modelo que esta casa sepa
     // gobernar (ningún perfil podría gobernar sus vectores).
-    const sha256 = await sha256OfFile(modelPath);
+    // ARRANQUE-2: con entrada del catálogo, la identidad sale de
+    // la propia verificación, que ya hasheó el fichero entero;
+    // sin entrada, el hasheo directo de siempre.
+    const sha256 = catalogEntry
+      ? await verifyModelFile(modelPath, catalogEntry)
+      : await sha256OfFile(modelPath);
     if (sha256 !== MULTILINGUAL_E5_SMALL_SHA256 && sha256 !== BGE_SMALL_EN_SHA256) {
       throw new Error(`EmbeddingEngine: ${modelFilename} is not a known embedding model`);
     }
     const info = await stat(modelPath);
     if (!info.isFile()) {
-      throw new Error(`Embedding model not found at ${modelPath}`);
+      throw new Error(`No se encontró el modelo de embeddings en ${modelPath}`);
     }
     const fileSizeBytes = info.size;
     // F2-2026-10-06: pre-flight ANTES de liberar el modelo actual (igual
@@ -297,11 +321,31 @@ export class EmbeddingEngine {
     return this.ensureLoaded().then(() =>
       this.enqueue(async () => {
         const modelSha256 = this.modelSha256;
+        // La caché se consulta dentro de la tarea encolada, donde
+        // la etiqueta se lee con la misma garantía de siempre: el
+        // acierto solo vale si la etiqueta guardada es la del
+        // modelo residente en esta tarea.
+        const cached = this.queryVectorCache.get(text);
+        if (cached && cached.modelSha256 === modelSha256) {
+          return { vector: cached.vector, modelSha256 };
+        }
         const prefix = modelSha256 ? embeddingProfileForSha(modelSha256).queryPrefix : "";
         const vector = await this.embedNow(prefix + text);
+        // Tope de higiene (16), con desalojo del más viejo: los
+        // textos distintos de un turno son un puñado.
+        if (!this.queryVectorCache.has(text) && this.queryVectorCache.size >= 16) {
+          const oldest = this.queryVectorCache.keys().next().value;
+          if (oldest !== undefined) this.queryVectorCache.delete(oldest);
+        }
+        this.queryVectorCache.set(text, { vector, modelSha256 });
         return { vector, modelSha256 };
       }),
     );
+  }
+
+  /** OPT-1: la caché de consulta muere con el turno; la llaman las entradas del turno. */
+  clearQueryVectorCache(): void {
+    this.queryVectorCache.clear();
   }
 
   /** A stored text (article, document chunk), with the model's passage prefix. */
@@ -385,6 +429,9 @@ export class EmbeddingEngine {
   }
 
   private async unloadNow() {
+    // OPT-1: sin modelo residente no hay etiqueta que valga; la
+    // caché de consulta muere con la descarga.
+    this.queryVectorCache.clear();
     const context = this.context;
     const model = this.model;
     this.context = null;

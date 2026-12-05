@@ -39,11 +39,29 @@ const LOCALES = { es, en, pt } as const;
  * Sanea el motivo de un error para el informe: una sola línea, sin
  * rutas del sistema ni direcciones, con tope de longitud. Lo que
  * pudiera parecer traza de la persona sale aquí, al componer.
+ *
+ * Endurecido en la tanda 16 (partida D-1, dirimen de §B-444):
+ * el corte por prefijos reconocidos dejaba sobrevivir el nombre
+ * de fichero desnudo y las rutas en formas no listadas (la UNC,
+ * el disco con barras hacia adelante, los montajes fuera de la
+ * lista y las relativas). La regla fina que la tanda fija: el
+ * corte sigue siendo desde la primera aparición — el prefijo
+ * inocuo se conserva, como la batería ya probaba — pero las
+ * familias reconocidas son ahora la clase entera: direcciones
+ * y esquemas, UNC, disco con cualquiera de las dos barras,
+ * ruta absoluta POSIX en cualquier montaje, ruta relativa con
+ * segmento de puntos o con extensión, y nombre de fichero
+ * desnudo con extensión de datos. Lo que no huele a nombre ni
+ * a ruta (los motivos fijos del código, las fechas, las
+ * fracciones con barra sin extensión) sale como siempre.
  */
 export function sanitizeErrorReason(raw: string): string {
   let s = raw.replace(/[\r\n\t]+/g, " ");
-  // Fuera rutas y direcciones: cortan el texto desde su aparición.
-  const cut = s.search(/(https?:\/\/|file:\/\/|[A-Za-z]:\\|\/(home|Users|tmp|var)\/)/);
+  // Fuera rutas, direcciones y nombres: cortan el texto desde
+  // su aparición.
+  const cut = s.search(
+    /(https?:\/\/|file:\/\/|\\\\|[A-Za-z]:[\\/]|(?:^|[\s"'(])\/[\w.\-]+(?:\/|$)|(?:^|\s)(?:\.{1,2}\/|\S+\/\S*\.[A-Za-z0-9]+)|\S+\.(?:json|sqlite|db|gguf|log|txt|md|bin|dat|enc|bak|tmp|zip|pdf|png|jpe?g)(?=[\s:;)\]"']|$))/,
+  );
   if (cut >= 0) s = s.slice(0, cut);
   s = s.replace(/\s{2,}/g, " ").trim();
   if (s.length > 200) s = s.slice(0, 200).trimEnd() + "…";

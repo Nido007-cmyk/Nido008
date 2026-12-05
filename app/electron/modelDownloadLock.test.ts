@@ -35,6 +35,7 @@ vi.mock("electron", () => ({
     getPath: (_name: string) => harness.userData,
     getAppPath: () => harness.userData,
     getVersion: () => "0.1.0",
+    getLocale: () => "es",
     on: () => undefined,
   },
   BrowserWindow: {
@@ -60,6 +61,8 @@ vi.mock("./shell.ts", async () => {
 
 import { installServices } from "./services.ts";
 import { DESKTOP_CATALOG } from "../../src/core/catalog.ts";
+import { PACK_CATALOG } from "../../src/models/packCatalog.ts";
+import { packsDataPath } from "../../src/models/dataDir.ts";
 
 const event = { sender: {}, senderFrame: { url: "nido://app/index.html" } };
 
@@ -247,4 +250,230 @@ describe("el bloqueo a mitad de descarga detiene la transferencia", () => {
     const card = list.models?.find((m) => m.id === ID);
     expect(card?.transfer ?? null).toBe(null);
   }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// Ronda 13 · H-3: las otras dos descargas también se detienen al
+// bloquear, EN FORMA DE PAUSA. Gobierno: PREP-CURAS-CAZA-POST-E12-13.md
+// §4. La escena continúa la de arriba (la misma bóveda, la misma
+// contraseña): una instalación de voz de superficie (silero_vad, el
+// activo suelto) y una de paquete (nido-esencial) vuelan contra un
+// doble de red lento propio; el bloqueo las asienta con la razón
+// locked y su parcial quieto y contado, para reanudar.
+// ---------------------------------------------------------------------------
+
+const VOICE_ID = "silero_vad";
+const VOICE_TOTAL = 643_854;
+const PACK = PACK_CATALOG.find((p) => p.id === "nido-esencial")!;
+const SLOW_CHUNK = 4096;
+
+/** El doble lento de esta escena: sirve el total que la URL pide
+ * (la voz por su nombre, el paquete por su fichero) a gotas, honra
+ * Range y se detiene cuando la señal aborta, como el de arriba. */
+function installSlowFetch(): void {
+  globalThis.fetch = (async (
+    input: unknown,
+    opts?: { headers?: Record<string, string>; signal?: AbortSignal },
+  ) => {
+    const url = String(input);
+    const total = url.includes("silero_vad")
+      ? VOICE_TOTAL
+      : url.includes(PACK.filename.split("/").pop()!)
+        ? PACK.sizeBytes
+        : 0;
+    let start = 0;
+    const range =
+      typeof opts?.headers?.Range === "string" ? /^bytes=(\d+)-$/.exec(opts.headers.Range) : null;
+    if (range) start = Number(range[1]);
+    let sent = start;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        timer = setInterval(() => {
+          if (opts?.signal?.aborted) {
+            clearInterval(timer);
+            controller.error(new Error("aborted"));
+            return;
+          }
+          if (sent >= total) {
+            clearInterval(timer);
+            controller.close();
+            return;
+          }
+          const n = Math.min(SLOW_CHUNK, total - sent);
+          controller.enqueue(new Uint8Array(n).fill(7));
+          sent += n;
+        }, 30);
+      },
+      cancel() {
+        if (timer) clearInterval(timer);
+      },
+    });
+    const headers: Record<string, string> = {
+      "content-length": String(total - start),
+    };
+    if (start > 0) headers["content-range"] = `bytes ${start}-${total - 1}/${total}`;
+    return new Response(body, { status: start > 0 ? 206 : 200, headers });
+  }) as typeof fetch;
+}
+
+const voiceTempPath = () => path.join(harness.userData, "assets", "silero_vad.onnx.part");
+const packPartPath = () => `${packsDataPath(PACK.filename)}.part`;
+const packFinalPath = () => packsDataPath(PACK.filename);
+
+/** El evento de los canales de voz de esta escena: el
+ * manejador de instalación cobra el progreso por el
+ * emisor (sender.isDestroyed/send), que el evento
+ * compartido de la escena de modelos no trae. */
+const voiceEvent = {
+  sender: { isDestroyed: () => false, send: () => undefined },
+  senderFrame: { url: "nido://app/index.html" },
+};
+function callVoice(channel: string, args?: unknown): Promise<Reply> {
+  const fn = harness.handlers.get(channel);
+  if (!fn) throw new Error(`sin manejador registrado: ${channel}`);
+  return fn(voiceEvent, args) as Promise<Reply>;
+}
+
+async function waitSize(file: string, min: number): Promise<number> {
+  const plazo = Date.now() + 20_000;
+  for (;;) {
+    try {
+      const size = statSync(file).size;
+      if (size >= min) return size;
+    } catch {
+      /* aún no existe */
+    }
+    if (Date.now() > plazo) throw new Error(`sin crecimiento a tiempo: ${file}`);
+    await sleep(25);
+  }
+}
+
+async function ensureUnlockedHere(): Promise<void> {
+  const locked = await call("nido:vault-lock");
+  expect(locked.ok).toBe(true);
+  const un = await call("nido:vault-unlock", { password: "sonda-bloqueo-descarga" });
+  expect(un.ok).toBe(true);
+}
+
+/** La apertura tolerante de los casos siguientes: si un
+ * caso anterior dejó la bóveda bloqueada al caer su
+ * aserción (en el mundo sin curar la cadena se corta
+ * donde la cura la sostiene), este caso reabre y sigue;
+ * con la sesión viva el ciclo es inocuo. */
+async function reopenIfLocked(): Promise<void> {
+  await call("nido:vault-lock").catch(() => undefined);
+  const un = await call("nido:vault-unlock", { password: "sonda-bloqueo-descarga" });
+  expect(un.ok).toBe(true);
+}
+
+type VoiceRows = { ok: boolean; rows?: { id: string; state: string; verified: boolean }[] };
+
+describe("el bloqueo también pausa la voz y los paquetes (ronda 13, H-3)", () => {
+  it("la instalación de voz en vuelo se asienta locked, su temporal queda quieto y el censo la lee no instalada", { timeout: 120_000 }, async () => {
+    await ensureUnlockedHere();
+    // Higiene de la escena: los directorios de activos y
+    // de paquetes nacen con el arranque en la app real;
+    // en este arnés ninguna superficie los ha creado aún
+    // y las descargas no crean el suyo.
+    mkdirSync(path.join(harness.userData, "assets"), { recursive: true });
+    mkdirSync(path.dirname(packFinalPath()), { recursive: true });
+    installSlowFetch();
+    const pending = callVoice("nido:voice-asset-install", { id: VOICE_ID });
+    await waitSize(voiceTempPath(), 1);
+    const lock = await call("nido:vault-lock");
+    expect(lock.ok).toBe(true);
+    const r = await pending;
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe("locked");
+    const s1 = statSync(voiceTempPath()).size;
+    expect(s1).toBeGreaterThan(0);
+    expect(s1).toBeLessThan(VOICE_TOTAL);
+    await sleep(400);
+    expect(statSync(voiceTempPath()).size).toBe(s1);
+    // El censo, tras reabrir: no instalado, con el
+    // temporal conservado para reanudar. (La prep decía
+    // «ausente»; el vocabulario vivo del censo nombra
+    // «downloading» al estado de solo-temporal, que es
+    // la verdad de un parcial pausado: ni ausente ni
+    // instalado. La sustancia cobrada es esa.)
+    const un = await call("nido:vault-unlock", { password: "sonda-bloqueo-descarga" });
+    expect(un.ok).toBe(true);
+    const census = (await callVoice("nido:voice-assets")) as unknown as VoiceRows;
+    expect(census.ok).toBe(true);
+    const row = census.rows?.find((r) => r.id === VOICE_ID);
+    expect(row?.state).toBe("downloading");
+    expect(row?.verified).toBe(false);
+    expect(statSync(voiceTempPath()).size).toBe(s1);
+  });
+
+  it("la instalación de paquete en vuelo se asienta locked sin la foto, con su .part quieto y sin diario", { timeout: 120_000 }, async () => {
+    await reopenIfLocked();
+    // Las rutas se fijan con la sesión viva: el bloqueo
+    // desregistra el directorio de paquetes y la misma
+    // pregunta tras bloquear resolvería contra otro
+    // sitio.
+    const part = packPartPath();
+    const finalFile = packFinalPath();
+    const journal = packsDataPath("corpus/pack-install-records.json");
+    const pending = call("nido:pack-install", { id: PACK.id });
+    await waitSize(part, 1);
+    const lock = await call("nido:vault-lock");
+    expect(lock.ok).toBe(true);
+    const r = await pending;
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe("locked");
+    expect("packsData" in r).toBe(false);
+    const s1 = statSync(part).size;
+    expect(s1).toBeGreaterThan(0);
+    expect(s1).toBeLessThan(PACK.sizeBytes);
+    await sleep(400);
+    expect(statSync(part).size).toBe(s1);
+    expect(existsSync(finalFile)).toBe(false);
+    expect(existsSync(journal)).toBe(false);
+    const un = await call("nido:vault-unlock", { password: "sonda-bloqueo-descarga" });
+    expect(un.ok).toBe(true);
+  });
+
+  it("guarda: un 404 de verdad con sesión viva sigue saliendo install-failed, no locked", { timeout: 120_000 }, async () => {
+    await reopenIfLocked();
+    globalThis.fetch = (async () =>
+      new Response("no está", { status: 404 })) as typeof fetch;
+    const r = await callVoice("nido:voice-asset-install", { id: VOICE_ID });
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe("install-failed");
+    // El temporal de la escena se retira: el caso
+    // siguiente arranca su transferencia de cero.
+    rmSync(voiceTempPath(), { force: true });
+  });
+
+  it("guarda: tras desbloquear, las dos instalaciones arrancan y transfieren con normalidad", { timeout: 120_000 }, async () => {
+    await reopenIfLocked();
+    installSlowFetch();
+    const voice = callVoice("nido:voice-asset-install", { id: VOICE_ID });
+    const pack = call("nido:pack-install", { id: PACK.id });
+    const v1 = await waitSize(voiceTempPath(), 1);
+    const p1 = await waitSize(packPartPath(), 1);
+    await sleep(600);
+    const v2 = statSync(voiceTempPath()).size;
+    const p2 = statSync(packPartPath()).size;
+    expect(v2).toBeGreaterThan(v1);
+    expect(p2).toBeGreaterThan(p1);
+    // Ninguna de las dos se asentó como pausa con la
+    // sesión viva: las dos siguen en vuelo.
+    const settled = await Promise.race([
+      Promise.allSettled([voice, pack]).then(() => "settled"),
+      sleep(50).then(() => "pending"),
+    ]);
+    expect(settled).toBe("pending");
+    // Limpieza de la escena: el bloqueo las asienta y
+    // los parciales se retiran a mano.
+    const lock = await call("nido:vault-lock");
+    expect(lock.ok).toBe(true);
+    await Promise.allSettled([voice, pack]);
+    const un = await call("nido:vault-unlock", { password: "sonda-bloqueo-descarga" });
+    expect(un.ok).toBe(true);
+    rmSync(voiceTempPath(), { force: true });
+    rmSync(packPartPath(), { force: true });
+  });
 });

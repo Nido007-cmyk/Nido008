@@ -17,6 +17,8 @@
  * Nacimiento (acto 1 de E11): rojo por ausencia entera.
  */
 import { describe, it, expect, beforeAll } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 type Panel = typeof import("./panel.js");
 let pieza: Panel | null = null;
@@ -110,5 +112,62 @@ describe("escritorio.panel · cada cifra contra su fuente, al momento de leerla"
     const second = byId(m.composePanelFigures(src), "memory");
     expect(first!.text).not.toBe(second!.text);
     expect(second!.text).toContain("900");
+  });
+});
+
+// ---------------------------------------------------------------------
+// PC-A (adopciones del 2026-11-29, prep
+// de adopciones de ese día): las cifras compuestas
+// dicen la unidad en que computan. Los dos ayudantes gb() (el de
+// panel.ts y el del renderer en App.tsx) dividen por 1024³ y la
+// memoria del panel por 1024²: las cifras que componen son GiB y
+// MiB, y así se etiquetan; ningún número cambia, porque el cómputo
+// ya era binario. El caso de la superficie de Modelos es contrato
+// de fuente (el gb() del renderer es privado de App.tsx; la casa
+// pina el texto del renderer leyendo la fuente, como
+// channelContract y escritorio.pegado) y cobra la familia entera
+// del ayudante: sus 12 compuestos (la fila del modelo, la tarjeta
+// de la máquina, las transferencias y el desglose del detalle).
+// ---------------------------------------------------------------------
+
+describe("escritorio.panel · PC-A: la unidad que se reporta es la unidad en que se computa", () => {
+  it("la cifra de RAM dice GiB, que es lo que su cociente binario computa", () => {
+    const m = P();
+    const fig = byId(m.composePanelFigures(full), "ram");
+    expect(fig!.text).toBe("5,0 / 16,0 GiB");
+  });
+
+  it("la cifra de disco dice GiB con sus cifras", () => {
+    const m = P();
+    const fig = byId(m.composePanelFigures(full), "disk");
+    expect(fig!.text).toBe("120,0 / 512,0 GiB");
+  });
+
+  it("la cifra del modelo dice GiB con su cifra", () => {
+    const m = P();
+    const fig = byId(m.composePanelFigures(full), "model");
+    expect(fig!.text).toBe("Qwen3 8B · 5,2 GiB");
+  });
+
+  it("la cifra de memoria dice MiB, que es lo que su cociente binario computa", () => {
+    const m = P();
+    const fig = byId(m.composePanelFigures(full), "memory");
+    expect(fig!.text).toBe("640 MiB");
+  });
+
+  it("guarda: la cifra de contexto sale idéntica a la de hoy, dígito a dígito (su familia no se toca)", () => {
+    const m = P();
+    const fig = byId(m.composePanelFigures(full), "context");
+    expect(fig!.text).toBe("25 % · 32768");
+  });
+
+  it("la superficie de Modelos: la fila del modelo dice GiB y ningún compuesto del gb() del renderer conserva «GB»", () => {
+    const appSrc = readFileSync(
+      fileURLToPath(new URL("../../app/src/App/App.tsx", import.meta.url)),
+      "utf8",
+    );
+    expect(appSrc).toContain("{gb(m.sizeBytes)} GiB");
+    expect(appSrc).not.toContain("} GB");
+    expect(appSrc.split("} GiB").length - 1).toBe(12);
   });
 });

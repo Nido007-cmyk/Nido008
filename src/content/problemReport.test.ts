@@ -64,4 +64,39 @@ describe("informe de problema", () => {
     expect(out).not.toContain("/home/");
     expect(out.split("\n")).toHaveLength(5);
   });
+
+  it("el saneamiento endurecido corta las formas que sobrevivían (tanda 16, D-1)", () => {
+    // Una forma por familia de las que el corte por prefijos
+    // dejaba pasar: el nombre desnudo, la UNC, el disco con
+    // barras hacia adelante, el montaje fuera de la lista y
+    // la ruta relativa.
+    expect(sanitizeErrorReason("no se pudo abrir el documento notas-personales.txt del usuario"))
+      .toBe("no se pudo abrir el documento");
+    expect(sanitizeErrorReason("fallo de red \\\\servidor\\compartida\\fichero con más texto"))
+      .toBe("fallo de red");
+    expect(sanitizeErrorReason("error al leer D:/datos/chat.db en el arranque"))
+      .toBe("error al leer");
+    expect(sanitizeErrorReason("fallo al montar /mnt/respaldo/nido con más texto"))
+      .toBe("fallo al montar");
+    expect(sanitizeErrorReason("fallo al montar /media/usb/nido con más texto"))
+      .toBe("fallo al montar");
+    expect(sanitizeErrorReason("no se encontró ../fuera/secreto.txt en la carpeta"))
+      .toBe("no se encontró");
+    expect(sanitizeErrorReason("error en datos/fichero.json al guardar"))
+      .toBe("error en");
+    // Y las guardas: los motivos fijos del código y el
+    // prefijo inocuo de siempre salen como hoy.
+    expect(sanitizeErrorReason("prefs-corrupt-quarantined")).toBe("prefs-corrupt-quarantined");
+    expect(sanitizeErrorReason("El modelo no respondió · 2026-11-19"))
+      .toBe("El modelo no respondió · 2026-11-19");
+    expect(sanitizeErrorReason("read/write error al guardar los ajustes"))
+      .toBe("read/write error al guardar los ajustes");
+    const out = composeProblemReport("es", {
+      ...FACTS,
+      lastError: "error al leer D:/datos/chat.db en el arranque",
+    });
+    expect(out).not.toContain("chat.db");
+    expect(out).not.toContain("D:");
+    expect(out.split("\n")).toHaveLength(5);
+  });
 });

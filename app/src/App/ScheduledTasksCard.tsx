@@ -56,13 +56,19 @@ export interface TaskRow {
   schedule: string;
   instruction: string;
   enabled: boolean;
+  // Cargo 4 · P-T2: el aviso al terminar viaja en la
+  // fila y la tarjeta lo enseña y lo guarda.
+  notifyOnComplete: boolean;
+  // E-EST-13 (el dato): lo compone el canal desde el
+  // ejecutor; la fila lo pinta bajo su instrucción.
+  running: boolean;
   nextRunAt: number | null;
   lastRunAt: number | null;
   lastRun: { success: boolean; completedAt: number; summary: string; error: string | null } | null;
 }
 
 interface TasksBridge {
-  tasksList(): Promise<{ ok: boolean; tasks?: TaskRow[] }>;
+  tasksList(): Promise<{ ok: boolean; tasks?: TaskRow[]; modelReady?: boolean }>;
   tasksSave(args: unknown): Promise<{ ok: boolean; reason?: string }>;
   tasksDelete(args: unknown): Promise<{ ok: boolean }>;
 }
@@ -76,9 +82,22 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
   const T = (key: string) => lookup(s, "scheduledTasks", key);
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
+  // E-EST-13 (bandera, adopción del móvil): la primera
+  // carga aún no ha vuelto. Sin ella, el vacío se pintaba
+  // durante la primera carga, no comprobado. Se asienta
+  // en el finally de reload(), como en el móvil; la
+  // recarga de 30 s no la desasienta, así que no repinta
+  // la carga.
+  const [loaded, setLoaded] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [instruction, setInstruction] = useState("");
+  // Cargo 4 · P-T2: el aviso al terminar de la tarea
+  // nueva; nace encendido, como el defecto del almacén.
+  const [notify, setNotify] = useState(true);
+  // Cargo 4 · P-T3: si hay modelo listo, según la lista;
+  // null hasta que la primera lista vuelve.
+  const [modelReady, setModelReady] = useState<boolean | null>(null);
   const [clock, setClock] = useState("08:00");
   const [days, setDays] = useState<number[]>([...WEEK]);
   const [busy, setBusy] = useState(false);
@@ -90,12 +109,15 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
       const r = await bridge().tasksList();
       if (r.ok && r.tasks) {
         setTasks(r.tasks);
+        setModelReady(typeof r.modelReady === "boolean" ? r.modelReady : null);
         setLoadFailed(false);
       } else {
         setLoadFailed(true);
       }
     } catch {
       setLoadFailed(true);
+    } finally {
+      setLoaded(true);
     }
   }, []);
 
@@ -146,7 +168,7 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
         instruction: instruction.trim().slice(0, 500),
         schedule: buildSchedule(time.hour, time.minute, days),
         enabled: true,
-        notifyOnComplete: true,
+        notifyOnComplete: notify,
       });
       if (!r.ok) {
         setError(r.reason === "limit" ? fill(T("limit"), { max: MAX_TASKS }) : T("createFailed"));
@@ -174,7 +196,24 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
       schedule: task.schedule,
       instruction: task.instruction,
       enabled,
-      notifyOnComplete: true,
+      notifyOnComplete: task.notifyOnComplete,
+    }).catch(() => ({ ok: false }));
+    if (!r.ok) await reload();
+    else await reload();
+  };
+
+  // Cargo 4 · P-T2: cambiar el aviso de una fila guarda
+  // la tarea entera con su valor nuevo, por el mismo
+  // canal y con la misma forma que el interruptor.
+  const handleNotify = async (task: TaskRow, notifyOnComplete: boolean) => {
+    setTasks((prev) => prev.map((x) => (x.id === task.id ? { ...x, notifyOnComplete } : x)));
+    const r = await bridge().tasksSave({
+      id: task.id,
+      name: task.name,
+      schedule: task.schedule,
+      instruction: task.instruction,
+      enabled: task.enabled,
+      notifyOnComplete,
     }).catch(() => ({ ok: false }));
     if (!r.ok) await reload();
     else await reload();
@@ -197,7 +236,12 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
       <h3>{T("title")}</h3>
       <p style={{ color: "var(--muted)" }}>{T("body")}</p>
       {loadFailed && <p>{T("loadFailed")}</p>}
-      {!loadFailed && tasks.length === 0 && !creating && <p style={{ color: "var(--muted)" }}>{T("empty")}</p>}
+      {!loadFailed && !loaded && <p style={{ color: "var(--muted)" }}>{T("loading")}</p>}
+      {modelReady === false &&
+      tasks.some((t) => t.enabled && t.nextRunAt != null && t.nextRunAt < Date.now()) ? (
+        <p>{T("noModel")}</p>
+      ) : null}
+      {!loadFailed && loaded && tasks.length === 0 && !creating && <p style={{ color: "var(--muted)" }}>{T("empty")}</p>}
 
       {tasks.map((task) => (
         <div key={task.id} className="row-block">
@@ -216,6 +260,17 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
             />
           </div>
           <p style={{ margin: "4px 0" }}>{task.instruction}</p>
+          <label style={{ display: "flex", gap: 6, alignItems: "center", margin: "4px 0" }}>
+            <input
+              type="checkbox"
+              checked={task.notifyOnComplete}
+              onChange={(e) => void handleNotify(task, e.target.checked)}
+            />
+            {T("notifyLabel")}
+          </label>
+          {task.running ? (
+            <p style={{ color: "var(--muted)", margin: "4px 0" }}>{T("running")}</p>
+          ) : null}
           {task.enabled && task.nextRunAt ? (
             <p style={{ color: "var(--muted)", margin: "4px 0" }}>
               {fill(T("nextRun"), { when: fmtWhen(task.nextRunAt) })}
@@ -276,6 +331,10 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
             maxLength={500}
             rows={3}
           />
+          <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+            {T("notifyLabel")}
+          </label>
           <p>
             <strong>{T("timeLabel")}</strong>
           </p>
@@ -316,7 +375,7 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
           )}
           <div className="row-line">
             <button className="btn primary" disabled={busy} onClick={() => void handleCreate()}>
-              {T("save")}
+              {busy ? T("saving") : T("save")}
             </button>
             <button className="btn" onClick={() => setCreating(false)}>
               {lookup(s, "common", "cancel")}

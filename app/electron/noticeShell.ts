@@ -128,32 +128,46 @@ export function composeTrayStatus(input: TrayStatusInput, texts: TrayTexts): str
  * Los textos de la bandeja desde las cadenas de la app (la
  * sección noticesTray de los locales; las etiquetas de los
  * botones salen de la vista de Avisos, que ya las tiene).
+ * Cada campo cae por la escalera gobernada (G-0b, la de
+ * src/i18n/index.ts): primero el vigente, después la
+ * reserva inglesa que el llamante pasa como segundo
+ * argumento y, si ni la reserva trae la clave, la propia
+ * clave. Ningún literal de ningún idioma vive aquí como
+ * repliegue: la letra es de las locales, no de la función.
  */
-export function trayTextsFromStrings(strings: unknown): TrayTexts {
+export function trayTextsFromStrings(strings: unknown, fallbackStrings?: unknown): TrayTexts {
   const root = (strings ?? {}) as {
+    noticesTray?: Record<string, string>;
+    noticesView?: Record<string, string>;
+  };
+  const reserva = (fallbackStrings ?? {}) as {
     noticesTray?: Record<string, string>;
     noticesView?: Record<string, string>;
   };
   const t = root.noticesTray ?? {};
   const v = root.noticesView ?? {};
+  const rt = reserva.noticesTray ?? {};
+  const rv = reserva.noticesView ?? {};
+  const pick = (vigente: string | undefined, deReserva: string | undefined, clave: string): string =>
+    vigente ?? deReserva ?? clave;
   return {
-    statusNext: t.statusNext ?? "Próximo aviso: {when}",
-    statusTimer: t.statusTimer ?? "Un temporizador termina a las {time}",
-    statusUnattended: t.statusUnattended ?? "{count} avisos sin atender",
-    statusNone: t.statusNone ?? "Sin avisos próximos",
-    whenToday: t.whenToday ?? "hoy a las {time}",
-    whenTomorrow: t.whenTomorrow ?? "mañana a las {time}",
-    whenDate: t.whenDate ?? "el {date} a las {time}",
-    newChat: t.newChat ?? "Chat nuevo",
-    emergency: t.emergency ?? "Emergencia",
-    open: t.open ?? "Abrir NIDO",
-    quit: t.quit ?? "Salir",
+    statusNext: pick(t.statusNext, rt.statusNext, "statusNext"),
+    statusTimer: pick(t.statusTimer, rt.statusTimer, "statusTimer"),
+    statusUnattended: pick(t.statusUnattended, rt.statusUnattended, "statusUnattended"),
+    statusNone: pick(t.statusNone, rt.statusNone, "statusNone"),
+    whenToday: pick(t.whenToday, rt.whenToday, "whenToday"),
+    whenTomorrow: pick(t.whenTomorrow, rt.whenTomorrow, "whenTomorrow"),
+    whenDate: pick(t.whenDate, rt.whenDate, "whenDate"),
+    newChat: pick(t.newChat, rt.newChat, "newChat"),
+    emergency: pick(t.emergency, rt.emergency, "emergency"),
+    open: pick(t.open, rt.open, "open"),
+    quit: pick(t.quit, rt.quit, "quit"),
     actionLabels: {
-      done: v.done ?? "Hecho",
-      snooze: v.snooze ?? "Posponer",
-      discard: v.discard ?? "Descartar",
-      pause: v.pause ?? "Pausar",
-      resume: v.resume ?? "Reanudar",
+      done: pick(v.done, rv.done, "done"),
+      snooze: pick(v.snooze, rv.snooze, "snooze"),
+      discard: pick(v.discard, rv.discard, "discard"),
+      pause: pick(v.pause, rv.pause, "pause"),
+      resume: pick(v.resume, rv.resume, "resume"),
     },
   };
 }
@@ -286,6 +300,21 @@ function destroyTray(): void {
 }
 
 /**
+ * Cargo 4 · P-A1: si la plataforma soporta las
+ * notificaciones del sistema, cobrado de la misma fuente
+ * que showOsNotification usa para decidir. Bajo
+ * try/catch: donde el módulo no está (un arnés, una
+ * plataforma sin él), la respuesta honesta es falso.
+ */
+export function osNotificationsSupported(): boolean {
+  try {
+    return Notification.isSupported();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Enseña una notificación del sistema. Su clic es el «Ver» de
  * la decisión 2: ventana visible y la vista de Avisos. Sus
  * botones actúan sobre la cola donde la plataforma los deja;
@@ -306,7 +335,12 @@ export function showOsNotification(payload: OsNotificationPayload): void {
     notification.on("action", (_event, index) => {
       const action = (payload.actions ?? []).filter((a) => a !== "view")[index];
       if (action && payload.noticeId && deps) {
-        void deps.onNotificationAction(payload.noticeId, action);
+        // Cura 16 de la ronda 2 (H-18): la invocación ya no
+        // es un void desnudo: una acción que falla en su
+        // camino de vuelta no se convierte en un rechazo
+        // sin dueño (el canal del SO nunca tumba el
+        // despacho, la misma doctrina del try de arriba).
+        void deps.onNotificationAction(payload.noticeId, action).catch(() => {});
       }
     });
     notification.show();

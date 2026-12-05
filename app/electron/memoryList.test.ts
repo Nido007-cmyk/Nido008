@@ -54,6 +54,7 @@ vi.mock("electron", () => ({
     getPath: (_name: string) => harness.userData,
     getAppPath: () => harness.userData,
     getVersion: () => "0.1.0",
+    getLocale: () => "es",
     on: () => undefined,
   },
   BrowserWindow: {
@@ -91,7 +92,7 @@ const event = {
   senderFrame: { url: "nido://app/index.html" },
 };
 
-type FactRow = { id: string; content: string };
+type FactRow = { id: string; content: string; source: string };
 type NoteRow = { id: string; title: string; body: string };
 type PersonRow = { id: string; name: string; notes?: string };
 type ReminderRow = {
@@ -289,5 +290,149 @@ describe("A-21 · la aceptación de H-01: la memoria sobrevive al reinicio", () 
     const back = r.people?.find((p) => p.id === person.id);
     expect(back?.name).toBe("Carmen Ruiz");
     expect(back?.notes).toBe("Le gustan los tulipanes");
+  }, 120_000);
+
+  it("cargo 4 · P-M1: borrar un recordatorio enlazado desarma su aviso", async () => {
+    const { armNotice, listArmed, stampReminderLink, toBaseLocal } = await import(
+      "../../src/agent/memory/noticeStore.js"
+    );
+    const due = Date.now() + 86_400_000;
+    const reminder = await memoryStore.saveReminder({ text: "Aviso enlazado del cargo 4", dueAt: new Date(due).toISOString() });
+    const before = (await listArmed()).length;
+    const notice = await armNotice({
+      kind: "reminder",
+      baseLocal: toBaseLocal(new Date(due)),
+      body: { text: "Aviso enlazado del cargo 4" },
+    });
+    expect(notice).not.toBeNull();
+    await stampReminderLink(notice!.id, reminder.id);
+    expect(await listArmed()).toHaveLength(before + 1);
+    const del = await call("nido:memory-delete", { kind: "reminder", id: reminder.id });
+    expect(del.ok).toBe(true);
+    expect(await listArmed()).toHaveLength(before);
+  }, 120_000);
+
+  it("cargo 4 · P-M1: borrar un recordatorio sin enlace desarma su aviso por texto y hora", async () => {
+    const { armNotice, listArmed, toBaseLocal } = await import(
+      "../../src/agent/memory/noticeStore.js"
+    );
+    const due = Date.now() + 2 * 86_400_000;
+    const reminder = await memoryStore.saveReminder({ text: "Aviso por texto del cargo 4", dueAt: new Date(due).toISOString() });
+    const before = (await listArmed()).length;
+    const notice = await armNotice({
+      kind: "reminder",
+      baseLocal: toBaseLocal(new Date(due)),
+      body: { text: "Aviso por texto del cargo 4" },
+    });
+    expect(notice).not.toBeNull();
+    expect(await listArmed()).toHaveLength(before + 1);
+    const del = await call("nido:memory-delete", { kind: "reminder", id: reminder.id });
+    expect(del.ok).toBe(true);
+    expect(await listArmed()).toHaveLength(before);
+  }, 120_000);
+
+  it("cargo 4 · P-M1: guarda — borrar un hecho no toca los avisos armados", async () => {
+    const { armNotice, listArmed, toBaseLocal } = await import(
+      "../../src/agent/memory/noticeStore.js"
+    );
+    const due = Date.now() + 3 * 86_400_000;
+    const notice = await armNotice({
+      kind: "reminder",
+      baseLocal: toBaseLocal(new Date(due)),
+      body: { text: "Aviso intocable del cargo 4" },
+    });
+    expect(notice).not.toBeNull();
+    const before = (await listArmed()).length;
+    const fact = await memoryStore.saveFact({ content: "Dato del cargo 4" });
+    const del = await call("nido:memory-delete", { kind: "fact", id: fact.id });
+    expect(del.ok).toBe(true);
+    expect(await listArmed()).toHaveLength(before);
+  }, 120_000);
+});
+
+describe("Cura 8 de la ronda 5 · la costura de borrado con homónimas", () => {
+  it("con dos fichas del mismo nombre, borrar la fila de la persona no borra ninguna ficha", async () => {
+    const { createContact, listContacts } = await import(
+      "../../src/agent/memory/contactStore.js"
+    );
+    const person = await memoryStore.savePerson({
+      name: "Ana Costura",
+      notes: "fila del espejo",
+    });
+    await createContact({ name: "Ana Costura", phones: [{ number: "+1 520 111 2222" }] });
+    await createContact({ name: "Ana Costura", phones: [{ number: "+1 480 333 4444" }] });
+    const del = await call("nido:memory-delete", { kind: "person", id: person.id });
+    expect(del.ok).toBe(true);
+    const rest = await callList();
+    expect(rest.people?.some((p) => p.id === person.id)).toBe(false);
+    expect((await listContacts()).filter((c) => c.name === "Ana Costura")).toHaveLength(2);
+  });
+
+  it("guarda · con una sola ficha homónima, el borrado la sigue borrando con su aviso", async () => {
+    const { createContact, listContacts } = await import(
+      "../../src/agent/memory/contactStore.js"
+    );
+    const { listArmed } = await import("../../src/agent/memory/noticeStore.js");
+    const person = await memoryStore.savePerson({
+      name: "Carmen Costura",
+      notes: "fila del espejo",
+    });
+    const ficha = await createContact({
+      name: "Carmen Costura",
+      birthdayMonth: 5,
+      birthdayDay: 17,
+      birthdayYear: 1990,
+    });
+    expect((await listArmed()).filter((n) => n.refId === ficha.id)).toHaveLength(1);
+    const del = await call("nido:memory-delete", { kind: "person", id: person.id });
+    expect(del.ok).toBe(true);
+    expect((await listContacts()).some((c) => c.id === ficha.id)).toBe(false);
+    expect((await listArmed()).filter((n) => n.refId === ficha.id)).toHaveLength(0);
+  });
+});
+
+describe("Cura 14 de la ronda 2 · topes coherentes (H-16)", () => {
+  it("el hecho 101 se ve: el canal sirve el almacén entero de hechos", async () => {
+    for (let i = 1; i <= 501; i++) {
+      await memoryStore.saveFact({ content: `Dato de siembra número ${i} con marca zeta${i}` });
+    }
+    const r = await callList();
+    expect(r.ok).toBe(true);
+    expect((r.facts ?? []).length).toBeGreaterThanOrEqual(501);
+    expect(r.facts?.some((f) => f.content === "Dato de siembra número 1 con marca zeta1")).toBe(true);
+  }, 300_000);
+
+  it("guarda · la fila del hecho que el canal devuelve trae su fuente (H-3 de la ronda 16: el dato ya viajaba)", async () => {
+    const fact = await memoryStore.saveFact({ content: "Mi instrumento es la guitarra" });
+    const r = await callList();
+    expect(r.ok).toBe(true);
+    const row = r.facts?.find((f) => f.id === fact.id);
+    expect(row).toBeDefined();
+    expect(row?.source).toBe("user");
+  });
+});
+
+describe("Ronda 16 · el tope sale de la superficie de gestión (H-2 de la caza post-E12 16)", () => {
+  it("la nota 51 se ve: el canal sirve las notas enteras, incluida la más antigua", async () => {
+    let firstId = "";
+    for (let i = 1; i <= 51; i++) {
+      const n = await memoryStore.saveNote({ title: `Nota de siembra ${i}`, body: `Cuerpo de la nota ${i}` });
+      if (i === 1) firstId = n.id;
+    }
+    const r = await callList();
+    expect(r.ok).toBe(true);
+    const mine = (r.notes ?? []).filter((n) => n.title.startsWith("Nota de siembra "));
+    expect(mine).toHaveLength(51);
+    expect(mine.some((n) => n.id === firstId)).toBe(true);
+  }, 120_000);
+
+  it("el recordatorio 51 se ve: el canal sirve los recordatorios enteros", async () => {
+    for (let i = 1; i <= 51; i++) {
+      await memoryStore.saveReminder({ text: `Recordatorio de siembra ${i}` });
+    }
+    const r = await callList();
+    expect(r.ok).toBe(true);
+    const mine = (r.reminders ?? []).filter((x) => x.text.startsWith("Recordatorio de siembra "));
+    expect(mine).toHaveLength(51);
   }, 120_000);
 });

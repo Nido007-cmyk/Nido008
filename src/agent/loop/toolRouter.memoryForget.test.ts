@@ -46,6 +46,28 @@ describe("olvidar desde el chat", () => {
     expect(out.response).toContain("520-555-0147");
     expect(out.response).toContain("abre a las 9");
   });
+  it("F-9 (auditoría final): «olvida el dato de mi gato» resuelve el sujeto, no la frase literal", async () => {
+    // Medido en superficie: la respuesta fue «No encontré
+    // «el dato de mi gato»…» porque el marco «el dato de»
+    // no se pelaba como «el hecho de» y la palabra «dato»
+    // se exigía dentro del recuerdo.
+    const catItems = [
+      { id: "f9", kind: "fact" as const, label: "mi gato se llama Simba" },
+      { id: "f2", kind: "fact" as const, label: "vivo en Tucson" },
+    ];
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const deps = {
+      dispatch: async (n: string, a: Record<string, unknown>) => {
+        calls.push([n, a]);
+        return { status: "executed" as const, text: "ok" };
+      },
+      isDisabled: () => false,
+      listMemories: async () => catItems,
+    };
+    const out = await runToolAction(extractToolAction("olvida el dato de mi gato") as ToolAction, deps);
+    expect(calls).toEqual([["delete_memory", { id: "f9", kind: "fact", content: "mi gato se llama Simba" }]]);
+    expect(out.response).toContain("mi gato se llama Simba");
+  });
   it("par: ninguno → se dice, sin borrar", async () => {
     const { calls, out } = await run("olvida mi perro");
     expect(calls).toEqual([]);

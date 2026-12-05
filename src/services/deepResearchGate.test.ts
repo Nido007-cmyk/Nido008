@@ -74,7 +74,7 @@ const ROUND_PHRASE = "Que hago si argument se esta atragantando?";
 function scriptEngine(subQuestions: string) {
   generateMock.mockImplementation(async (opts: { prompt: string }) => {
     const p = opts.prompt ?? "";
-    if (p.startsWith("Break this research question") || p.startsWith("Divide esta pregunta de investigación")) {
+    if (p.startsWith("Split this research question") || p.startsWith("Divide esta pregunta de investigación")) {
       return subQuestions;
     }
     return "mock answer";

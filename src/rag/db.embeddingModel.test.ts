@@ -84,9 +84,12 @@ import { makeNodeSqliteHandle, fixtureDekProvider } from "./dbTestHarness.js";
 import { KnowledgeDbVersionError } from "../security/formatVersion.js";
 import {
   countChunkVectors,
+  countCollectionSkippedVectors,
+  createCustomCollection,
   getDb,
   getEmbeddingStamp,
   insertChunk,
+  insertChunkWithoutEmbedding,
   insertEmbeddingForModel,
   resetDatabase,
   resetEmbeddingsForModel,
@@ -235,5 +238,52 @@ describe("embedding model stamp", () => {
     await getDb();
     expect(await getEmbeddingStamp()).toBe(E5);
     expect(raw(dbPath, "SELECT chunk_id FROM chunks")).toEqual([{ chunk_id: "a" }]);
+  });
+
+  it("countCollectionSkippedVectors: solo los trozos sin vector de la colección que están en el conjunto", async () => {
+    useFreshDb();
+    fx.activeEmbedding = E5_ID;
+    await getDb();
+    await createCustomCollection({
+      id: "col-skip",
+      name: "Skip",
+      sourceFilename: "s.txt",
+      docCount: 1,
+      chunkCount: 4,
+      sizeBytes: 0,
+    });
+    await createCustomCollection({
+      id: "col-other",
+      name: "Other",
+      sourceFilename: "o.txt",
+      docCount: 1,
+      chunkCount: 1,
+      sizeBytes: 0,
+    });
+    const put = (chunkId: string, collectionId: string) =>
+      insertChunkWithoutEmbedding({
+        chunkId,
+        docId: `d-${chunkId}`,
+        title: `T ${chunkId}`,
+        body: `body ${chunkId}`,
+        source: "s.txt",
+        collectionId,
+      });
+    await put("s1", "col-skip");
+    await put("s2", "col-skip");
+    await put("n1", "col-skip");
+    await put("v1", "col-skip");
+    await put("s9", "col-other");
+    // v1 sí tiene vector: no cuenta aunque esté en el conjunto.
+    const stamp = await getEmbeddingStamp();
+    if (!stamp) throw new Error("la base fresca debió quedar sellada");
+    expect(await insertEmbeddingForModel("v1", vec(1), stamp)).toBe(true);
+    const skipped = new Set(["s1", "s2", "v1", "s9"]);
+    expect(typeof countCollectionSkippedVectors).toBe("function");
+    // De la colección y sin vector y en el conjunto: s1 y s2.
+    // n1 no está en el conjunto; v1 tiene vector; s9 es de otra.
+    expect(await countCollectionSkippedVectors("col-skip", skipped)).toBe(2);
+    expect(await countCollectionSkippedVectors("col-other", skipped)).toBe(1);
+    expect(await countCollectionSkippedVectors("col-skip", new Set())).toBe(0);
   });
 });

@@ -48,13 +48,12 @@ contra una huella publicada antes de usar nada:
    descarga llana, una comprobación de huella y nada tuyo pegado
    a ella.
 
-Todavía no hay releases ni actualizaciones: NIDO PC sigue en
-desarrollo y no hay nada que descargar. Cuando se publique la
-primera alfa, las actualizaciones seguirán la misma regla que
-todo lo demás en esta app: la app nunca buscará actualizaciones
-por su cuenta. Cuando tú le pidas que mire, leerá las releases
+La primera alfa está publicada en las Releases de este
+repositorio, y las actualizaciones siguen la misma regla que
+todo lo demás en esta app: la app nunca busca actualizaciones
+por su cuenta. Cuando tú le pidas que mire, lee las releases
 de este repositorio, y cualquier actualización que instales
-vendrá de aquí y se podrá verificar como la primera
+viene de aquí y se puede verificar como la primera
 instalación.
 
 ## Lo que la app no hace nunca

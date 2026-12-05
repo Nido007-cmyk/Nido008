@@ -22,6 +22,7 @@
  */
 
 import { INTERROGATIVE_START_RE, isOrderLead, stripDateWords } from "./actionRouter.js";
+import { classifyPeelingCourtesy } from "./courtesy.js";
 
 /** Resultado de la extracción determinística. */
 export interface RememberExtraction {
@@ -761,6 +762,10 @@ export function extractSelfName(userText: string): string | null {
     new RegExp(`^my\\s+name\\s+is\\s+(${NAME_SRC})$`, "i"),
     new RegExp(`^(?:o\\s+)?meu\\s+nome\\s+(?:é|e)\\s+(${NAME_SRC})$`, "i"),
     new RegExp(`^eu\\s+me\\s+chamo\\s+(${NAME_SRC})$`, "i"),
+    // Segunda auditoría (paridad PT, H-Δ3): porte del lote
+    // 0.1.132 del móvil (A-8): la énclise («chamo-me Carlos»),
+    // espejo del marco de factAttribute.
+    new RegExp(`^(?:eu\\s+)?chamo-me\\s+(${NAME_SRC})$`, "i"),
   ];
   for (const re of patterns) {
     const m = re.exec(t);
@@ -791,7 +796,7 @@ const LONG_DIGITS = /\d{7,}/;
 // 0.1.41 (prueba física): «Por cierto,soy vegetariano» — una muletilla
 // delante (y sin espacio tras la coma) no cambia que sea un dato propio.
 const IMPLICIT_LEAD_RE =
-  /^(?:(?:por\s+cierto|a\s+prop[oó]sito|oye|ah|bueno|tambi[eé]n|btw|by\s+the\s+way|also|oh|aliás|alias|por\s+falar\s+nisso|ah[,!]?\s+e|tamb[eé]m)[,.!:]?\s*)+/i;
+  /^(?:(?:por\s+cierto|a\s+prop[oó]sito|oye|ahora|ah[,!]?\s+e|ah|bueno|tambi[eé]n|btw|by\s+the\s+way|also|oh|aliás|alias|por\s+falar\s+nisso|tamb[eé]m|agora|now)[,.!:]?\s*)+/i;
 
 // 0.1.41: dieta y alergias dichas de uno mismo. Lista cerrada (precisión >
 // cobertura): «soy vegetariano», «soy alérgico a las nueces», «tengo
@@ -818,6 +823,16 @@ const DIET_ALLERGY_RES: RegExp[] = [
 ];
 
 export function extractImplicitFact(userText: string): RememberExtraction | null {
+  // Curas cruzadas (§B-162, X-2): la cortesía no entra en la memoria
+  // larga. La envoltura es la del móvil publicado, línea a línea: tras
+  // la cópula («mi contraseña es por favor») la cortesía es el
+  // contenido, y este extractor solo captura el hecho, así que
+  // cualquier resultado del texto sin pelar es la misma captura,
+  // íntegra (sameCapture: () => true).
+  return classifyPeelingCourtesy(userText, extractImplicitFactCore, undefined, () => true);
+}
+
+function extractImplicitFactCore(userText: string): RememberExtraction | null {
   const t = userText
     .trim()
     .replace(/[.!]+$/, "")
@@ -836,6 +851,10 @@ export function extractImplicitFact(userText: string): RememberExtraction | null
     /^(?:mi|el|la)\s+(?:cumpleaños|cumpleanos|aniversario)\b/i.test(t) ||
     /^(?:el|la)\s+(?:cumpleaños|cumpleanos|aniversario)\s+de\b/i.test(t) ||
     /^(?:my|meu|minha|o|a)\s+(?:birthday|aniversário|aniversario)\b/i.test(t) ||
+    // Segunda auditoría (paridad PT, H-Δ3): porte del lote
+    // 0.1.132 del móvil (A-7): el posesivo PT con su artículo
+    // («o meu aniversário é…»), espejo de factAttribute.
+    /^(?:o|a)\s+(?:meu|minha)\s+(?:aniversário|aniversario)\b/i.test(t) ||
     /^(?:the|o)\s+(?:birthday|aniversário)\s+(?:of|de|da|do)\b/i.test(t) ||
     // 0.1.31 (auditoría del loop): «my mom's birthday is March 15» caía
     // al conocimiento; el español y el portugués ya se guardaban.
@@ -928,6 +947,16 @@ function factContentOpensWithInfinitive(content: string): boolean {
 }
 
 export function extractRememberFact(userText: string): RememberExtraction | null {
+  // Curas cruzadas (§B-162, X-2): «recuerda que mi color favorito es
+  // el azul, por favor» se guarda sin «por favor». Tras la cópula
+  // («recuerda que mi contraseña es por favor») la cortesía es el
+  // contenido atribuido y se conserva íntegra, con el mismo criterio
+  // que en extractImplicitFact: la única captura de este extractor es
+  // el hecho.
+  return classifyPeelingCourtesy(userText, extractRememberFactCore, undefined, () => true);
+}
+
+function extractRememberFactCore(userText: string): RememberExtraction | null {
   // 0.1.41: el teclado mete a veces dos espacios seguidos («olvide  que»);
   // los patrones esperan uno.
   const trimmed = userText.trim().replace(/[ \t]{2,}/g, " ");

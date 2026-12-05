@@ -26,9 +26,10 @@
  * el espejo de la agenda de disparo (noticeAgenda.ts, §3.2 de
  * AVISOS) sincronizado tras cada escritura de esta capa y la
  * reconciliación entre las dos; el reloj de producción y el
- * despacho llegan en los pasos 3 y 4 de E8. El estado
- * `fired-pending` existe en el esquema; lo produce el reloj
- * cuando dispara con la bóveda bloqueada.
+ * despacho llegan en los pasos 3 y 4 de E8. El disparo con
+ * la bóveda bloqueada no tiene estado en esta unión: el
+ * reloj lo anota en el `pending` de la agenda de disparo y
+ * la vista lo enseña por la bandera `pending` del DTO.
  */
 
 import { randomUUID } from "node:crypto";
@@ -49,7 +50,6 @@ export type NoticeKind = "reminder" | "timer" | "event" | "birthday" | "task";
 export type NoticeState =
   | "armed"
   | "fired"
-  | "fired-pending"
   | "snoozed"
   | "missed"
   | "done";
@@ -343,11 +343,134 @@ export async function syncAgendaAfterWrite(): Promise<void> {
  * se borra y un instante derivado que difiere se corrige; el
  * informe dice los tres movimientos por id.
  */
+/**
+ * Cura 2 de la ronda 4 de la caza post-E12: la pierna
+ * de zona horaria de la reconciliación. El epoch
+ * derivado se calculó una sola vez, al armar, con la
+ * zona de aquel momento; si la máquina cambió de
+ * zona, esta pierna re-deriva cada `next_fire_at` de
+ * su verdad antes de que la comparación con la agenda
+ * lo lea, y la corrección de la agenda cae por el
+ * canal `corrected` de siempre.
+ *
+ * Las verdades son dos. La del recordatorio y el
+ * cumpleaños es su hora de pared: el candidato sale
+ * de `base_local` leída en la zona vigente (con
+ * repetición, la primera ocurrencia desde el último
+ * disparo, para no resucitar la ya disparada si la
+ * zona nueva la vuelve a poner por delante; si el
+ * candidato pasa el `endsAt`, la serie acabó en la
+ * nueva lectura y su cierre es de la maquinaria de
+ * avance, no de esta pierna). La del evento es su
+ * instante: sus ocurrencias caminan desde `startsAt`
+ * con la zona vigente (la caminata que la Agenda
+ * enseña con `expandEvents`), así que su aviso sigue
+ * a la ocurrencia menos el margen, y su `base_local`
+ * se reescribe a la lectura vigente de su instante
+ * de disparo, para que toda derivación posterior (el
+ * despertar de un pospuesto deriva de `base_local`)
+ * lea la zona vigente y no la de armado. Medido con
+ * las funciones reales: derivar el aviso del evento
+ * desde `base_local` lo despega de su evento por la
+ * diferencia entera de zonas, que es el defecto.
+ *
+ * Fuera, con su causa: los temporizadores (instante
+ * absoluto fijado por duración), las tareas (su
+ * verdad vive en el almacén de tareas), los
+ * pospuestos (su `next_fire_at` es su `snooze_until`,
+ * un instante absoluto) y las filas ya vencidas (su
+ * presentación es de la pasada de alcance, cuyo
+ * avance ya re-deriva en la zona vigente).
+ */
+async function rederiveNoticeZone(now: number): Promise<void> {
+  const rows = (await listScheduled()).filter(
+    (n) =>
+      n.state === "armed" &&
+      n.nextFireAt > now &&
+      (n.kind === "reminder" || n.kind === "event" || n.kind === "birthday"),
+  );
+  if (rows.length === 0) return;
+  const updates: Array<{ id: string; nextFireAt: number | null; baseLocal: string | null }> = [];
+  for (const row of rows) {
+    if (row.kind === "event") {
+      const db = await getDatabase();
+      const ev = await db.getFirstAsync<{ starts_at: number; alert_offset_min: number | null }>(
+        "SELECT starts_at, alert_offset_min FROM calendar_events WHERE id = ?",
+        [row.refId],
+      );
+      // Sin evento no hay verdad a la que seguir: la
+      // fila huérfana es de la maquinaria de borrado.
+      if (!ev) continue;
+      const offsetMs = (ev.alert_offset_min ?? 0) * 60_000;
+      let candidate: number | null = null;
+      if (row.repeat) {
+        const desde = Math.max(now, (row.lastFiredAt ?? 0) + 1);
+        let t = ev.starts_at;
+        for (let i = 0; i < 2000; i++) {
+          const fire = t - offsetMs;
+          if (fire >= desde) {
+            candidate = fire;
+            break;
+          }
+          const next = nextOccurrence(new Date(t), row.repeat, new Date(t)).getTime();
+          if (!(next > t)) break;
+          t = next;
+        }
+        if (candidate !== null && row.endsAt !== null && candidate > row.endsAt) {
+          candidate = null;
+        }
+      } else {
+        candidate = row.nextFireAt;
+      }
+      if (candidate === null) continue;
+      const wantBase = toBaseLocal(new Date(candidate));
+      const nextFireAt = candidate !== row.nextFireAt ? candidate : null;
+      const baseLocal = wantBase !== row.baseLocal ? wantBase : null;
+      if (nextFireAt !== null || baseLocal !== null) {
+        updates.push({ id: row.id, nextFireAt, baseLocal });
+      }
+      continue;
+    }
+    if (row.repeat) {
+      const desde = Math.max(now, (row.lastFiredAt ?? 0) + 1);
+      const candidate = deriveNextFireAt(row.baseLocal, row.repeat, desde);
+      if (row.endsAt !== null && candidate > row.endsAt) continue;
+      if (candidate !== row.nextFireAt) {
+        updates.push({ id: row.id, nextFireAt: candidate, baseLocal: null });
+      }
+    } else {
+      const candidate = parseBaseLocal(row.baseLocal)?.getTime() ?? null;
+      if (candidate !== null && candidate !== row.nextFireAt) {
+        updates.push({ id: row.id, nextFireAt: candidate, baseLocal: null });
+      }
+    }
+  }
+  if (updates.length === 0) return;
+  await writeTransaction(async (db) => {
+    for (const u of updates) {
+      if (u.nextFireAt !== null && u.baseLocal !== null) {
+        await db.runAsync("UPDATE notices SET next_fire_at = ?, base_local = ? WHERE id = ?", [
+          u.nextFireAt,
+          u.baseLocal,
+          u.id,
+        ]);
+      } else if (u.nextFireAt !== null) {
+        await db.runAsync("UPDATE notices SET next_fire_at = ? WHERE id = ?", [u.nextFireAt, u.id]);
+      } else if (u.baseLocal !== null) {
+        await db.runAsync("UPDATE notices SET base_local = ? WHERE id = ?", [u.baseLocal, u.id]);
+      }
+    }
+  });
+}
+
 export async function reconcileNoticeAgenda(): Promise<{
   added: string[];
   removed: string[];
   corrected: string[];
 }> {
+  // La pierna de zona va a la cabeza: la comparación
+  // con la agenda lee la lista ya re-derivada.
+  await rederiveNoticeZone(Date.now());
   const armed = await listScheduled();
   const agenda = await readNoticeAgenda();
   const byId = new Map(armed.map((n) => [n.id, n]));
@@ -624,23 +747,30 @@ export async function advanceAfterFire(
       // al pasar de él, con la misma forma terminal que
       // la fila de una vez; sin fin, idéntico a siempre.
       if (row.ends_at != null && next > row.ends_at) {
+        // Cura 18 de la ronda 2 (H-20): la transición
+        // terminal limpia snooze_until en la misma
+        // sentencia, y el objeto devuelto lo refleja.
         await db.runAsync(
-          "UPDATE notices SET state = 'fired', last_fired_at = ? WHERE id = ?",
+          "UPDATE notices SET state = 'fired', last_fired_at = ?, snooze_until = NULL WHERE id = ?",
           [firedAt, id],
         );
-        return rowToNotice({ ...row, state: "fired", last_fired_at: firedAt });
+        return rowToNotice({ ...row, state: "fired", last_fired_at: firedAt, snooze_until: null });
       }
+      // Cura 18 (H-20), la extensión que la prep dejó a la
+      // medición: la serie que sigue armada también
+      // limpia su snooze_until pasado — medido sucio
+      // sobre la fila rearmada, y la agenda lo exponía.
       await db.runAsync(
-        "UPDATE notices SET next_fire_at = ?, last_fired_at = ? WHERE id = ?",
+        "UPDATE notices SET next_fire_at = ?, last_fired_at = ?, snooze_until = NULL WHERE id = ?",
         [next, firedAt, id],
       );
-      return rowToNotice({ ...row, next_fire_at: next, last_fired_at: firedAt });
+      return rowToNotice({ ...row, next_fire_at: next, last_fired_at: firedAt, snooze_until: null });
     }
     await db.runAsync(
-      "UPDATE notices SET state = 'fired', last_fired_at = ? WHERE id = ?",
+      "UPDATE notices SET state = 'fired', last_fired_at = ?, snooze_until = NULL WHERE id = ?",
       [firedAt, id],
     );
-    return rowToNotice({ ...row, state: "fired", last_fired_at: firedAt });
+    return rowToNotice({ ...row, state: "fired", last_fired_at: firedAt, snooze_until: null });
   });
   if (after) await syncAgendaAfterWrite();
   return after;
@@ -693,7 +823,10 @@ export async function runNoticePass(
 export async function markMissed(id: string): Promise<boolean> {
   const changed = await writeTransaction(async (db) => {
     const info = await db.runAsync(
-      "UPDATE notices SET state = 'missed' WHERE id = ? AND state IN ('armed', 'snoozed')",
+      // Cura 18 de la ronda 2 (H-20): perderse también es
+      // terminal para la posposición: snooze_until se
+      // limpia en la misma sentencia.
+      "UPDATE notices SET state = 'missed', snooze_until = NULL WHERE id = ? AND state IN ('armed', 'snoozed')",
       [id],
     );
     return info.changes > 0;

@@ -163,6 +163,20 @@ export function budgetConfigFor(nCtx: number, reserveGeneration: number): Contex
 }
 
 /**
+ * El desborde de la ventana como tipo (ronda 10, cura 4): el
+ * presupuesto sigue fallando cerrado en el límite físico, pero
+ * quien llama distingue el desborde por la clase, sin casar
+ * texto. El mensaje es el de siempre, carácter a carácter: es
+ * la explicación accionable del límite y no cambia.
+ */
+export class ContextOverflowError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ContextOverflowError";
+  }
+}
+
+/**
  * Applies the budget. The system message always goes in full, however
  * large: if it exceeds its planning cap, history is cut to whatever
  * room remains (possibly none). Throws an actionable error only when
@@ -180,7 +194,7 @@ export function applyContextBudget(
   const currentTokens = countTokens(currentUser.content);
   const historyBudget = config.nCtx - config.reserveGeneration - systemTokens - currentTokens;
   if (historyBudget < 0) {
-    throw new Error(
+    throw new ContextOverflowError(
       `NIDO: system (${systemTokens}) + mensaje actual (${currentTokens}) + reserva ` +
         `(${config.reserveGeneration}) exceden nCtx ${config.nCtx} sin siquiera historial.`
     );

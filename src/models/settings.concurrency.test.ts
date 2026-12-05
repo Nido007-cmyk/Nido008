@@ -72,28 +72,28 @@ describe("settings — concurrency and atomic writes", () => {
       S.setCustomSystemPrompt("ab"),
       S.markGuideVisited("start.chat"),
       S.setLanguageId("en"),
-      S.setP2PBatteryHintDismissed(true),
+      S.setHidePromptIdeas(true),
     ]);
     expect(await S.getDisabledToolNames()).toEqual(["delete_note"]);
     expect(await S.getCustomSystemPrompt()).toBe("ab");
     expect(await S.getGuideVisited()).toEqual(["start.chat"]);
     expect(await S.getLanguageId()).toBe("en");
-    expect(await S.getP2PBatteryHintDismissed()).toBe(true);
+    expect(await S.getHidePromptIdeas()).toBe(true);
   });
 
   it("writes a temp file and renames it (never the live file directly)", async () => {
-    await S.setHapticsEnabled(false);
+    await S.setSendOnEnter(false);
     expect(world.writes).toEqual([`${SETTINGS}.tmp`]);
     expect(world.files.has(`${SETTINGS}.tmp`)).toBe(false);
-    expect(JSON.parse(world.files.get(SETTINGS)!).hapticsEnabled).toBe(false);
+    expect(JSON.parse(world.files.get(SETTINGS)!).sendOnEnter).toBe(false);
   });
 
   it("one failed change doesn't block the next ones", async () => {
     world.files.set(SETTINGS, JSON.stringify({ format_version: 999 }));
-    await expect(S.setHapticsEnabled(true)).rejects.toBeTruthy();
+    await expect(S.setSendOnEnter(false)).rejects.toBeTruthy();
     world.files.delete(SETTINGS);
-    await S.setHapticsEnabled(true);
-    expect(await S.getHapticsEnabled()).toBe(true);
+    await S.setSendOnEnter(false);
+    expect(await S.getSendOnEnter()).toBe(false);
   });
 
   it("choosing a model never leaks into the defaults (after clearSettings it's gone)", async () => {
@@ -109,7 +109,7 @@ describe("settings — concurrency and atomic writes", () => {
   });
 
   it("clearSettings waits for a write already queued", async () => {
-    const p = S.setHapticsEnabled(false);
+    const p = S.setSendOnEnter(false);
     await S.clearSettings();
     await p;
     expect(world.files.has(SETTINGS)).toBe(false);

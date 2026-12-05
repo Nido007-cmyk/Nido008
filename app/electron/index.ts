@@ -18,11 +18,96 @@
  * lleva el banco dentro.
  */
 import {app, dialog} from "electron";
-import {bootShell} from "./shell.ts";
+import os from "node:os";
+import path from "node:path";
+import {bootShell, claimSingleInstanceEarly} from "./shell.ts";
 import {installServices, noteExternalLink, noteLinkFromArgv} from "./services.ts";
 import {residentEnabledSync} from "./noticeShell.ts";
+import {defaultLangForLocale} from "../../src/i18n/defaultLang.js";
+
+// F-24, Pieza 2: la puerta de la excepción del
+// principal (la opción B adoptada en §B-254 y cerrada
+// en §B-265). Un solo registro, en el cuerpo del
+// módulo, antes de que ninguna pieza pueda lanzar: su
+// sola presencia retira el diálogo por defecto de
+// Electron, que enseña la pila entera y no cierra la
+// app. Los dos eventos entran a la misma puerta; el
+// rechazo entra con su razón convertida en error. La
+// puerta sirve el diálogo «NIDO PC» con la frase llana
+// y el mensaje crudo del error (la pila nunca va de
+// cara), espera defensivamente a que la app esté
+// lista si aún no lo está, y sale siempre con
+// app.quit(): la vía que cobra la estampa de salida
+// limpia (§B-338). Sobrevivir sin declarar es el
+// desenlace que esta pieza existe para cerrar. La
+// bandera cierra la puerta tras la primera llegada:
+// cualquier excepción durante la despedida es un
+// no-op que deja morir al proceso.
+let fatalDoorServed = false;
+
+function fatalMessage(locale: string, detail: string): string {
+    const lower = locale.toLowerCase();
+    if (lower.startsWith("es"))
+        return `NIDO encontró un problema interno y se va a cerrar. Todo lo que ya estaba guardado queda como estaba en este dispositivo.\n\n${detail}`;
+    if (lower.startsWith("pt"))
+        return `O NIDO encontrou um problema interno e vai fechar. Tudo o que já estava salvo fica como estava neste dispositivo.\n\n${detail}`;
+    return `NIDO ran into an internal problem and will close. Everything already saved stays as it was on this device.\n\n${detail}`;
+}
+
+function onFatalMainError(err: unknown): void {
+    if (fatalDoorServed)
+        return;
+    fatalDoorServed = true;
+    const detail = err instanceof Error ? err.message : String(err);
+    void (async () => {
+        await app.whenReady().catch(() => undefined);
+        dialog.showErrorBox("NIDO PC", fatalMessage(app.getLocale(), detail));
+        app.quit();
+    })();
+}
+
+process.on("uncaughtException", (err) => {
+    onFatalMainError(err);
+});
+process.on("unhandledRejection", (reason) => {
+    onFatalMainError(reason instanceof Error ? reason : new Error(String(reason)));
+});
+
+// La carpeta de datos declarada (política de datos al
+// desinstalar de E12, punto 1: carpeta única). En Windows
+// los datos de la persona viven en %LOCALAPPDATA%\NIDO, y
+// la carpeta userData de Electron queda dentro de ella,
+// para que «los datos» sean una sola carpeta con un solo
+// nombre en el instalador, en Ajustes y en la
+// documentación. Este setPath va aquí, antes de que
+// ninguna pieza lea la carpeta (installServices y la
+// carcasa leen getPath("userData") al arrancar): su
+// presencia sin su orden no cobra el cambio. En macOS y
+// en Linux no hay desinstalador y sus rutas equivalentes
+// se sellan en la pierna de cada plataforma; hasta
+// entonces manda el valor por defecto de Electron.
+if (process.platform === "win32") {
+    const localAppData = process.env["LOCALAPPDATA"]
+        ?? path.join(os.homedir(), "AppData", "Local");
+    app.setPath("userData", path.join(localAppData, "NIDO"));
+}
 
 void (async () => {
+    // Ronda 17 (cura H-1 de la caza post-E12): la
+    // cerradura de instancia única se reclama en el
+    // paso temprano de la carcasa, antes de instalar
+    // servicio alguno: la segunda instancia sale sin
+    // ejecutar la instalación entera, y el proceso que
+    // se queda la corre una sola vez. Si el paso
+    // devuelve falso (la guardia D-7 disparó, o la
+    // cerradura la tiene la primera instancia), la
+    // entrada termina aquí: ni servicios, ni diálogo
+    // de error de arranque, ni carcasa.
+    if (!claimSingleInstanceEarly({
+        onSecondInstanceArgv: (argv) => noteLinkFromArgv(argv),
+    })) {
+        return;
+    }
     try {
         await installServices();
     } catch (err) {
@@ -33,14 +118,16 @@ void (async () => {
         // antes de que la app se cierre, no una ventana que
         // nunca llega.
         const detail = err instanceof Error ? err.message : String(err);
-        const spanish = app.getLocale().toLowerCase().startsWith("es");
         await app.whenReady().catch(() => undefined);
-        dialog.showErrorBox(
-            "NIDO PC",
-            spanish
-                ? `NIDO no pudo preparar sus datos en este dispositivo y se va a cerrar.\n\n${detail}`
-                : `NIDO could not prepare its data on this device and will close.\n\n${detail}`,
-        );
+        // El idioma lo decide la escalera gobernada, como en
+        // el resto de la carcasa; las tres letras quedan en
+        // la tabla, al carácter.
+        const message = {
+            es: `NIDO no pudo preparar sus datos en este dispositivo y se va a cerrar.\n\n${detail}`,
+            pt: `O NIDO não pôde preparar os dados neste dispositivo e vai fechar.\n\n${detail}`,
+            en: `NIDO could not prepare its data on this device and will close.\n\n${detail}`,
+        }[defaultLangForLocale(app.getLocale())];
+        dialog.showErrorBox("NIDO PC", message);
         app.quit();
         return;
     }

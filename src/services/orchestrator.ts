@@ -9,7 +9,7 @@ import { withBoundedRepair } from "../agent/loop/structuredOutput.js";
 import { retrieve, assemblePrompt, RetrievedChunk, ConversationHistory } from "../rag/retrieve.js";
 import { assembleChatMessages } from "../rag/pure.js";
 import { gatePreemptsDeepResearch, type GateLang } from "../routing/emergencyGate.js";
-import { splitSentences, verifyGroundedAnswer, type GroundingChunk } from "../rag/grounding.js";
+import { splitSentences, stripInvalidCitations, verifyGroundedAnswer, type GroundingChunk } from "../rag/grounding.js";
 import { buildJudgeSemanticContext } from "../rag/semanticContext.js";
 import {
   currentResearchClass,
@@ -31,20 +31,27 @@ import { buildResearchReceipt, type ResearchReceipt } from "./researchReport.js"
 import type { RetrievalScope } from "../rag/retrieve.js";
 
 /**
- * "Deep Research Mode" — a sequential multi-pass pipeline over the SAME
- * single loaded model, not literally multiple specialist models running
- * concurrently. Three frontier-agent-inspired ideas (running 3 models at
- * once, a planner model, a critic model) genuinely don't fit in the 12GB
- * RAM budget alongside everything else this app already loads — so this
- * decomposes the request into sequential llama.cpp calls on one context
- * instead: decompose -> research each sub-question (with its own
- * retrieval pass) -> synthesize. Slower than the normal single-pass chat
- * (several LLM calls instead of one), not "multiple AI agents." The UI
- * badge for this mode says "Deep Research (multi-pass)", not "multi-agent",
- * to avoid overclaiming what's actually happening.
+ * El modo de investigación profunda: una cadena de pases
+ * en serie sobre el MISMO modelo cargado, no varios
+ * modelos especialistas a la vez. Tres ideas de los
+ * agentes de frontera (tres modelos en paralelo, un
+ * modelo planificador, un modelo crítico) no caben de
+ * verdad en el presupuesto de memoria junto a todo lo
+ * demás que la app ya carga, así que la petición se
+ * descompone en llamadas sucesivas a llama.cpp sobre un
+ * solo contexto: descomponer, investigar cada
+ * subpregunta con su propia pasada de recuperación y
+ * sintetizar. Es más lento que el chat de una pasada
+ * (varias llamadas en vez de una) y no son «varios
+ * agentes»: la insignia del modo en la superficie dice
+ * investigación de varias pasadas, no multi-agente, para
+ * no prometer lo que no pasa.
  */
 
-export type ResearchStage = "decomposing" | "researching" | "synthesizing";
+export type ResearchStage =
+  | "decomposing"
+  | "researching"
+  | "synthesizing";
 
 export interface ResearchProgress {
   stage: ResearchStage;
@@ -68,6 +75,23 @@ export interface ResearchSessionSnapshot {
   passes: { result: ResearchSubResult; chunks: RetrievedChunk[] }[];
   contrast?: ResearchContrast | null;
   gapRoundUsed?: boolean;
+  /**
+   * Cura 5 de la ronda 8: las cifras de las etapas ya
+   * cerradas viajan en la foto, para que el recibo de la
+   * corrida reanudada sume los dos días en vez de
+   * reconstruir el día anterior como ceros. Ausente en las
+   * fotos anteriores a la cura: la corrida siembra como
+   * siempre.
+   */
+  stageStats?: ResearchStageStat[];
+  /** El tiempo de juez ya gastado al cerrar la foto. */
+  judgeMs?: number;
+  /**
+   * Las claves de modelo que han trabajado en la corrida,
+   * en orden de primera aparición: la corrida puede cambiar
+   * de modelo entre días, y el recibo lo declara.
+   */
+  modelKeys?: string[];
 }
 
 export interface ResearchResult {
@@ -351,7 +375,7 @@ const SYNTH_TEXT: Record<
   }
 > = {
   en: {
-    fallbackSystem: "You are an offline research assistant.",
+    fallbackSystem: "You are a research assistant that works without a connection.",
     synthesizing: " You are synthesizing multiple research perspectives into one answer.",
     perspective: (n, subQuestion) => `Perspective ${n} (${subQuestion})`,
     sourcesTag: (n) => `[sources: ${n}]`,
@@ -376,8 +400,8 @@ const SYNTH_TEXT: Record<
       `citations and without implying that local sources support it.`,
     originalQuestion: "Original question:",
     closing:
-      `Compare these perspectives, reconcile any conflicts, and write one unified, ` +
-      `well-reasoned answer.`,
+      `Weigh the perspectives against each other, settle their conflicts ` +
+      `where the sources allow, and give one single, coherent answer.`,
     answerLabel: "Answer:",
     contrastBlock: (contrast, gaps) => {
       const lines: string[] = [];
@@ -624,10 +648,11 @@ const DECOMPOSE_TEXT: Record<
 > = {
   en: {
     instruction:
-      `Break this research question into 2-3 focused sub-questions that ` +
-      `together cover it well (e.g. technical analysis, counter-arguments, ` +
-      `practical implications — whichever fit this question). One per line, ` +
-      `no numbering, no extra commentary.`,
+      `Split this research question into 2 or 3 narrower questions that ` +
+      `between them cover the whole ground (angles such as the technical ` +
+      `side, the case against, or the practical consequences, as the ` +
+      `question calls for). One sub-question per line, with no numbering ` +
+      `and nothing else.`,
     question: "Question",
     subQuestions: "Sub-questions",
     repair: (error) =>
@@ -773,17 +798,26 @@ function loadedModelKey(): string | null {
  * motor que no puede contar (un doble de batería) deja la
  * cifra en 0 y no registra tasa, sin romper la etapa.
  */
-function countAndRecordRate(text: string, ms: number): number {
-  let tokens = 0;
+/** El conteo de un texto con la guarda del ayudante de abajo. */
+function countTokensGuarded(text: string): number {
   try {
-    tokens = llamaEngine.countTokens(text);
+    return llamaEngine.countTokens(text);
   } catch {
-    tokens = 0;
+    return 0;
   }
+}
+
+/** Registra la tasa medida desde un total y su tiempo entero. */
+function recordRateFromTotal(tokens: number, ms: number): void {
   if (tokens > 0 && ms > 0) {
     const key = loadedModelKey();
     if (key !== null) recordMeasuredRate(tokens / (ms / 1000), key);
   }
+}
+
+function countAndRecordRate(text: string, ms: number): number {
+  const tokens = countTokensGuarded(text);
+  recordRateFromTotal(tokens, ms);
   return tokens;
 }
 
@@ -792,6 +826,7 @@ async function decompose(
   onTimeout: () => void,
   lang: GateLang = "en",
   budget: ResearchBudget = researchBudget(),
+  signal?: () => AbortSignal | undefined,
 ): Promise<{ subQuestions: string[]; ms: number; tokens: number }> {
   // P1.4-2026-10-08: real chat template when the GGUF ships one; the
   // hand-built "Question:/Sub-questions:" shape is the fallback for
@@ -829,19 +864,27 @@ async function decompose(
     samplingPreset: "factual" as const,
     timeoutMs: stageTimeoutMs(budget.decomposeTokens, currentResearchClass(), loadedModelKey()),
     onTimeout,
+    // Cura 3 de la ronda 2 (H-1): la señal del turno llega
+    // también a esta generación, por el getter.
+    signal: signal?.(),
   };
   // P1.5: one bounded repair retry on empty parse; falls back to the
   // original query (pre-existing fail-closed behavior, unchanged).
   const started = performance.now();
-  let lastText = "";
+  // Cura 11 de la ronda 8: la etapa cobra todo lo que generó,
+  // el intento y el reparo; contar solo el último texto dejaba
+  // la generación del intento fuera de las cifras de la corrida.
+  const generated: string[] = [];
   const subQuestions = await withBoundedRepair({
     attempt: async () => {
-      lastText = await llamaEngine.generate({ ...buildParams(), ...genOpts });
-      return lastText;
+      const text = await llamaEngine.generate({ ...buildParams(), ...genOpts });
+      generated.push(text);
+      return text;
     },
     repair: async (_bad, error) => {
-      lastText = await llamaEngine.generate({ ...buildParams(error), ...genOpts });
-      return lastText;
+      const text = await llamaEngine.generate({ ...buildParams(error), ...genOpts });
+      generated.push(text);
+      return text;
     },
     validate: (text) => {
       // N-08: el QC (dedupe + deriva) corre dentro de la validación,
@@ -855,7 +898,9 @@ async function decompose(
     fallback: [query],
   });
   const ms = performance.now() - started;
-  return { subQuestions, ms, tokens: countAndRecordRate(lastText, ms) };
+  const tokens = generated.reduce((n, t) => n + countTokensGuarded(t), 0);
+  recordRateFromTotal(tokens, ms);
+  return { subQuestions, ms, tokens };
 }
 
 /**
@@ -1023,6 +1068,7 @@ async function contrastPass(
   budget: ResearchBudget,
   lang: GateLang,
   onTimeout: () => void,
+  signal?: () => AbortSignal | undefined,
 ): Promise<{ contrast: ResearchContrast; ms: number; tokens: number }> {
   const txt = CONTRAST_TEXT[lang];
   const perspectives = subResults
@@ -1030,17 +1076,21 @@ async function contrastPass(
     .join("\n\n");
   const userText = `${txt.questionLabel} ${query}\n\n${txt.perspectivesLabel}\n${perspectives}`;
   const started = performance.now();
-  let lastText = "";
+  // Cura 11 de la ronda 8: como en la descomposición, la etapa
+  // cobra el intento y el reparo, no solo el último texto.
+  const generated: string[] = [];
   const genOpts = {
     nPredict: budget.contrastTokens,
     temperature: 0.3,
     samplingPreset: "factual" as const,
     timeoutMs: stageTimeoutMs(budget.contrastTokens, currentResearchClass(), loadedModelKey()),
     onTimeout,
+    // Cura 3 de la ronda 2 (H-1): la señal del turno, por el getter.
+    signal: signal?.(),
   };
   const contrast = await withBoundedRepair({
     attempt: async () => {
-      lastText = llamaEngine.hasEmbeddedChatTemplate()
+      const text = llamaEngine.hasEmbeddedChatTemplate()
         ? await llamaEngine.generate({
             messages: [
               { role: "system", content: txt.instruction },
@@ -1049,10 +1099,11 @@ async function contrastPass(
             ...genOpts,
           })
         : await llamaEngine.generate({ prompt: `${txt.instruction}\n\n${userText}`, ...genOpts });
-      return lastText;
+      generated.push(text);
+      return text;
     },
     repair: async (_bad, error) => {
-      lastText = llamaEngine.hasEmbeddedChatTemplate()
+      const text = llamaEngine.hasEmbeddedChatTemplate()
         ? await llamaEngine.generate({
             messages: [
               { role: "system", content: txt.instruction },
@@ -1061,7 +1112,8 @@ async function contrastPass(
             ...genOpts,
           })
         : await llamaEngine.generate({ prompt: `${txt.instruction}\n\n${userText}\n\n(${error})`, ...genOpts });
-      return lastText;
+      generated.push(text);
+      return text;
     },
     validate: (text) => {
       const parsed = parseContrast(text);
@@ -1072,7 +1124,9 @@ async function contrastPass(
     fallback: { conflicts: [], duplicates: [], gaps: [], failed: true } as ResearchContrast,
   });
   const ms = performance.now() - started;
-  return { contrast, ms, tokens: countAndRecordRate(lastText, ms) };
+  const tokens = generated.reduce((n, t) => n + countTokensGuarded(t), 0);
+  recordRateFromTotal(tokens, ms);
+  return { contrast, ms, tokens };
 }
 
 /**
@@ -1181,7 +1235,11 @@ async function judgeFinalAnswer(
     return { text: union.text, kept: union.kept, removed: union.removed, ms: ms + union.ms };
   }
   const text = sentences
-    .map((s, i) => (connective.has(i) ? s : judgedByIdx.get(i)))
+    // Cura 10 de la ronda 8: el andamiaje no se juzga como
+    // afirmación, pero sus marcadores imposibles se limpian
+    // con el limpiador del propio juez antes de viajar al
+    // texto servido, como pasa con todas las demás frases.
+    .map((s, i) => (connective.has(i) ? stripInvalidCitations(s, citations.length) : judgedByIdx.get(i)))
     .filter((s): s is string => Boolean(s))
     .join(" ");
   return { text, kept, removed, ms };
@@ -1201,6 +1259,7 @@ async function researchSubQuestion(
   onTimeout: () => void,
   budget: ResearchBudget = researchBudget(),
   scope: RetrievalScope = "both",
+  signal?: () => AbortSignal | undefined,
 ): Promise<{ answer: string; chunks: RetrievedChunk[]; ms: number; tokens: number }> {
   const chunks = await retrieve(subQuestion, budget.chunksPerPass, scope);
   // Honest no-result: this sub-question's own retrieval pass found
@@ -1224,6 +1283,8 @@ async function researchSubQuestion(
     samplingPreset: chunks.length > 0 ? "factual" : "chat",
     timeoutMs: stageTimeoutMs(budget.subAnswerTokens, currentResearchClass(), loadedModelKey()),
     onTimeout,
+    // Cura 3 de la ronda 2 (H-1): la señal del turno, por el getter.
+    signal: signal?.(),
   });
   const ms = performance.now() - started;
   return { answer, chunks, ms, tokens: countAndRecordRate(answer, ms) };
@@ -1239,7 +1300,8 @@ async function synthesize(
   lang: GateLang = "en",
   contrast: ResearchContrast | null = null,
   gaps: string[] = [],
-  style: ResearchStyle = "completo"
+  style: ResearchStyle = "completo",
+  signal?: () => AbortSignal | undefined
 ): Promise<{ text: string; ms: number; tokens: number }> {
   // P1.4: messages+jinja when the GGUF ships a template, else the legacy
   // hand-built string.
@@ -1255,6 +1317,8 @@ async function synthesize(
     onToken,
     timeoutMs: stageTimeoutMs(maxTokens, currentResearchClass(), loadedModelKey()),
     onTimeout,
+    // Cura 3 de la ronda 2 (H-1): la señal del turno, por el getter.
+    signal: signal?.(),
   });
   const ms = performance.now() - started;
   return { text, ms, tokens: countAndRecordRate(text, ms) };
@@ -1289,7 +1353,18 @@ export async function runDeepResearch(
      * del modelo (la comprobación de la puerta de abajo corre
      * sobre la lista final, venga de donde venga).
      */
-    plan?: { subQuestions: string[]; scope: RetrievalScope };
+    plan?: {
+      subQuestions: string[];
+      scope: RetrievalScope;
+      /**
+       * Cura 6 de la ronda 8: los huecos de cobertura del
+       * plan, recalculados por la puerta con planCoverage
+       * sobre la lista que va a correr (nunca la versión
+       * del renderizador): la corrida los siembra primeros
+       * en sus huecos declarados.
+       */
+      planGaps?: string[];
+    };
     /**
      * E10 (paso 4): con `contrast: true`, la corrida ejecuta la
      * pasada de contraste tras las pasadas juzgadas y, si su
@@ -1336,6 +1411,18 @@ export async function runDeepResearch(
       /** El estilo de la sesión guardada (gobierna la síntesis al reanudar). */
       style?: ResearchStyle;
     };
+    /**
+     * Cura 3 de la ronda 2 (H-1): el getter de la señal
+     * del turno. Viaja como getter — no como la señal
+     * misma — porque el llamante puede entregar la señal
+     * de ESTE turno tarde (el turno la conoce al correr);
+     * cada generación de la corrida (descomposición,
+     * pasadas, contraste y síntesis) la lee al nacer y la
+     * entrega al motor, así que una pulsación de parar a
+     * mitad de generación la corta de verdad, no solo
+     * entre etapas.
+     */
+    signal?: () => AbortSignal | undefined;
   }
 ): Promise<ResearchResult> {
   let timedOut = false;
@@ -1369,9 +1456,28 @@ export async function runDeepResearch(
     ? { subQuestions: resume.subQuestions, ms: 0, tokens: 0 }
     : options?.plan
       ? { subQuestions: options.plan.subQuestions, ms: 0, tokens: 0 }
-      : await decompose(query, markTimedOut, lang, budget);
-  const subQuestions = decomposed.subQuestions;
-  stageStats.push({ stage: "decompose", ms: Math.round(decomposed.ms), tokens: decomposed.tokens });
+      : await decompose(query, markTimedOut, lang, budget, options?.signal);
+  // Cura 1 de la ronda 8: la guarda de la puerta del plan.
+  // Cuando la corrida entra con plan, su lista se corta al
+  // techo de la clase antes del bucle, con la misma forma
+  // del corte de parseLines sobre la lista del modelo: el
+  // panel ya impide llegar en el uso honesto, y esta guarda
+  // es contra un payload hecho a mano. La segunda red corre
+  // sobre la lista ya cortada, como hoy corre sobre la
+  // lista final venga de donde venga.
+  const subQuestions = options?.plan
+    ? decomposed.subQuestions.slice(0, budget.planMax)
+    : decomposed.subQuestions;
+  // Cura 5 de la ronda 8: si la foto trae las cifras de las
+  // etapas cerradas, la corrida las siembra tal cual (la
+  // entrada de descomposición de la foto ES esa etapa) y no
+  // empuja la entrada sintética en cero; sin foto con
+  // cifras, la siembra es la de siempre.
+  if (resume?.stageStats && resume.stageStats.length > 0) {
+    for (const s of resume.stageStats) stageStats.push({ ...s });
+  } else {
+    stageStats.push({ stage: "decompose", ms: Math.round(decomposed.ms), tokens: decomposed.tokens });
+  }
 
   // R-07 second net (physical round of 0.1.68): ChatScreen already
   // checks the gate BEFORE this pipeline, but the decomposition itself
@@ -1391,17 +1497,30 @@ export async function runDeepResearch(
   const passChunkIds: string[][] = [];
   const passChunks: RetrievedChunk[][] = [];
   const perPass: { kept: number; removed: number }[] = [];
-  let judgeMs = 0;
+  // Cura 5 de la ronda 8: el tiempo de juez de la corrida
+  // arranca del de la foto, y la lista de modelos que han
+  // trabajado en ella también.
+  let judgeMs = resume?.judgeMs ?? 0;
+  const modelKeys: string[] = resume?.modelKeys ? [...resume.modelKeys] : [];
 
   // E10 (paso 6): la foto de la sesión con lo cerrado hasta
-  // ahora, en la forma que el almacén guarda.
-  const snapshotNow = (stage: ResearchSessionSnapshot["stage"]): ResearchSessionSnapshot => ({
-    stage,
-    subQuestions,
-    passes: subResults.map((result, i) => ({ result, chunks: passChunks[i] ?? [] })),
-    contrast: undefined,
-    gapRoundUsed: false,
-  });
+  // ahora, en la forma que el almacén guarda. Cura 5 de la
+  // ronda 8: cada foto anota además las cifras cerradas, el
+  // tiempo de juez y el modelo cargado al cerrarla.
+  const snapshotNow = (stage: ResearchSessionSnapshot["stage"]): ResearchSessionSnapshot => {
+    const key = loadedModelKey();
+    if (key !== null && !modelKeys.includes(key)) modelKeys.push(key);
+    return {
+      stage,
+      subQuestions,
+      passes: subResults.map((result, i) => ({ result, chunks: passChunks[i] ?? [] })),
+      contrast: undefined,
+      gapRoundUsed: false,
+      stageStats: stageStats.map((s) => ({ ...s })),
+      judgeMs,
+      modelKeys: [...modelKeys],
+    };
+  };
 
   // E10 (paso 6): la etapa del plan cierra aquí — la lista
   // final fijada y la segunda red pasada. Una corrida
@@ -1433,6 +1552,7 @@ export async function runDeepResearch(
       markTimedOut,
       budget,
       scope,
+      options?.signal,
     );
     stageStats.push({ stage: "pass", ms: Math.round(passMs), tokens: passTokens });
     passChunkIds.push(chunks.map((c) => c.chunkId));
@@ -1475,11 +1595,12 @@ export async function runDeepResearch(
   };
 
   for (let i = subResults.length; i < subQuestions.length; i++) {
-    // llamaEngine.stop() only interrupts whichever single completion call is
-    // in flight *right now* — with several sequential completions here
-    // (decompose, each sub-question, synthesize), a stop request needs its
-    // own check between stages or the pipeline just carries on to the next
-    // one regardless of the user having asked it to stop.
+    // Parar el motor solo interrumpe la llamada que está
+    // en vuelo en ese instante; como aquí las llamadas
+    // van en serie (descomponer, cada subpregunta,
+    // sintetizar), la petición de parada necesita su
+    // propia comprobación entre etapas, o la cadena sigue
+    // a la siguiente aunque la persona haya pedido parar.
     if (shouldStop?.()) return { answer: "", subQuestions, citations: allChunks, timedOut, noSourcesFound: allChunks.length === 0, stopped: true };
     onProgress?.({ stage: "researching", subQuestionIndex: i, subQuestionCount: subQuestions.length });
     await runPass(subQuestions[i]);
@@ -1516,9 +1637,51 @@ export async function runDeepResearch(
         if (p.result.verdict) perPass.push({ kept: p.result.verdict.kept, removed: p.result.verdict.removed });
       }
     } else {
-      const c = await contrastPass(query, subResults, budget, lang, markTimedOut);
+      const c = await contrastPass(query, subResults, budget, lang, markTimedOut, options?.signal);
       contrast = c.contrast;
+      // Cura 4 de la ronda 8: la parada que llegó durante el
+      // contraste se honra aquí, antes de guardar su foto: la
+      // corrida vuelve parada y la sesión queda en la foto de
+      // pasadas, así que la reanudación corre el contraste en
+      // su día, no lo da por cerrado.
+      if (shouldStop?.()) {
+        return {
+          answer: "",
+          subQuestions,
+          citations: allChunks,
+          timedOut,
+          noSourcesFound: allChunks.length === 0,
+          stopped: true,
+        };
+      }
       stageStats.push({ stage: "contrast", ms: Math.round(c.ms), tokens: c.tokens });
+      // Cura 9 de la ronda 8: las notas del contraste son
+      // prosa del modelo y se juzgan donde nacen, contra la
+      // unión de fragmentos de la corrida, antes de que la
+      // foto las guarde y la síntesis y las formas las
+      // sirvan: la nota conservada viaja en su texto
+      // juzgado, y la que el juez retira entera sale de la
+      // lista. Un contraste restaurado de la foto no se
+      // vuelve a juzgar: sus notas ya viajaron juzgadas.
+      if (!contrast.failed) {
+        const judgeNotes = async (
+          notes: { perspectives: number[]; note: string }[],
+        ): Promise<{ perspectives: number[]; note: string }[]> => {
+          const out: { perspectives: number[]; note: string }[] = [];
+          for (const entry of notes) {
+            const judged = await judgeText(entry.note, allChunks, query, lang);
+            judgeMs += judged.ms;
+            if (judged.kept === 0 && judged.removed > 0) continue;
+            out.push({ ...entry, note: judged.text });
+          }
+          return out;
+        };
+        contrast = {
+          ...contrast,
+          conflicts: await judgeNotes(contrast.conflicts),
+          duplicates: await judgeNotes(contrast.duplicates),
+        };
+      }
       await saveStage({ ...snapshotNow("contrast"), contrast, gapRoundUsed: false });
     }
     if (budget.gapRounds > 0 && !contrast.failed && contrast.gaps.length > 0) {
@@ -1550,6 +1713,21 @@ export async function runDeepResearch(
         }
       }
     }
+    // Cura 4 de la ronda 8: la parada que llegó durante
+    // cualquier pasada de la ronda termina la corrida aquí
+    // en retorno parado, no en una síntesis que nadie pidió:
+    // el bloque del contraste cierra con esta consulta, como
+    // el bucle de pasadas cierra con la suya.
+    if (shouldStop?.()) {
+      return {
+        answer: "",
+        subQuestions,
+        citations: allChunks,
+        timedOut,
+        noSourcesFound: allChunks.length === 0,
+        stopped: true,
+      };
+    }
   }
   if (options?.contrast === true) {
     // Los huecos declarados de la corrida: las subpreguntas que
@@ -1564,7 +1742,13 @@ export async function runDeepResearch(
         return !ran || ran.sourceCount === 0;
       })
       .map((g) => g.topic);
-    gapsDeclared = [...new Set([...fromStates, ...fromContrast])];
+    // Cura 6 de la ronda 8: los huecos del plan van
+    // primeros en el conjunto que desduplica: el hueco que
+    // la casa declaró antes de gastar no depende de que
+    // una pasada quede sin fuentes ni de que el contraste
+    // lo nombre (con el contraste fallido, su vía aporta
+    // cero y los del plan quedan).
+    gapsDeclared = [...new Set([...(options?.plan?.planGaps ?? []), ...fromStates, ...fromContrast])];
   }
   const executedPlan: ExecutedPlanEntry[] | undefined =
     options?.contrast === true
@@ -1605,10 +1789,29 @@ export async function runDeepResearch(
     lang,
     contrast ?? null,
     gapsDeclared,
-    options?.style ?? options?.session?.style ?? "completo"
+    options?.style ?? options?.session?.style ?? "completo",
+    options?.signal
   );
   stageStats.push({ stage: "synthesis", ms: Math.round(synth.ms), tokens: synth.tokens });
   const answer = synth.text;
+
+  // Cura 3 de la ronda 2 (H-1): la parada cobrada tras
+  // la síntesis. La generación misma ya llevaba la
+  // señal, así que este texto es el parcial que la
+  // pulsación dejó; la corrida lo devuelve como
+  // respuesta con su marca, sin pasar por el juez final
+  // ni construir el recibo: «parado» se queda con lo
+  // visto, como manda la regla de la parada.
+  if (shouldStop?.()) {
+    return {
+      answer,
+      subQuestions,
+      citations: allChunks,
+      timedOut,
+      stopped: true,
+      stats: buildStats(),
+    };
+  }
 
   // N-08: las citas que salen son las que la respuesta cita de
   // verdad, renumeradas (ver honestCitations). Los retornos
@@ -1638,6 +1841,11 @@ export async function runDeepResearch(
   // material servido (la respuesta ya juzgada y su lista de
   // citas filtrada), como datos: la superficie navega el de
   // afirmaciones y el documento guardado lleva los dos.
+  // Cura 5 de la ronda 8: la lista de modelos de la corrida
+  // se cierra con el modelo del propio cierre antes de
+  // construir el recibo, que declara los anteriores.
+  const closingKey = loadedModelKey();
+  if (closingKey !== null && !modelKeys.includes(closingKey)) modelKeys.push(closingKey);
   const receipt = buildResearchReceipt(
     {
       answer: refiltered.answer,
@@ -1651,6 +1859,7 @@ export async function runDeepResearch(
       gapRoundUsed,
       passChunkIds,
       style,
+      modelKeys,
     },
     loadedModelKey(),
   );

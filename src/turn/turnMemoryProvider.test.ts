@@ -76,3 +76,28 @@ describe("H-01 Pieza B · el turno de producción lee la memoria guardada", () =
     expect(data?.people.find((p) => p.name === "Bruno Díaz")?.relationship).toBe("primo");
   });
 });
+
+describe("Cura 14 de la ronda 2 · topes coherentes (H-16)", () => {
+  it("el hecho 501 se olvida: la lista del olvido lo incluye y su borrado lo cobra", async () => {
+    let firstId = "";
+    for (let i = 1; i <= 501; i++) {
+      const f = await memoryStore.saveFact({ content: `Dato de siembra número ${i} con marca zeta${i}` });
+      if (i === 1) firstId = f.id;
+    }
+    const deps = await productionTurnDeps(partial);
+    const listed = await deps.listMemories!();
+    expect(listed).toHaveLength(501);
+    expect(listed.some((m) => m.id === firstId)).toBe(true);
+    await memoryStore.deleteFact(firstId);
+    expect(await memoryStore.getOwnerFacts()).toHaveLength(500);
+  }, 300_000);
+
+  it("guarda · almacén pequeño: la lista del olvido trae lo que hay, como hoy", async () => {
+    await memoryStore.saveFact({ content: "Mi color favorito es el verde" });
+    await memoryStore.saveFact({ content: "Mi perro se llama Toby" });
+    await memoryStore.saveFact({ content: "Vivo en Tucson" });
+    const deps = await productionTurnDeps(partial);
+    const listed = await deps.listMemories!();
+    expect(listed).toHaveLength(3);
+  });
+});

@@ -83,33 +83,3 @@ export async function listLearnedSkills(): Promise<LearnedSkill[]> {
   return rows.map(rowToSkill);
 }
 
-/** Elimina una skill aprendida (el usuario puede borrarlas). */
-export async function deleteLearnedSkill(name: string): Promise<void> {
-  await writeTransaction(async (database) => {
-    await database.runAsync(
-      "DELETE FROM learned_skills WHERE lower(name) = lower(?)",
-      [name]
-    );
-  });
-}
-
-/** Incrementa contadores de uso. */
-export async function recordSkillUse(name: string, success: boolean): Promise<void> {
-  await writeTransaction(async (database) => {
-    await database.runAsync(
-      `UPDATE learned_skills
-       SET total_uses = total_uses + 1,
-           use_count = use_count + ?
-       WHERE lower(name) = lower(?)`,
-      [success ? 1 : 0, name]
-    );
-  });
-}
-
-/**
- * @deprecated Usar closeDatabase() del DatabaseManager.
- * Mantenido para compatibilidad; ahora es no-op.
- */
-export async function closeLearnedSkillStore(): Promise<void> {
-  // El DatabaseManager centraliza el cierre.
-}

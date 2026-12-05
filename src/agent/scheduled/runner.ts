@@ -71,9 +71,26 @@ const MAX_SUMMARY_CHARS = 600;
 
 let running = false;
 
+// E-EST-13 (el dato; la forma del móvil, que lo curó en
+// su 0.1.114): la identidad de la tarea en curso. El
+// ejecutor ya sabía QUE corría (la bandera de arriba);
+// ahora también asienta CUÁL, para que la tarjeta de
+// tareas pueda pintar la fila «en ejecución» sin
+// inventar el dato. En PC el dato viaja en el DTO del
+// canal nido:tasks-list, porque la tarjeta vive en el
+// renderizador y el ejecutor en el principal: es la
+// misma instancia de módulo que corre las pasadas.
+let runningTaskId: string | null = null;
+
+/** La tarea que se está ejecutando ahora mismo, o null. */
+export function currentRunningTaskId(): string | null {
+  return runningTaskId;
+}
+
 /** Solo para tests. */
 export function __resetRunnerForTests(): void {
   running = false;
+  runningTaskId = null;
 }
 
 /**
@@ -89,6 +106,7 @@ export async function runDueTasks(deps: RunnerDeps): Promise<TaskRunResult[]> {
     const due = await deps.getDueTasks(clock());
     for (const task of due) {
       const startedAt = clock();
+      runningTaskId = task.id;
       let result: TaskRunResult;
       try {
         const out = await deps.runInstruction(
@@ -141,6 +159,7 @@ export async function runDueTasks(deps: RunnerDeps): Promise<TaskRunResult[]> {
     }
   } finally {
     running = false;
+    runningTaskId = null;
   }
   return results;
 }

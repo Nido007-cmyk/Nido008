@@ -30,6 +30,13 @@
  * 3. B-7, el gesto de quitar un paquete: PacksTab.remove
  *    captura el rechazo, libera `busy` en `finally` y
  *    nombra su frase de fallo `packsRemoveFailed`.
+ *    Sucesión (cargo 3 de la cadena pre-E12, H-3,
+ *    2026-11-25): aquella clave se retiró y el fallo se
+ *    nombra ahora por razón con sus tres sucesoras
+ *    (`packsRemoveLocked`, `packsRemoveNotImported`,
+ *    `packsRemoveFailedGeneric`); el cargo de B-7 — el
+ *    fallo nombrado con frase que vive ×3 — se cobra
+ *    sobre ellas.
  * 4. B-7, exportar y activar: los dos gestos de
  *    LibraryDocsSection nombran su frase en el camino de
  *    fallo (`libDocsExportFailed`, `libDocsActivateFailed`),
@@ -80,6 +87,14 @@ const REASON_KEYS: Record<string, string> = {
   pdfUnreadable: "libDocsWarnPdfUnreadable",
   alreadyImported: "libDocsWarnAlreadyImported",
   similarImported: "libDocsWarnSimilarImported",
+  // Cobertura AC (F-21): las tres razones nuevas de la
+  // escalera de la tanda entran en el contrato; la superficie
+  // (WARNING_REASON_KEYS) ya las traía y el contrato quedaba
+  // con las nueve viejas mientras afirmaba cubrir el
+  // vocabulario entero.
+  tooLarge: "libDocsWarnTooLarge",
+  tooManyChunks: "libDocsWarnTooManyChunks",
+  scannedNoOcr: "libDocsWarnScannedNoOcr",
 };
 
 describe("clúster de Biblioteca · contratos de superficie (B-2, B-7, B-8)", () => {
@@ -117,7 +132,7 @@ describe("clúster de Biblioteca · contratos de superficie (B-2, B-7, B-8)", ()
     const section = region(appSrc, "function LibraryDocsSection");
     expect(section).toContain("libDocsExportFailed");
     expect(section).toContain("libDocsActivateFailed");
-    for (const key of ["packsRemoveFailed", "libDocsExportFailed", "libDocsActivateFailed"]) {
+    for (const key of ["packsRemoveLocked", "packsRemoveNotImported", "packsRemoveFailedGeneric", "libDocsExportFailed", "libDocsActivateFailed"]) {
       for (const lang of ["es", "en", "pt"]) {
         expect(locale(lang).pcSurface[key], `${key} en ${lang}`).toBeTruthy();
       }
@@ -135,6 +150,22 @@ describe("clúster de Biblioteca · contratos de superficie (B-2, B-7, B-8)", ()
     expect(extensions.length).toBeGreaterThan(0);
     for (const ext of extensions) {
       expect(accepted.has(ext), `el selector admite .${ext}`).toBe(true);
+    }
+  });
+
+  it("B-9 · el arrastre de paquetes nombra los ficheros que no importa (gestos, commit B)", () => {
+    const tab = region(appSrc, "function PacksTab");
+    // La clave del aviso vive en la región de la tarjeta, servida
+    // en el camino del arrastre junto al veredicto del primero.
+    expect(tab).toContain("packsDropIgnored");
+    // El manejador lee la lista entera de la caída: recoge los
+    // nombres desde el segundo fichero, no solo el índice 0.
+    expect(tab).toContain("dataTransfer.files");
+    expect(tab).toContain("slice(1)");
+    expect(tab).not.toContain("importFromFile(e.dataTransfer.files?.[0]);");
+    // La paridad de la clave en los tres locales.
+    for (const lang of ["es", "en", "pt"]) {
+      expect(locale(lang).pcSurface.packsDropIgnored, `packsDropIgnored en ${lang}`).toBeTruthy();
     }
   });
 });

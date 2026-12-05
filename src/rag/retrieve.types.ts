@@ -18,8 +18,16 @@ export interface ChunkRecord {
   title: string;
   body: string;
   source?: string;
-  /** Set for chunks from a user-imported collection; omitted for the bundled/downloaded corpus. */
+  /** Lo traen los fragmentos de una colección importada por el usuario; el corpus incluido y el descargado lo omiten. */
   collectionId?: string;
+  /**
+   * Ronda 15 (H-5): el nombre de la colección del fragmento,
+   * cuando la trae (los dos brazos de la recuperación la
+   * leen del mismo LEFT JOIN que ya hacen). Solo lo consume
+   * la etiqueta de la tarjeta de evidencia, y solo cuando el
+   * título limpio colisiona dentro del conjunto servido.
+   */
+  collectionName?: string;
   /**
    * E6 (paso 4): la página del documento de la que salió el
    * fragmento (1-based), o null cuando el documento no pagina

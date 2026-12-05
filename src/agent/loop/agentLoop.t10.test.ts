@@ -351,3 +351,98 @@ describe("P-16: la memoria se gradúa, no se entra con ella vacía por un diario
     expect(result.response).toBe("Listo.");
   });
 });
+
+describe("Cura 7 de la ronda 2 · el bucle cobra las marcas de parada y de plazo (H-2)", () => {
+  it("parada a mitad de generación: el resultado nace con stopped en cierto", async () => {
+    const controller = new AbortController();
+    const engine: AgentEngine = {
+      generate: async () => {
+        controller.abort();
+        return "Parcial en vuelo, cortado por la parada.";
+      },
+    };
+    const result = await runAgentLoop("dime algo interesante", {
+      engine,
+      handlers: {},
+      loadMemory: noMemory,
+      signal: controller.signal,
+    });
+    expect(result.stopped).toBe(true);
+    expect(result.timedOut).toBe(false);
+    expect(result.response).toContain("Parcial en vuelo");
+  });
+
+  it("plazo de generación: el motor invoca su onTimeout y el resultado nace con timedOut en cierto", async () => {
+    const engine: AgentEngine = {
+      generate: async (args) => {
+        args.onTimeout?.();
+        return "Parcial por plazo.";
+      },
+    };
+    const result = await runAgentLoop("dime algo interesante", {
+      engine,
+      handlers: {},
+      loadMemory: noMemory,
+    });
+    expect(result.timedOut).toBe(true);
+    expect(result.stopped).toBe(false);
+  });
+
+  it("guarda · cierre normal: sin parada ni plazo, las dos marcas nacen en falso y la respuesta es la de hoy", async () => {
+    const engine = fakeEngine(["Hola, ¿en qué te ayudo?"]);
+    const result = await runAgentLoop("dime algo interesante", {
+      engine,
+      handlers: {},
+      loadMemory: noMemory,
+    });
+    expect(result.stopped).toBe(false);
+    expect(result.timedOut).toBe(false);
+    expect(result.response).toBe("Hola, ¿en qué te ayudo?");
+  });
+});
+
+describe("Curas de la auditoría de #116 · V-3: la vía determinista corre la carrera T-10", () => {
+  // Auditoría profunda de #116, V-3 (sonda S3): la vía del
+  // modelo despacha con la señal del turno, pero la
+  // determinista no la pasaba (toolDeps.dispatch sin signal):
+  // una parada durante una acción determinista devolvía la
+  // respuesta normal con la acción ejecutada entera. Aquí un
+  // handler de save_note que escribe a los 80 ms en un
+  // almacén falso, con la señal abortada a los 10 ms de
+  // entrar el handler: el turno se asienta cancelado, el
+  // resultado de la herramienta trae la letra entera del
+  // despachador con la cláusula de DESCONOCIDO, y el efecto
+  // aterriza tarde en el almacén, nombrado.
+  it("R1 · la parada a mitad de una nota determinista no responde «nota guardada»: avisa de desconocido y el efecto aterriza tarde", async () => {
+    const store: string[] = [];
+    const controller = new AbortController();
+    const engine = fakeEngine(["no debería llegar"]);
+    const result = await runAgentLoop("guarda una nota: el informe semanal", {
+      engine,
+      handlers: {
+        save_note: async (args: Record<string, unknown>) => {
+          setTimeout(() => controller.abort(), 10);
+          await new Promise((r) => setTimeout(r, 80));
+          store.push(String(args.body ?? ""));
+          return "Nota guardada.";
+        },
+      },
+      loadMemory: noMemory,
+      signal: controller.signal,
+      lang: "es",
+    });
+    expect(engine.calls).toHaveLength(0);
+    // La respuesta al usuario es la asentada de una acción
+    // cancelada, no la de la nota guardada.
+    expect(result.response).toBe("Entendido, no hice nada.");
+    // Y el resultado de la herramienta que el turno registra
+    // trae la letra entera del despachador, con su cláusula.
+    const use = result.toolUses.find((u) => u.name === "save_note");
+    expect(use?.result).toBe(
+      "Ejecución de \"save_note\" interrumpida: el usuario detuvo el turno. Su resultado es DESCONOCIDO: puede haber completado tarde. No la reintentes a ciegas.",
+    );
+    // El efecto del handler aterriza tarde, nombrado.
+    await new Promise((r) => setTimeout(r, 120));
+    expect(store).toEqual(["el informe semanal"]);
+  });
+});

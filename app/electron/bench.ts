@@ -74,6 +74,7 @@ import {DatabaseSync} from "node:sqlite";
 import {app, BrowserWindow, screen} from "electron";
 import {
     bootShell,
+    claimSingleInstanceEarly,
     isAppUrl,
     ipcRejectedAttempts,
     navigationAttempts,
@@ -219,7 +220,9 @@ async function runShellProbes(window: BrowserWindow) {
     // cobra es que getUserMedia ya NO muere por permiso
     // (NotAllowedError) sino, en esta VM sin micrófono, por
     // dispositivo ausente (NotFoundError), y que las notificaciones
-    // siguen denegadas.
+    // siguen denegadas. El intento de vídeo (hallazgo F) cobra la
+    // otra mitad: su muerte SÍ es por permiso, porque la guarda de
+    // la carcasa deniega toda captura que no sea solo audio.
     try {
         benchReport.permissions = await window.webContents.executeJavaScript(`(async () => {
             const names = ["microphone", "camera", "geolocation", "notifications", "midi", "clipboard-read"];
@@ -244,7 +247,23 @@ async function runShellProbes(window: BrowserWindow) {
             } catch (err) {
                 getUserMediaError = err && err.name ? String(err.name) : String(err);
             }
-            return {query, notificationRequest, getUserMediaError};
+            // Hallazgo F: el intento de vídeo, en su propio
+            // try/catch y tras el de audio. Es la señal que
+            // cobra la guarda de mediaTypes de la carcasa:
+            // con la guarda viva muere NotAllowedError (la
+            // petición se deniega); sin ella resolvería
+            // contra la cámara simulada y leería "none". El
+            // estado consultado de la cámara no discrimina
+            // (la consulta no recibe el detalle); este
+            // intento sí.
+            let getUserMediaVideoError = null;
+            try {
+                await navigator.mediaDevices.getUserMedia({video: true});
+                getUserMediaVideoError = "none";
+            } catch (err) {
+                getUserMediaVideoError = err && err.name ? String(err.name) : String(err);
+            }
+            return {query, notificationRequest, getUserMediaError, getUserMediaVideoError};
         })()`);
     } catch (err) {
         benchReport.permissions = {error: String(err)};
@@ -1392,6 +1411,17 @@ async function runCapture(window: BrowserWindow) {
             out.vaultCrossing = "already-unlocked";
             return true;
         }
+        // La pantalla de comprobación del arranque (UI-14)
+        // comparte las clases de la puerta (.vault-gate y
+        // .vault-card) sin tener formulario: si el relleno cae
+        // en ella, no encuentra campos, el clic no existe y la
+        // puerta de verdad llega segundos después con la
+        // tanda ya dada por cruzada en falso. Se espera a que
+        // el formulario exista antes de rellenar (la pantalla
+        // de error de arranque no tiene campos: ahí la espera
+        // vence y el relleno sigue, con su resultado asentado
+        // como hasta ahora).
+        await waitFor(`[...document.querySelectorAll(".vault-card input")].some((i) => i.type === "password" || i.type === "text")`, 30000);
         await exec(`(() => {
             const fields = [...document.querySelectorAll(".vault-card input")].filter((i) => i.type === "password" || i.type === "text");
             const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
@@ -2446,6 +2476,122 @@ async function runCapture(window: BrowserWindow) {
             const ml3 = (await exec(`window.nido.modelsList()`)) as any;
             const ml3Data = ml3?.ok ? (ml3.models ? ml3 : ml3.data) : ml3;
             out.residentAfterTurns = (ml3Data?.models ?? []).filter((m: any) => m.resident).map((m: any) => m.id);
+            // UI-16: el segmento del régimen estrecho, al
+            // final de la fase principal, con la misma
+            // maquinaria (la ventana se fija y se lee de
+            // vuelta antes de capturar; ninguna toma
+            // sobrescribe a otra). La guarda de bloqueo se
+            // re-arma por la puerta antes de empezar (la
+            // fase lleva mucho más que su ventana) y el
+            // recheck queda neutro: el estado que el
+            // segmento cobra es el suyo, por sus
+            // predicados. Las tomas son las ocho de la
+            // tanda: el chat a 640 con el cajón cerrado y
+            // abierto, a 720, a 799 y a 800 (el borde: la
+            // forma media, sin tira ni cajón), Ajustes
+            // apilado a 640, Modelos a una columna a 640
+            // y el panel de fuentes a pantalla completa
+            // a 640. El veredicto es el ojo del dueño.
+            const snapNarrow = async (name: string, w: number) => {
+                if (!(await guardWindow(name))) {
+                    notCharged.push({name, cause: "ventana-bloqueo"});
+                    return;
+                }
+                const b = window.getBounds();
+                sizeLog[name] = {width: b.width, height: b.height};
+                if (b.width !== w || b.height !== 900) {
+                    notCharged.push({name, cause: "size-read"});
+                    return;
+                }
+                const img = await window.webContents.capturePage();
+                let target = name;
+                if (fs.existsSync(path.join(CAPTURE_DIR, target))) {
+                    const base = name.replace(/\.png$/, "");
+                    let n = 2;
+                    while (fs.existsSync(path.join(CAPTURE_DIR, `${base}-t${n}.png`))) n++;
+                    target = `${base}-t${n}.png`;
+                }
+                fs.writeFileSync(path.join(CAPTURE_DIR, target), img.toPNG());
+                snaps.push(target);
+            };
+            const openDrawer = async (): Promise<boolean> => {
+                await exec(`document.querySelector(".narrow-toggle")?.click()`);
+                return waitFor(`document.querySelector(".sidebar.drawer-open")`, 10000);
+            };
+            const navFromDrawer = async (title: string, arrive: string): Promise<boolean> => {
+                if (!(await openDrawer())) return false;
+                await exec(`[...document.querySelectorAll(".sidebar .nav-item")].find((b) => b.title === ${JSON.stringify(title)})?.click()`);
+                return waitFor(arrive, 15000);
+            };
+            await driveGate();
+            recheck = async () => true;
+            out.narrowSegment = {};
+            const narrowOut = out.narrowSegment as Record<string, unknown>;
+            narrowOut.chat640 = await fixAndRead(640, 900);
+            if (narrowOut.chat640) {
+                await sleep(600);
+                await snapNarrow("foto-ui16-chat-640.png", 640);
+                narrowOut.drawerOpen = await openDrawer();
+                if (narrowOut.drawerOpen) {
+                    await sleep(600);
+                    await snapNarrow("foto-ui16-chat-640-cajon.png", 640);
+                } else {
+                    notCharged.push({name: "foto-ui16-chat-640-cajon.png", cause: "cajon-sin-abrir"});
+                }
+                await exec(`document.querySelector(".drawer-veil")?.click()`);
+                await sleep(400);
+                narrowOut.chat720 = await fixAndRead(720, 900);
+                if (narrowOut.chat720) {
+                    await sleep(600);
+                    await snapNarrow("foto-ui16-chat-720.png", 720);
+                }
+                narrowOut.chat799 = await fixAndRead(799, 900);
+                if (narrowOut.chat799) {
+                    await sleep(600);
+                    await snapNarrow("foto-ui16-chat-799.png", 799);
+                }
+                narrowOut.chat800 = await fixAndRead(800, 900);
+                if (narrowOut.chat800) {
+                    narrowOut.stripGoneAt800 = await exec(`!document.querySelector(".narrow-bar")`);
+                    await sleep(600);
+                    await snapNarrow("foto-ui16-chat-800.png", 800);
+                }
+                narrowOut.backTo640 = await fixAndRead(640, 900);
+                narrowOut.settingsShown = await navFromDrawer("Ctrl+8", `document.querySelector(".settings-shell")`);
+                if (narrowOut.settingsShown) {
+                    await sleep(800);
+                    await snapNarrow("foto-ui16-ajustes-640.png", 640);
+                } else {
+                    notCharged.push({name: "foto-ui16-ajustes-640.png", cause: "ajustes-sin-mostrar"});
+                }
+                narrowOut.modelsShown = await navFromDrawer("Ctrl+7", `document.querySelector(".models-column")`);
+                if (narrowOut.modelsShown) {
+                    await sleep(800);
+                    await snapNarrow("foto-ui16-modelos-640.png", 640);
+                } else {
+                    notCharged.push({name: "foto-ui16-modelos-640.png", cause: "modelos-sin-mostrar"});
+                }
+                narrowOut.chatBack = await navFromDrawer("Ctrl+1", `document.querySelector(".composer textarea")`);
+                if (narrowOut.chatBack) {
+                    await exec(`document.querySelector(".source-chip")?.scrollIntoView({block: "center"})`);
+                    await sleep(300);
+                    await exec(`document.querySelector(".source-chip")?.click()`);
+                    narrowOut.panelShown = await waitFor(`document.querySelector("aside.sources-panel")`, 10000);
+                    if (narrowOut.panelShown) {
+                        narrowOut.panelWidthPx = await exec(`Math.round(document.querySelector("aside.sources-panel")?.getBoundingClientRect().width ?? 0)`);
+                        await sleep(600);
+                        await snapNarrow("foto-ui16-panel-640.png", 640);
+                    } else {
+                        notCharged.push({name: "foto-ui16-panel-640.png", cause: "panel-sin-mostrar"});
+                    }
+                } else {
+                    notCharged.push({name: "foto-ui16-panel-640.png", cause: "chat-sin-volver"});
+                }
+            } else {
+                for (const name of ["foto-ui16-chat-640.png", "foto-ui16-chat-640-cajon.png", "foto-ui16-chat-720.png", "foto-ui16-chat-799.png", "foto-ui16-chat-800.png", "foto-ui16-ajustes-640.png", "foto-ui16-modelos-640.png", "foto-ui16-panel-640.png"])
+                    notCharged.push({name, cause: "size-read-640"});
+            }
+            await fixAndRead(1440, 900);
         }
     } catch (err) {
         out.error = String(err);
@@ -2896,6 +3042,16 @@ if (BENCH_MODE === "capture" || BENCH_MODE === "boot" || BENCH_MODE === "turnpro
         app.quit();
     } else {
         void (async () => {
+            // Ronda 17 (cura H-1): el espejo adopta el
+            // paso temprano de la entrada de producción
+            // antes de su installServices(), con su mismo
+            // callback: la segunda instancia del banco
+            // sale sin instalar, como la de producción.
+            if (!claimSingleInstanceEarly({
+                onSecondInstanceArgv: (argv) => noteLinkFromArgv(argv),
+            })) {
+                return;
+            }
             await installServices();
             bootShell({
                 // E11 (paso 10): la entrada del banco espeja
@@ -2947,7 +3103,15 @@ if (BENCH_MODE === "capture" || BENCH_MODE === "boot" || BENCH_MODE === "turnpro
             });
         })();
     }
-} else {
+} else if (claimSingleInstanceEarly({
+    // Ronda 17 (cura H-1): la entrada sin modo firma el
+    // mismo espejo que la de captura y sufre el mismo
+    // defecto, así que reclama la cerradura por el paso
+    // temprano antes de la carcasa; si el paso devuelve
+    // falso, la primera instancia ya despertó con el
+    // enlace y esta no arranca.
+    onSecondInstanceArgv: (argv) => noteLinkFromArgv(argv),
+})) {
     bootShell({
         // E11 (paso 10): la entrada sin modo del banco es la
         // que un lanzamiento pelado (un enlace desde fuera)

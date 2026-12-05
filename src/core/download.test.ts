@@ -11,7 +11,7 @@ import { lstat, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CatalogEntry } from "./catalog.js";
 import { discardDownload, downloadModel, DownloadPaused } from "./download.js";
 import { LoadRefusal } from "./loadPath.js";
@@ -49,7 +49,7 @@ function entryFor(id: string): CatalogEntry {
     revision: "test",
     sha256: sha,
     role: "light",
-    note: "test",
+    internalNote: "test",
   };
 }
 
@@ -540,5 +540,168 @@ describe("downloadModel — la reparación declarada (D-2)", () => {
     serveCorrupt = false;
     const result = await downloadModel(entryFor("reparacion-limpia"), dir);
     expect(result.repairedCorruptFinal).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------
+// RED-1: el salto atado al publicador. Hasta esta tanda,
+// downloadModel pedía con redirect: "follow": el salto lo
+// seguía el fetch sin cobrar su destino, y un publicador (o
+// quien se pusiera en su cadena) podía aterrizar la descarga
+// en cualquier host. La cura sigue el salto a mano y solo
+// vale dentro de la atadura calculada del host de origen de
+// la entrada: github.com → 1 salto y solo a
+// release-assets.githubusercontent.com; huggingface.co →
+// hasta 3 saltos dentro de su familia (huggingface.co,
+// *.huggingface.co, hf.co, *.hf.co); cualquier otro origen
+// → 0 saltos. Las cadenas reales medidas en el ACTO 0 de la
+// tanda: HF, un salto a us.aws.cdn.hf.co (puente Xet);
+// GitHub, un salto a release-assets.githubusercontent.com.
+// Dos arneses: el fetch sustituido (el patrón de
+// downloadAsset.test.ts) para los saltos legítimos y la
+// cadena acotada, y un servidor en loopback cuyo 302 salta a
+// otro NOMBRE de host (localhost contra el origen
+// 127.0.0.1) para el tercer host: la distinción que se cobra
+// es de nombre, como la cobra la batería de activos.
+// ---------------------------------------------------------------------
+const HF_SOURCE_URL =
+  "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/d32f8c040ea3b516330eeb75b72bcc2d3a780ab7/bge-small-en-v1.5-q8_0.gguf";
+const GH_SOURCE_URL =
+  "https://github.com/Nido007-cmyk/Nido/releases/download/knowledge-packs-v2/multilingual-e5-small-q8_0.gguf";
+const HF_CDN_LOCATION =
+  "https://us.aws.cdn.hf.co/xet-bridge-us/prueba/bge-small-en-v1.5-q8_0.gguf";
+const GH_CDN_LOCATION =
+  "https://release-assets.githubusercontent.com/github-production-release-asset/prueba" +
+  "?response-content-disposition=attachment%3B%20filename%3Dmultilingual-e5-small-q8_0.gguf";
+
+function publisherEntry(id: string, sourceUrl: string): CatalogEntry {
+  return { ...entryFor(id), sourceUrl };
+}
+
+let red1FetchCalls: Array<{ url: string; headers: Record<string, string> }> = [];
+function stubFetchForRed1(
+  handler: (url: string, call: number) => Response,
+): void {
+  red1FetchCalls = [];
+  vi.stubGlobal("fetch", async (url: unknown, init?: { headers?: Record<string, string> }) => {
+    red1FetchCalls.push({ url: String(url), headers: init?.headers ?? {} });
+    return handler(String(url), red1FetchCalls.length);
+  });
+}
+
+let server3: http.Server;
+let base3 = "";
+let port3 = 0;
+let dir3 = "";
+
+beforeAll(async () => {
+  dir3 = await mkdtemp(path.join(os.tmpdir(), "nido-download-red1-"));
+  server3 = http.createServer((req, res) => {
+    if ((req.url ?? "").startsWith("/origen/")) {
+      // El salto a otro nombre de host: el cuerpo bueno vive
+      // tras el nombre localhost, no tras el 127.0.0.1 de origen.
+      res.writeHead(302, { Location: `http://localhost:${port3}/destino.gguf` });
+      res.end();
+      return;
+    }
+    res.writeHead(200, { "Content-Length": payload.length });
+    res.end(payload);
+  });
+  // Sin host: escucha en todas las interfaces, para que el
+  // nombre localhost resuelva contra este mismo servidor.
+  await new Promise<void>((resolve) => server3.listen(0, resolve));
+  const address = server3.address();
+  port3 = typeof address === "object" && address ? address.port : 0;
+  base3 = `http://127.0.0.1:${port3}`;
+});
+afterAll(async () => {
+  server3.close();
+  await rm(dir3, { recursive: true, force: true });
+});
+
+describe("downloadModel — RED-1: el salto atado al publicador", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("HF, salto legítimo servido: un salto dentro de la familia instala y verifica", async () => {
+    stubFetchForRed1((_url, call) => {
+      if (call === 1) {
+        return new Response(null, { status: 302, headers: { location: HF_CDN_LOCATION } });
+      }
+      return new Response(payload as never, { status: 200 });
+    });
+    const entry = publisherEntry("red1-hf-legitimo", HF_SOURCE_URL);
+    const result = await downloadModel(entry, dir);
+    expect(result.bytes).toBe(payload.length);
+    expect(red1FetchCalls).toHaveLength(2);
+    expect(red1FetchCalls[1]?.url).toBe(HF_CDN_LOCATION);
+    const onDisk = await readFile(path.join(dir, "red1-hf-legitimo.gguf"));
+    expect(onDisk.equals(payload)).toBe(true);
+  });
+
+  it("GitHub, salto legítimo servido: el salto único al CDN instala y verifica", async () => {
+    stubFetchForRed1((_url, call) => {
+      if (call === 1) {
+        return new Response(null, { status: 302, headers: { location: GH_CDN_LOCATION } });
+      }
+      return new Response(payload as never, { status: 200 });
+    });
+    const entry = publisherEntry("red1-github-legitimo", GH_SOURCE_URL);
+    const result = await downloadModel(entry, dir);
+    expect(result.bytes).toBe(payload.length);
+    expect(red1FetchCalls).toHaveLength(2);
+    expect(red1FetchCalls[1]?.url).toBe(GH_CDN_LOCATION);
+    const onDisk = await readFile(path.join(dir, "red1-github-legitimo.gguf"));
+    expect(onDisk.equals(payload)).toBe(true);
+  });
+
+  it("la reanudación cruza el salto: el Range viaja en la segunda llamada y el final verifica entero", async () => {
+    const entry = publisherEntry("red1-reanudacion-salto", HF_SOURCE_URL);
+    await writeFile(path.join(dir, "red1-reanudacion-salto.gguf.part"), payload.subarray(0, 4000));
+    stubFetchForRed1((_url, call) => {
+      if (call === 1) {
+        return new Response(null, { status: 302, headers: { location: HF_CDN_LOCATION } });
+      }
+      return new Response(payload.subarray(4000) as never, {
+        status: 206,
+        headers: {
+          "Content-Range": `bytes 4000-${payload.length - 1}/${payload.length}`,
+          "Content-Length": String(payload.length - 4000),
+        },
+      });
+    });
+    const result = await downloadModel(entry, dir);
+    expect(red1FetchCalls).toHaveLength(2);
+    expect(red1FetchCalls[1]?.headers.Range).toBe("bytes=4000-");
+    expect(result.resumedFrom).toBe(4000);
+    const onDisk = await readFile(path.join(dir, "red1-reanudacion-salto.gguf"));
+    expect(onDisk.equals(payload)).toBe(true);
+  });
+
+  it("la cadena se acota: agotado el tope de HF, rechazo que nombra el límite y ni final ni .part", async () => {
+    stubFetchForRed1((_url, call) =>
+      new Response(null, {
+        status: 302,
+        headers: { location: `https://us.aws.cdn.hf.co/xet-bridge-us/prueba/salto-${call}.gguf` },
+      }),
+    );
+    const entry = publisherEntry("red1-cadena-acotada", HF_SOURCE_URL);
+    const err = await downloadModel(entry, dir).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LoadRefusal);
+    expect((err as Error).message).toMatch(/at most 3 hops/);
+    expect(red1FetchCalls).toHaveLength(4);
+    await expect(stat(path.join(dir, "red1-cadena-acotada.gguf"))).rejects.toThrow();
+    await expect(stat(path.join(dir, "red1-cadena-acotada.gguf.part"))).rejects.toThrow();
+  });
+
+  it("tercer host, rechazado antes de escribir: el 302 a otro nombre no se sigue y su cuerpo nunca se acepta", async () => {
+    const entry = publisherEntry(
+      "red1-tercer-host",
+      `${base3}/origen/red1-tercer-host.gguf`,
+    );
+    await expect(downloadModel(entry, dir3)).rejects.toBeInstanceOf(LoadRefusal);
+    await expect(stat(path.join(dir3, "red1-tercer-host.gguf"))).rejects.toThrow();
+    await expect(stat(path.join(dir3, "red1-tercer-host.gguf.part"))).rejects.toThrow();
   });
 });

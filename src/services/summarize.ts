@@ -60,6 +60,27 @@ export interface SummarizeEngine {
     samplingPreset?: "structured" | "factual" | "chat";
   }): Promise<string>;
   hasEmbeddedChatTemplate(): boolean;
+  /**
+   * #116 (cola de adopciones de la casa, invariante de ciclo de vida):
+   * la reclamación del motor compartido en un paso. Devuelve la función de suelta si el motor quedó
+   * reclamado para el fondo, o `null` si está ocupado (por
+   * la generación principal o por otro fondo): quien llama
+   * difiere en vez de encolarse a ciegas. Opcional en la
+   * interfaz: un motor sin reclamación se usa como siempre.
+   */
+  tryClaim?: () => (() => void) | null;
+}
+
+/**
+ * #116 (invariante de ciclo de vida): la vida del trabajo
+ * de fondo. El productor la re-comprueba tras cada espera
+ * de generación: si la conversación dejó de ser la viva o
+ * el trabajo fue cancelado, el resumen se descarta y no
+ * se escribe. La trae el cableado, que es quien sabe qué
+ * conversación es la viva y qué sesión manda.
+ */
+export interface SummarizeLifecycle {
+  isCurrent(): boolean;
 }
 
 let summarizeEngine: SummarizeEngine | null = null;
@@ -118,41 +139,68 @@ function chunkTranscriptLines(lines: string[]): string[] {
   return chunks;
 }
 
+/**
+ * Produce el resumen, o `null` si el trabajo se difirió o
+ * se descartó (#116): `null` con el motor ocupado (la
+ * reclamación no se pudo tomar: el resumen se difiere sin
+ * error y sin encolarse) y `null` si la vida del trabajo
+ * murió durante una espera (la conversación cambió o el
+ * trabajo se canceló: el resumen no se escribe). El
+ * cableado distingue así «sin resumen nuevo» de un
+ * resumen vacío, y no escribe nada con `null`.
+ */
 export async function summarizeConversation(
   turns: ConversationTurn[],
   previousSummary?: string | null,
-  lang: SummaryLang = "en"
-): Promise<string> {
+  lang: SummaryLang = "en",
+  lifecycle?: SummarizeLifecycle
+): Promise<string | null> {
   const engine = summarizeEngine;
   if (!engine) {
     throw new Error(
       "summarizeConversation: no hay motor conectado (la costura setSummarizeEngine la cablea la tanda 14)"
     );
   }
-  const txt = SUMMARY_TEXT[lang] ?? SUMMARY_TEXT.en;
-  const lines = turns.map((t) => `${t.role === "user" ? "User" : "Assistant"}: ${t.text}`);
-  const chunks = chunkTranscriptLines(lines);
-  // Sin líneas (nadie llama así hoy; el llamante guarda la lista
-  // vacía) se conserva la conducta anterior: una pasada vacía.
-  const effectiveChunks = chunks.length > 0 ? chunks : [""];
-
-  let running: string | null = previousSummary ?? null;
-  for (const chunk of effectiveChunks) {
-    const userContent = `${running ? `${txt.existingLabel}\n${running}\n\n` : ""}${chunk}`;
-    // P1.4: messages+jinja when the GGUF ships a template, else the legacy
-    // hand-built prompt.
-    const promptParams = engine.hasEmbeddedChatTemplate()
-      ? {
-          messages: [
-            { role: "system", content: txt.instruction },
-            { role: "user", content: userContent },
-          ],
-        }
-      : {
-          prompt: `${txt.instruction}\n${userContent}\n\nSummary:`,
-        };
-    const text = await engine.generate({ ...promptParams, nPredict: 150, temperature: 0.3, samplingPreset: "factual" });
-    running = text.trim();
+  // La reclamación va primero y se suelta en finally,
+  // también cuando una pasada falla: el motor compartido
+  // nunca queda reclamado por un fondo muerto.
+  let release: (() => void) | null = null;
+  if (engine.tryClaim) {
+    release = engine.tryClaim();
+    if (!release) return null;
   }
-  return (running ?? "").trim();
+  try {
+    const txt = SUMMARY_TEXT[lang] ?? SUMMARY_TEXT.en;
+    const lines = turns.map((t) => `${t.role === "user" ? "User" : "Assistant"}: ${t.text}`);
+    const chunks = chunkTranscriptLines(lines);
+    // Sin líneas (nadie llama así hoy; el llamante guarda la lista
+    // vacía) se conserva la conducta anterior: una pasada vacía.
+    const effectiveChunks = chunks.length > 0 ? chunks : [""];
+
+    let running: string | null = previousSummary ?? null;
+    for (const chunk of effectiveChunks) {
+      const userContent = `${running ? `${txt.existingLabel}\n${running}\n\n` : ""}${chunk}`;
+      // P1.4: messages+jinja when the GGUF ships a template, else the legacy
+      // hand-built prompt.
+      const promptParams = engine.hasEmbeddedChatTemplate()
+        ? {
+            messages: [
+              { role: "system", content: txt.instruction },
+              { role: "user", content: userContent },
+            ],
+          }
+        : {
+            prompt: `${txt.instruction}\n${userContent}\n\nSummary:`,
+          };
+      const text = await engine.generate({ ...promptParams, nPredict: 150, temperature: 0.3, samplingPreset: "factual" });
+      // Tras cada espera, la vida se re-comprueba antes de
+      // seguir: un resumen cuya conversación murió a mitad
+      // no se compone ni se devuelve.
+      if (lifecycle && !lifecycle.isCurrent()) return null;
+      running = text.trim();
+    }
+    return (running ?? "").trim();
+  } finally {
+    release?.();
+  }
 }

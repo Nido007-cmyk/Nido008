@@ -48,7 +48,7 @@ import { PackPathRefusal, packsDataPath, resolvePackPath, setPacksDataDir } from
 import { readImportedPacks, writeImportedPacks, type ImportedPackRecord } from "./importedPacksRegistry.js";
 import { packFileState } from "./packTrust.js";
 import { closeAllPacks, knowledgePacks, listPackGuides, readPackSource } from "../rag/packs.js";
-import { verifiedImportedPacks } from "../services/packImporter.js";
+import { listImportedPacks, verifiedImportedPacks } from "../services/packImporter.js";
 import type { CatalogModel } from "./manifest.js";
 
 const GENUINO = "CUERPO-GENUINO-de-la-guia-de-prueba";
@@ -150,7 +150,30 @@ describe("registro de importados (§5.4)", () => {
     const entries = (await knowledgePacks()).filter((p) => p.filename === "corpus/nido-esencial-e5.sqlite");
     expect(entries.length).toBe(1);
     expect(entries[0]!.id).toBe("nido-esencial-e5");
-    expect(entries[0]!.sha256).toBe("c4d49aa945199520af9273cf5fd02f52d26eda7f82b1c41c65f121a635706c92");
+    expect(entries[0]!.sha256).toBe("b92856391635dfa6b5aba87e3087447549bfb066f1b591eee8d3b2f792491d98");
+  });
+
+  it("R2 · ronda 14 (H-4): un asiento bajo la variante de caso de un nombre de catálogo tampoco crea un importado", async () => {
+    const bytes = buildPack(join(corpus, "NIDO-ESENCIAL-E5.sqlite"));
+    writeCorpusFile("NIDO-ESENCIAL-E5.sqlite", bytes);
+    await writeImportedPacks({ "NIDO-ESENCIAL-E5.sqlite": recordFor(bytes) });
+    const packs = await knowledgePacks();
+    // La lista trae la entrada del catálogo y ninguna local-…
+    // por ese nombre: en Windows los dos nombres son el mismo
+    // fichero, y el salto de knowledgePacks() juzga el nombre
+    // sin distinguir mayúsculas, como la guarda de la puerta.
+    expect(packs.some((p) => p.id === "local-NIDO-ESENCIAL-E5")).toBe(false);
+    const entries = packs.filter((p) => p.filename === "corpus/nido-esencial-e5.sqlite");
+    expect(entries.length).toBe(1);
+    expect(entries[0]!.id).toBe("nido-esencial-e5");
+  });
+
+  it("R3 · ronda 14 (H-4): el mismo asiento tampoco aparece en la lista de importados", async () => {
+    const bytes = buildPack(join(corpus, "NIDO-ESENCIAL-E5.sqlite"));
+    writeCorpusFile("NIDO-ESENCIAL-E5.sqlite", bytes);
+    await writeImportedPacks({ "NIDO-ESENCIAL-E5.sqlite": recordFor(bytes) });
+    const items = await listImportedPacks();
+    expect(items.some((i) => i.filename === "NIDO-ESENCIAL-E5.sqlite")).toBe(false);
   });
 
   it("un .sqlite válido sin asiento no es un paquete: no aparece y nunca abre (M-35)", async () => {
@@ -189,7 +212,6 @@ describe("puerta de apertura (§5.4)", () => {
     sha256: "a".repeat(64),
     sourceUrl: "",
     license: "",
-    description: "",
     required: false,
     ...patch,
   });
@@ -326,5 +348,76 @@ describe("J3S-4 · readPackSource ante el esquema desviado", () => {
     const doc = await readPackSource("pack:local-sano:1");
     expect(doc).not.toBeNull();
     expect(JSON.stringify(doc)).toContain("CUERPO-GENUINO");
+  });
+});
+
+describe("ronda 14 · H-7 · la adopción de la mtime acreditada tras el re-hash", () => {
+  const asset200 = (patch: Partial<CatalogModel>): CatalogModel & { format?: string } => ({
+    id: "prueba",
+    kind: "corpus",
+    format: "sqlite-pack",
+    label: "Prueba",
+    filename: "corpus/prueba.sqlite",
+    sizeBytes: 200,
+    sha256: "b".repeat(64),
+    sourceUrl: "",
+    license: "",
+    required: false,
+    ...patch,
+  });
+  const journalFile = () => join(corpus, "pack-install-records.json");
+  const readJournal = () => JSON.parse(readFileSync(journalFile(), "utf8")) as Record<string, { sizeBytes: number; sha256: string; mtimeMs: number | null }>;
+  // Una mtime exacta en milisegundos enteros: la igualdad de
+  // la vía rápida se mide sin error de redondeo al fijarla y
+  // al releerla.
+  const T = 1_700_000_000_000;
+  const setExactMtime = (file: string, ms: number) => utimesSync(file, new Date(ms), new Date(ms));
+
+  it("R1 · el re-hash acredita y el asiento del diario adopta la mtime del fichero probado", async () => {
+    const proven = Buffer.alloc(100, 7);
+    const file = writeCorpusFile("prueba.sqlite", proven);
+    setExactMtime(file, T);
+    writeFileSync(journalFile(), JSON.stringify({ prueba: { sizeBytes: 100, sha256: sha256Hex(proven), mtimeMs: T - 100_000 } }));
+    expect(await packFileState(asset200({}))).toBe("outdated");
+    // Hoy el asiento conserva la mtime vieja: rojo en esta mitad.
+    const seated = readJournal();
+    expect(seated.prueba!.mtimeMs).toBe(T);
+    expect(seated.prueba!.sha256).toBe(sha256Hex(proven));
+    expect(seated.prueba!.sizeBytes).toBe(100);
+  });
+
+  it("R2 · tras el asiento, la vía rápida tomó el relevo: mismos bytes de tamaño, otra mtime no; la asentada sí, sin re-hash", async () => {
+    const proven = Buffer.alloc(100, 7);
+    const file = writeCorpusFile("prueba.sqlite", proven);
+    setExactMtime(file, T);
+    writeFileSync(journalFile(), JSON.stringify({ prueba: { sizeBytes: 100, sha256: sha256Hex(proven), mtimeMs: T - 100_000 } }));
+    expect(await packFileState(asset200({}))).toBe("outdated");
+    // Otros bytes del mismo tamaño que NO son los probados,
+    // con la mtime ya asentada: la igualdad de mtime contra
+    // la prueba es el contrato sellado de la vía (J3S-1) y
+    // el estado sigue outdated sin re-hash que lo desmienta.
+    // Hoy no hay asiento: el re-hash no casa y el estado cae
+    // a unusable contra el pin de otro tamaño.
+    writeCorpusFile("prueba.sqlite", Buffer.alloc(100, 9));
+    setExactMtime(file, T);
+    expect(await packFileState(asset200({}))).toBe("outdated");
+  });
+
+  it("V1 · con bytes que no casan con la prueba tras el tocado, el estado es unusable y ningún asiento nace de un hash malo", async () => {
+    const proven = Buffer.alloc(100, 7);
+    const file = writeCorpusFile("prueba.sqlite", Buffer.alloc(100, 9));
+    setExactMtime(file, T);
+    writeFileSync(journalFile(), JSON.stringify({ prueba: { sizeBytes: 100, sha256: sha256Hex(proven), mtimeMs: T - 100_000 } }));
+    expect(await packFileState(asset200({}))).toBe("unusable");
+    expect(readJournal().prueba!.mtimeMs).toBe(T - 100_000);
+  });
+
+  it("V2 · con la prueba de la versión vigente, la puerta decide por tamaño como hoy y el diario queda intacto", async () => {
+    writeCorpusFile("prueba.sqlite", Buffer.alloc(100, 3));
+    const proof = { sizeBytes: 100, sha256: "a".repeat(64), mtimeMs: 12_345 };
+    writeFileSync(journalFile(), JSON.stringify({ prueba: proof }));
+    const asset = asset200({ sizeBytes: 100, sha256: "a".repeat(64) });
+    expect(await packFileState(asset)).toBe("current");
+    expect(readJournal()).toEqual({ prueba: proof });
   });
 });

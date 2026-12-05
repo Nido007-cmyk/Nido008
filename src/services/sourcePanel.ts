@@ -17,7 +17,8 @@
  * Nada de esto abre el fichero original ni revela su ruta:
  * lo que la persona ve sale de su memoria cifrada.
  */
-import { listCollectionChunks, listCustomCollections } from "../rag/db.js";
+import { getDb, listCollectionChunks, listCustomCollections, type CustomCollection } from "../rag/db.js";
+import { touchCollectionLastAccessed } from "../rag/docStorageBudget.js";
 import {
   cleanDocTitle,
   sourceLabel,
@@ -52,7 +53,27 @@ export async function sourcePanelData(
   // La etiqueta de un documento personal lleva su título del
   // registro, sin el sufijo de pieza del título guardado.
   const title = chunk.collectionId ? cleanDocTitle(chunk.title) : chunk.title;
-  const label = sourceLabel(title, page, lang);
+  let label = sourceLabel(title, page, lang);
+  let collections: CustomCollection[] | null = null;
+  if (chunk.collectionId) {
+    collections = await listCustomCollections();
+    // Ronda 15 (H-5): la colección solo se nombra cuando el
+    // título limpio colisiona — otra colección guarda un
+    // documento con el mismo título limpio y la etiqueta sin
+    // ella no distingue cuál se está citando. Abrir una
+    // fuente es un gesto raro y deliberado: el coste de la
+    // consulta vive aquí sin problema.
+    const db = await getDb();
+    const others = await db.getAllAsync<{ title: string }>(
+      `SELECT DISTINCT title FROM chunks
+       WHERE collection_id IS NOT NULL AND collection_id != ?`,
+      [chunk.collectionId],
+    );
+    if (others.some((o) => cleanDocTitle(o.title) === title)) {
+      const own = collections.find((c) => c.id === chunk.collectionId);
+      if (own) label = sourceLabel(title, page, lang, own.name);
+    }
+  }
   if (page == null || !chunk.collectionId) {
     return { label, pageHeader: null, pageText: null, page, pageTotal: null };
   }
@@ -70,13 +91,20 @@ export async function sourcePanelData(
   );
   let pageTotal: number | null = null;
   if (paginatedDocIds.size === 1 && paginatedDocIds.has(chunk.docId)) {
-    const collection = (await listCustomCollections()).find((c) => c.id === chunk.collectionId);
+    const collection = (collections ?? (await listCustomCollections())).find(
+      (c) => c.id === chunk.collectionId,
+    );
     pageTotal = collection?.pageCount ?? null;
   }
   if (pageTotal == null) {
     const own = docRows.reduce((max, r) => (r.page != null && r.page > max ? r.page : max), 0);
     pageTotal = own > 0 ? own : null;
   }
+  // Ronda 15 (H-2): abrir la fuente de un documento personal
+  // es el acto de uso más claro de la persona — su toque de
+  // last_accessed va aquí, en vuelo olvidado con catch (un
+  // toque que falla no cambia nada de lo compuesto).
+  void touchCollectionLastAccessed(chunk.collectionId).catch(() => {});
   return {
     label,
     pageHeader: sourcePageHeader(page, pageTotal, lang),

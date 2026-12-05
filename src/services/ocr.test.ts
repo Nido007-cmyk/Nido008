@@ -18,6 +18,7 @@ import {
   OCR_PROVENANCE_NOTE,
   recognizeImageText,
   recognizePdfPagesText,
+  recognizeScannedPdfPages,
   recognizeScannedPdfText,
   sanitizeOcrPages,
   TESSDATA_LANG,
@@ -162,6 +163,24 @@ describe("auditoría completa: páginas escaneadas y códigos del nativo", () =>
       },
     });
     await expect(recognizeImageText("file:///x.png", "es")).rejects.toMatchObject({ code: "OCR_UNAVAILABLE" });
+    _setOcrNativeForTests(null);
+  });
+});
+
+describe("ronda 15 · H-3: la costura cuenta lo que el tope cortó", () => {
+  it("con 45 páginas escaneadas, la forma por páginas devuelve 30 leídas y scannedTotal 45", async () => {
+    _setOcrNativeForTests({
+      recognize: async () => "",
+      findScannedPdfPages: async () => Array.from({ length: 45 }, (_, i) => i),
+      recognizePdfPageText: async () => "texto de la página",
+    });
+    const r = (await recognizeScannedPdfPages("file:///largo.pdf", "es")) as unknown as {
+      pages: unknown[];
+      scannedTotal: number;
+    } | null;
+    expect(r).not.toBeNull();
+    expect(r?.pages).toHaveLength(30);
+    expect(r?.scannedTotal).toBe(45);
     _setOcrNativeForTests(null);
   });
 });

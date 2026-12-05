@@ -49,7 +49,7 @@ vi.mock("../inference/LlamaEngine.js", () => ({
     generate: async (args: { prompt?: string; messages?: unknown }) => {
       const p = args.prompt ?? JSON.stringify(args.messages ?? "");
       engine.calls.push(p);
-      if (p.includes("Break this research question into")) {
+      if (p.includes("Split this research question into")) {
         return `${SQ_SLOPE}\n${SQ_ARCADE}`;
       }
       if (p.includes("You are reviewing the perspectives")) {
@@ -87,6 +87,11 @@ vi.mock("../rag/semanticContext.js", () => ({
 }));
 
 import { planTurn, productionTurnDeps, runTurn, type TurnDeps } from "./turnPipeline.js";
+import {
+  extractToolAction,
+  notePendingReminderAsk,
+  resetConversationState,
+} from "../agent/loop/toolRouter.js";
 
 async function deps(): Promise<TurnDeps> {
   return productionTurnDeps({
@@ -176,5 +181,64 @@ describe("el turno con el plan aprobado", () => {
     );
     expect(result.route).not.toBe("deep-research");
     expect(result.researchPreempted).toBe(true);
+  });
+});
+
+describe("Cura 9 de la ronda 2 · planTurn espeja la puerta de memoria (H-7)", () => {
+  it("el dato suelto sin puerta no es memoria: con el modo activo SÍ trae plan", async () => {
+    // «recordar» por la persona extraíble, pero sin forma
+    // genérica, sin acierto en la memoria y sin dato
+    // extraíble por el extractor de hechos: la puerta de
+    // runTurn queda cerrada y el turno sigue; el plan debe
+    // seguir con él, no declararlo not-deep.
+    const out = await planTurn(
+      { query: "Mi cuñada se llama Beatriz", lang: "es", systemPrompt: "", researchMode: true },
+      await deps(),
+    );
+    expect(out.kind).toBe("plan");
+  });
+
+  it("guarda · la pregunta de memoria con la puerta abierta no se planifica", async () => {
+    const withMemory = await productionTurnDeps({
+      handlers: {} as TurnDeps["handlers"],
+      packFacts: async () => ({ regions: [], facts: [] }),
+      loadMemoryQueryData: async () => ({
+        facts: [],
+        people: [{ name: "Beatriz", relationship: "cuñada" }],
+      }),
+    });
+    const out = await planTurn(
+      { query: "¿Cómo se llama mi cuñada?", lang: "es", systemPrompt: "", researchMode: true },
+      withMemory,
+    );
+    expect(out.kind).toBe("not-deep");
+  });
+
+  it("guarda · la orden explícita de guardar (la gemela de H-GUIA-1) no se planifica", async () => {
+    const out = await planTurn(
+      { query: "Remember that my dentist appointment is on Friday", lang: "en", systemPrompt: "", researchMode: true },
+      await deps(),
+    );
+    expect(out.kind).toBe("not-deep");
+  });
+});
+
+describe("Curas de la auditoría de #116 · V-4: la pasada de plan no mata la pregunta", () => {
+  // Auditoría profunda de #116, V-4 (sonda S6′): planTurn
+  // clasifica sin ejecutar («Planear no crea conversación
+  // ni toca el historial»), pero su sonda de intención
+  // consumía la anulación: un «cancela» escrito en una
+  // pasada de plan que luego no se envía mataba la pregunta
+  // abierta en silencio. El desenlace del plan no se
+  // afirma: lo que se cobra es el efecto lateral.
+  it("R1 · con la pregunta abierta, una pasada de plan con «cancela» la deja viva", async () => {
+    resetConversationState();
+    notePendingReminderAsk(new Date(Date.now() + 24 * 3600_000).toISOString(), "es", new Date());
+    await planTurn(
+      { query: "cancela", lang: "es", systemPrompt: "", researchMode: true },
+      await deps(),
+    );
+    expect(extractToolAction("comprar leche", new Date())?.kind).toBe("reminderFill");
+    resetConversationState();
   });
 });

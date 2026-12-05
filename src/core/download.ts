@@ -230,14 +230,12 @@ export async function downloadModel(
 
   const headers: Record<string, string> = {};
   if (resumeFrom > 0) headers.Range = `bytes=${resumeFrom}-`;
-  const response = await fetch(entry.sourceUrl, {
-    headers,
-    redirect: "follow",
-    signal: opts.signal,
-  }).catch((err: unknown) => {
-    if (opts.signal?.aborted) throw new DownloadPaused(entry.id);
-    throw err;
-  });
+  const response = await fetchModelResponse(entry, headers, opts.signal).catch(
+    (err: unknown) => {
+      if (opts.signal?.aborted) throw new DownloadPaused(entry.id);
+      throw err;
+    },
+  );
   if (!response.ok || !response.body) {
     throw new LoadRefusal(
       `download failed for ${entry.id}: HTTP ${response.status} from the publisher. The partial file is kept for resume.`,
@@ -323,6 +321,22 @@ export async function discardDownload(
   const partPath = path.join(path.resolve(modelsDir), `${entry.id}.gguf.part`);
   await rm(partPath, { force: true });
   await rm(`${partPath}.fresh`, { force: true });
+}
+
+/**
+ * El borrado de un modelo instalado: su fichero final y
+ * sus restos de descarga. Es la operación contraria a
+ * downloadModel; el descarte de una descarga a medias
+ * (discardDownload) no la toca.
+ */
+export async function deleteInstalledModel(
+  entry: CatalogEntry,
+  modelsDir: string,
+): Promise<void> {
+  const base = path.join(path.resolve(modelsDir), `${entry.id}.gguf`);
+  await rm(base, { force: true });
+  await rm(`${base}.part`, { force: true });
+  await rm(`${base}.part.fresh`, { force: true });
 }
 
 // ── Los activos de voz (E9 paso 0) ─────────────────────────────────
@@ -436,6 +450,101 @@ async function fetchAssetResponse(
     );
   }
   return second;
+}
+
+/**
+ * RED-1: la atadura de saltos de una descarga, calculada del
+ * host de origen de la propia entrada, nunca de una lista
+ * global. GitHub sirve sus releases con un salto al CDN
+ * (medido en vivo: 1 salto a release-assets.githubusercontent
+ * .com, la forma de VA-01); Hugging Face sirve con un salto
+ * dentro de su familia (medido: resolve → puente Xet en
+ * us.aws.cdn.hf.co, 1 salto; su documentación declara los
+ * nombres de LFS y Xet cambiantes y recomienda permitirlos
+ * por sufijo, por eso la atadura es la familia y no un host
+ * único: `huggingface.co`, sus subdominios, `hf.co` y sus
+ * subdominios, hasta 3 saltos, cada uno cobrado antes de
+ * seguirlo). Cualquier otro origen no es un publicador del
+ * catálogo: cero saltos, todo 3xx es rechazo.
+ */
+interface HopBinding {
+  maxHops: number;
+  allows: (host: string) => boolean;
+}
+
+function hopBindingFor(sourceUrl: string): HopBinding {
+  let origin = "";
+  try {
+    origin = new URL(sourceUrl).hostname;
+  } catch {
+    origin = "";
+  }
+  if (origin === "github.com") {
+    return { maxHops: 1, allows: (host) => host === ASSET_CDN_HOST };
+  }
+  if (origin === "huggingface.co") {
+    return {
+      maxHops: 3,
+      allows: (host) =>
+        host === "huggingface.co" ||
+        host.endsWith(".huggingface.co") ||
+        host === "hf.co" ||
+        host.endsWith(".hf.co"),
+    };
+  }
+  return { maxHops: 0, allows: () => false };
+}
+
+/**
+ * RED-1: el fetch de una descarga de modelo, con el salto
+ * seguido a mano y atado al publicador (espejo de VA-01 en
+ * todo lo que no es la atadura). Primer fetch `manual`;
+ * fuera de [300, 400) la respuesta se devuelve tal cual y
+ * la gobiernan, intactos, el `ok`, el veredicto de
+ * reanudación y el pin. Un 3xx sin `Location` válida o
+ * fuera de la atadura es `LoadRefusal` antes de escribir
+ * un byte, nombrando el host; dentro de la atadura, el
+ * fetch se repite con los mismos headers (el `Range`
+ * cruza el salto) y la misma señal, contando; agotado el
+ * tope con otro 3xx en la mano, rechazo por cadena.
+ */
+async function fetchModelResponse(
+  entry: CatalogEntry,
+  headers: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const binding = hopBindingFor(entry.sourceUrl);
+  let response = await fetch(entry.sourceUrl, { headers, redirect: "manual", signal });
+  let hops = 0;
+  while (response.status >= 300 && response.status < 400) {
+    const location = response.headers.get("location");
+    if (!location) {
+      throw new LoadRefusal(
+        `download refused for ${entry.id}: the publisher answered HTTP ${response.status} without a Location. Nothing was written.`,
+      );
+    }
+    let target: URL;
+    try {
+      target = new URL(location);
+    } catch {
+      throw new LoadRefusal(
+        `download refused for ${entry.id}: the redirect Location is not a URL. Nothing was written.`,
+      );
+    }
+    if (!binding.allows(target.hostname)) {
+      throw new LoadRefusal(
+        `download refused for ${entry.id}: the redirect leaves for ${target.hostname}; a NIDO download only hops inside its publisher's own hosts. Nothing was written.`,
+      );
+    }
+    if (hops >= binding.maxHops) {
+      throw new LoadRefusal(
+        `download refused for ${entry.id}: the redirect chain does not land; a NIDO download follows at most ${binding.maxHops} ${binding.maxHops === 1 ? "hop" : "hops"} for this publisher. Nothing was written.`,
+      );
+    }
+    hops++;
+    response = await fetch(target, { headers, redirect: "manual", signal });
+  }
+  return response;
 }
 
 /** Tamaño y huella del paquete descargado, contra los pines del catálogo. */
@@ -736,6 +845,12 @@ export async function downloadAsset(
   opts: DownloadOptions = {},
 ): Promise<AssetDownloadResult> {
   const root = path.resolve(assetsDir);
+  // Auditoría final (F-15): el directorio de activos puede no
+  // existir aún (un perfil sin ningún activo descargado) y el
+  // temporal se escribe en él: asegurarlo antes de escribir,
+  // como la puerta de paquetes asegura el suyo. Sin esto la
+  // descarga moría con ENOENT al abrir el .part.
+  mkdirSync(root, { recursive: true });
   const loose = isLooseAsset(entry);
   const tempPath = path.join(root, assetTempName(entry));
   const finalDir = loose ? root : path.join(root, entry.id);

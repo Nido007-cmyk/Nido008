@@ -234,8 +234,27 @@ export function buildEvidenceCard(
     collectionId: top.collectionId,
     // La etiqueta de un documento personal se compone con su
     // título del registro, sin el sufijo de pieza guardado.
+    // Ronda 15 (H-5): la función es pura y su mundo es el
+    // conjunto servido — la colección solo se nombra cuando
+    // otro trozo del conjunto trae el mismo título limpio
+    // con otra colección: sin colisión, la etiqueta es la de
+    // siempre.
     label: opts?.lang
-      ? sourceLabel(top.collectionId ? cleanDocTitle(top.title) : top.title, page, opts.lang)
+      ? sourceLabel(
+          top.collectionId ? cleanDocTitle(top.title) : top.title,
+          page,
+          opts.lang,
+          top.collectionId &&
+            chunks.some(
+              (c) =>
+                c !== top &&
+                c.collectionId &&
+                c.collectionId !== top.collectionId &&
+                cleanDocTitle(c.title) === cleanDocTitle(top.title),
+            )
+            ? top.collectionName
+            : undefined,
+        )
       : top.title,
   };
 }

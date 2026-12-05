@@ -48,7 +48,7 @@
  * bytes reales la fija contra el manifiesto real.
  */
 import { createPublicKey, verify as cryptoVerify } from "node:crypto";
-import { CORPUS_CATALOG } from "./packCatalog.js";
+import { CORPUS_CATALOG, ISSUED_CORPUS_PINS } from "./packCatalog.js";
 
 /** Ed25519 public key of SALVORA PACKS (32 bytes, base64). PUBLIC — safe to embed. */
 export const SALVORA_PACKS_PUBLIC_KEY_BASE64 =
@@ -177,10 +177,17 @@ export function verifySalvoraManifestSignature(
   return ed25519Verify(msg, sig, pub);
 }
 
-/** True when `sha256` is the pin of a corpus pack in the PC pack catalog. */
+/**
+ * True when `sha256` is the pin of a corpus pack in the PC pack catalog,
+ * or the pin of a generation already issued to users before the current
+ * catalog entries (ISSUED_CORPUS_PINS in packCatalog.ts): a file already
+ * in a user's hands stays importable after a re-pin.
+ */
 export function isCatalogCorpusPin(sha256: string): boolean {
-  return CORPUS_CATALOG.some(
-    (m) => m.format === "sqlite-pack" && m.sha256.toLowerCase() === sha256.toLowerCase()
+  const wanted = sha256.toLowerCase();
+  return (
+    CORPUS_CATALOG.some((m) => m.format === "sqlite-pack" && m.sha256.toLowerCase() === wanted) ||
+    ISSUED_CORPUS_PINS.some((pin) => pin.sha256.toLowerCase() === wanted)
   );
 }
 

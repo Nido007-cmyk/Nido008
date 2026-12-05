@@ -32,7 +32,7 @@
  */
 
 import {
-  createEvent,
+  createEventsBatch,
   listAllUids,
   type CalendarEvent,
 } from "./calendarStore.js";
@@ -145,20 +145,73 @@ export function parseDateValue(
   const v = value.trim();
   let m = /^(\d{4})(\d{2})(\d{2})$/.exec(v);
   if (m) {
-    return {
-      ms: new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime(),
-      allDay: true,
-    };
+    const y = Number(m[1]);
+    const mo = Number(m[2]) - 1;
+    const d = Number(m[3]);
+    const built = new Date(y, mo, d);
+    // Cura 3b de la ronda 4 (hallazgo 5 de la ronda 5,
+    // su pierna .ics): la fecha construida tiene que
+    // devolver los mismos componentes que entraron. El
+    // constructor rueda lo imposible (el 30 de febrero
+    // entraba como 2 de marzo, en silencio); la ida y
+    // vuelta lo descarta sin tabla de días por mes.
+    if (built.getFullYear() !== y || built.getMonth() !== mo || built.getDate() !== d) {
+      return null;
+    }
+    return { ms: built.getTime(), allDay: true };
   }
   m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z?)$/.exec(v);
   if (m) {
-    const [, y, mo, d, hh, mm, ss, z] = m;
-    const ms = z
-      ? Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(hh), Number(mm), Number(ss ?? 0))
-      : new Date(Number(y), Number(mo) - 1, Number(d), Number(hh), Number(mm), Number(ss ?? 0)).getTime();
-    return { ms, allDay: isDate };
+    const [, ys, mos, ds, hhs, mms, sss, z] = m;
+    const y = Number(ys);
+    const mo = Number(mos) - 1;
+    const d = Number(ds);
+    const hh = Number(hhs);
+    const mm = Number(mms);
+    const ss = Number(sss ?? 0);
+    const built = z ? new Date(Date.UTC(y, mo, d, hh, mm, ss)) : new Date(y, mo, d, hh, mm, ss);
+    const same = z
+      ? built.getUTCFullYear() === y &&
+        built.getUTCMonth() === mo &&
+        built.getUTCDate() === d &&
+        built.getUTCHours() === hh &&
+        built.getUTCMinutes() === mm &&
+        built.getUTCSeconds() === ss
+      : built.getFullYear() === y &&
+        built.getMonth() === mo &&
+        built.getDate() === d &&
+        built.getHours() === hh &&
+        built.getMinutes() === mm &&
+        built.getSeconds() === ss;
+    if (!same) return null;
+    return { ms: built.getTime(), allDay: isDate };
   }
   return null;
+}
+
+/**
+ * Las partes de una RRULE que el subconjunto v1 no
+ * interpreta: toda clave fuera de FREQ, COUNT y
+ * UNTIL, y el INTERVAL cuando no vale exactamente 1
+ * (el único valor que no cambia ninguna ocurrencia).
+ * Es la definición única para las dos puertas: la
+ * importación la usa para descartar la recurrencia
+ * nombrándola, y el intérprete guardado, para no
+ * degradar en silencio una regla que ya estuviera
+ * en la base.
+ */
+export function unsupportedRruleParts(rrule: string): string[] {
+  const out: string[] = [];
+  for (const part of rrule.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim().toUpperCase();
+    const value = part.slice(eq + 1).trim();
+    if (key === "FREQ" || key === "COUNT" || key === "UNTIL") continue;
+    if (key === "INTERVAL" && Number.parseInt(value, 10) === 1) continue;
+    if (!out.includes(key)) out.push(key);
+  }
+  return out;
 }
 
 /** DURATION del subconjunto (P…W/D, PT…H/M/S) a milisegundos. */
@@ -253,18 +306,25 @@ export function previewIcsImport(
       lines.push(line);
     }
   }
-  // Bloques VEVENT.
+  // Bloques VEVENT. Cura 9 de la ronda 5: los
+  // marcadores se comparan recortados y en mayúsculas
+  // (la apertura en minúsculas o con espacio final
+  // abre igual), y el bloque que el fichero deja sin
+  // cerrar cuenta en el total y se nombra en lo
+  // descartado en vez de perderse en silencio.
   const blocks: string[][] = [];
   let current: string[] | null = null;
   for (const line of lines) {
-    if (line === "BEGIN:VEVENT") current = [];
-    else if (line === "END:VEVENT") {
+    const marker = line.trim().toUpperCase();
+    if (marker === "BEGIN:VEVENT") current = [];
+    else if (marker === "END:VEVENT") {
       if (current) blocks.push(current);
       current = null;
     } else if (current) current.push(line);
   }
-  summary.totalEvents = blocks.length;
-  if (blocks.length > ICS_LIMITS.maxEvents) {
+  const unclosed = current !== null;
+  summary.totalEvents = blocks.length + (unclosed ? 1 : 0);
+  if (summary.totalEvents > ICS_LIMITS.maxEvents) {
     summary.rejected =
       "El fichero trae más de 20.000 eventos: no se importó nada. Parte el calendario y vuelve a intentarlo.";
     return summary;
@@ -278,12 +338,13 @@ export function previewIcsImport(
     let alarmTrigger: string | null = null;
     let hasAlarm = false;
     for (const line of block) {
-      if (line === "BEGIN:VALARM") {
+      const marker = line.trim().toUpperCase();
+      if (marker === "BEGIN:VALARM") {
         inAlarm = true;
         hasAlarm = true;
         continue;
       }
-      if (line === "END:VALARM") {
+      if (marker === "END:VALARM") {
         inAlarm = false;
         continue;
       }
@@ -379,6 +440,20 @@ export function previewIcsImport(
           what: `la recurrencia de «${label}»`,
           reason: "RRULE fuera del subconjunto de v1 (diaria, semanal, mensual o anual); el evento entra como único",
         });
+      } else if (unsupportedRruleParts(rruleProp.value).length > 0) {
+        // Cura 3a de la ronda 4: rechazo honesto. La
+        // FREQ es del subconjunto pero la regla trae
+        // partes que el intérprete no lee (BYDAY,
+        // INTERVAL≠1, BYMONTHDAY…): guardar la cadena
+        // cruda la degradaba en silencio para siempre.
+        // La recurrencia se descarta nombrando las
+        // partes y el evento entra como único, por su
+        // primera fecha, que es real.
+        const named = unsupportedRruleParts(rruleProp.value).join(", ");
+        summary.discarded.push({
+          what: `la recurrencia de «${label}»`,
+          reason: `trae ${named}, que el subconjunto de v1 no interpreta; el evento entra como único`,
+        });
       } else {
         rrule = rruleProp.value;
         const untilRaw = parts.get("UNTIL");
@@ -431,6 +506,15 @@ export function previewIcsImport(
       alertOffsetMin,
     });
   }
+  if (unclosed) {
+    // El bloque cortado NO se importa a medias: se
+    // nombra y no entra, que es lo honesto para un
+    // dato cortado (cura 9 de la ronda 5).
+    summary.discarded.push({
+      what: "un evento sin cerrar",
+      reason: "el fichero termina a mitad de bloque",
+    });
+  }
   return summary;
 }
 
@@ -446,12 +530,15 @@ export async function importIcs(
   const existing = new Set(await listAllUids());
   const summary = previewIcsImport(text, existing);
   if (summary.rejected || !opts.confirmed) return { summary, inserted: 0 };
-  let inserted = 0;
-  for (const draft of summary.enter) {
-    await createEvent({ ...draft, origin: "ics" });
-    inserted += 1;
-  }
-  return { summary, inserted };
+  // Cura 3c de la ronda 4: el commit es un lote. Una
+  // sola transacción para todo lo anunciado y una
+  // sola sincronización de la agenda; si el lote
+  // falla, no entra nada y el error sube por el canal
+  // de siempre.
+  const inserted = await createEventsBatch(
+    summary.enter.map((draft) => ({ ...draft, origin: "ics" as const })),
+  );
+  return { summary, inserted: inserted.length };
 }
 
 function fmtUtc(ms: number): string {

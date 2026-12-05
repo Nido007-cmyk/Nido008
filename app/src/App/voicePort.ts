@@ -47,6 +47,15 @@ function dispatch(name: VoiceEngineEventName, event: unknown): void {
   }
 }
 
+/**
+ * Cura V6 (ronda 7): la marca de que la sesión murió durante
+ * el arranque. El despacho de error cierra la captura que
+ * exista; esta marca cubre la que aún no existe (la sesión
+ * muere antes de que getUserMedia resuelva) y startListening
+ * la cobra tras abrir la captura.
+ */
+let sessionDiedDuringStart = false;
+
 function ensureBridgeSubscription(): void {
   if (bridgeSubscribed) return;
   bridgeSubscribed = true;
@@ -63,6 +72,7 @@ function ensureBridgeSubscription(): void {
         stopVoiceCapture();
         break;
       case "error":
+        sessionDiedDuringStart = true;
         dispatch("onError", {
           code: payload.code ?? "engine",
           message: payload.message ?? "",
@@ -141,6 +151,7 @@ const voicePort: VoiceEnginePort = {
   },
   async startListening() {
     ensureBridgeSubscription();
+    sessionDiedDuringStart = false;
     const reply = await window.nido.voiceDictationStart();
     if (!reply?.ok) {
       throw new Error(reply?.reason ?? "dictation-start-rejected");
@@ -148,7 +159,24 @@ const voicePort: VoiceEnginePort = {
     // La sesión está abierta en el proceso de voz (la escucha
     // ya cargó): ahora se abre el micrófono, para no perder la
     // frase en la carga ni capturar antes de tiempo.
-    await startVoiceCapture();
+    try {
+      await startVoiceCapture();
+      // Cura V6 (ronda 7): si la sesión murió durante el
+      // arranque (la marca, arriba), la captura recién
+      // abierta se cierra en el acto y el arranque rechaza
+      // por el catch de P-V1 de abajo.
+      if (sessionDiedDuringStart) {
+        stopVoiceCapture();
+        throw new Error("dictation-session-died");
+      }
+    } catch (err) {
+      // Cargo 4 · P-V1: si la captura rechaza (el micrófono
+      // denegado), la sesión del principal se cierra antes
+      // de relanzar: sin esto la sesión quedaba huérfana y
+      // el dictado, muerto con busy hasta reiniciar.
+      await window.nido.voiceDictationStop().catch(() => undefined);
+      throw err;
+    }
   },
   async stopListening() {
     await window.nido.voiceDictationStop();
@@ -229,18 +257,23 @@ function stopSystemSpeech(): void {
 }
 
 const ttsAdapter: TtsEnginePort = {
-  async synthesize(sentence, appLanguage) {
-    const reply = await window.nido.voiceSynth(sentence, appLanguage);
+  async synthesize(sentence, appLanguage, opts) {
+    const reply = await window.nido.voiceSynth(sentence, appLanguage, opts?.auto === true);
     if (reply?.ok && reply.samples instanceof ArrayBuffer) {
       return {
         samples: new Float32Array(reply.samples),
         sampleRate: typeof reply.sampleRate === "number" ? reply.sampleRate : 24000,
       };
     }
-    // Sin voz de la casa: la reserva del sistema, si se
-    // ofrece y existe. La frase viaja como texto y la voz
-    // la pone el SO al sonar (ver play).
-    if (reserveOffered && systemVoicePresent()) {
+    // Sin voz de la casa: la reserva del sistema, solo en su
+    // caso (cura V4 de la ronda 7): el canal contesta
+    // not-installed únicamente cuando Kokoro no está, que es
+    // lo que la letra de la reserva anuncia y el estado que
+    // la sección ya llama «reserve». Cualquier otro fallo
+    // (unavailable, locked, read-aloud-disabled) cae al null
+    // de abajo y la frase se salta en silencio, sin que el
+    // sistema lea por una voz que la sección dice instalada.
+    if (reply?.reason === "not-installed" && reserveOffered && systemVoicePresent()) {
       return {
         samples: new Float32Array(0),
         sampleRate: 0,

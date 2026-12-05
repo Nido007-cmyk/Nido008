@@ -38,10 +38,14 @@ import { createWriteStream } from "node:fs";
 import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { LoadRefusal, sha256OfFile } from "../core/loadPath.js";
+import { DownloadPaused } from "../core/download.js";
+import { networkAudit, sanitizeEndpoint } from "../privacy/networkAudit.js";
 import { packsDataPath } from "../models/dataDir.js";
+import { readImportedPacks, writeImportedPacks } from "../models/importedPacksRegistry.js";
+import { closePack } from "../rag/packs.js";
 import type { PackCatalogEntry } from "../models/packCatalog.js";
 
 export interface PackDownloadResult {
@@ -108,6 +112,102 @@ function resumeVerdict(
   return "refuse";
 }
 
+/**
+ * RED-1: la atadura de saltos de una descarga, calculada del
+ * host de origen de la propia entrada, nunca de una lista
+ * global (la misma tabla del descargador de modelos, en
+ * copia acotada como manda la doctrina de esta puerta):
+ * github.com → 1 salto y solo vale si aterriza en
+ * release-assets.githubusercontent.com (la cadena medida
+ * de los paquetes del catálogo); huggingface.co → hasta 3
+ * saltos dentro de su familia (huggingface.co, sus
+ * subdominios, hf.co y sus subdominios); cualquier otro
+ * origen → 0 saltos, todo 3xx es rechazo.
+ */
+interface HopBinding {
+  maxHops: number;
+  allows: (host: string) => boolean;
+}
+
+function hopBindingFor(sourceUrl: string): HopBinding {
+  let origin = "";
+  try {
+    origin = new URL(sourceUrl).hostname;
+  } catch {
+    origin = "";
+  }
+  if (origin === "github.com") {
+    return {
+      maxHops: 1,
+      allows: (host) => host === "release-assets.githubusercontent.com",
+    };
+  }
+  if (origin === "huggingface.co") {
+    return {
+      maxHops: 3,
+      allows: (host) =>
+        host === "huggingface.co" ||
+        host.endsWith(".huggingface.co") ||
+        host === "hf.co" ||
+        host.endsWith(".hf.co"),
+    };
+  }
+  return { maxHops: 0, allows: () => false };
+}
+
+/**
+ * RED-1: el fetch de una descarga de paquete, con el salto
+ * seguido a mano y atado al publicador. Es la copia acotada
+ * de `fetchModelResponse` con la diferencia del motor: los
+ * rechazos en esta misma voz. (Hasta la ronda 13 la otra
+ * diferencia era «sin signal»; la cura H-3 la retira: la
+ * señal compuesta de la descarga viaja también por los
+ * saltos.) Fuera de [300, 400) la respuesta se
+ * devuelve tal cual y la gobiernan, intactos, el `ok`, el
+ * veredicto de reanudación y el pin; un 3xx sin `Location`
+ * válida o fuera de la atadura es rechazo antes de
+ * escribir un byte, nombrando el host; agotado el tope con
+ * otro 3xx en la mano, rechazo por cadena.
+ */
+async function fetchPackResponse(
+  entry: PackCatalogEntry,
+  headers: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const binding = hopBindingFor(entry.sourceUrl);
+  let response = await fetch(entry.sourceUrl, { headers, redirect: "manual", signal });
+  let hops = 0;
+  while (response.status >= 300 && response.status < 400) {
+    const location = response.headers.get("location");
+    if (!location) {
+      throw new LoadRefusal(
+        `download refused for ${entry.id}: the publisher answered HTTP ${response.status} without a Location. Nothing was written.`,
+      );
+    }
+    let target: URL;
+    try {
+      target = new URL(location);
+    } catch {
+      throw new LoadRefusal(
+        `download refused for ${entry.id}: the redirect Location is not a URL. Nothing was written.`,
+      );
+    }
+    if (!binding.allows(target.hostname)) {
+      throw new LoadRefusal(
+        `download refused for ${entry.id}: the redirect leaves for ${target.hostname}; a NIDO download only hops inside its publisher's own hosts. Nothing was written.`,
+      );
+    }
+    if (hops >= binding.maxHops) {
+      throw new LoadRefusal(
+        `download refused for ${entry.id}: the redirect chain does not land; a NIDO download follows at most ${binding.maxHops} ${binding.maxHops === 1 ? "hop" : "hops"} for this publisher. Nothing was written.`,
+      );
+    }
+    hops++;
+    response = await fetch(target, { headers, redirect: "manual", signal });
+  }
+  return response;
+}
+
 /** El asiento del diario de instalación de paquetes, tras un renombrado verificado. */
 async function recordInstall(entry: PackCatalogEntry, finalPath: string): Promise<void> {
   const recordsPath = packsDataPath(`corpus/${INSTALL_RECORDS_NAME}`);
@@ -129,6 +229,81 @@ async function recordInstall(entry: PackCatalogEntry, finalPath: string): Promis
   await writeFile(recordsPath, JSON.stringify(records, null, 2));
 }
 
+/** El espejo de recordInstall: retira el asiento de una entrada del diario. */
+async function clearInstallRecord(entry: PackCatalogEntry): Promise<void> {
+  const recordsPath = packsDataPath(`corpus/${INSTALL_RECORDS_NAME}`);
+  let records: Record<string, PackInstallRecord> = {};
+  try {
+    const parsed = JSON.parse(await readFile(recordsPath, "utf8")) as Record<string, PackInstallRecord>;
+    if (parsed && typeof parsed === "object") records = parsed;
+  } catch {
+    return;
+  }
+  if (!(entry.id in records)) return;
+  delete records[entry.id];
+  await writeFile(recordsPath, JSON.stringify(records, null, 2));
+}
+
+/**
+ * Cargo 4 · P-L1: quitar un paquete de catálogo instalado:
+ * cierra su índice si está abierto, borra el fichero y
+ * limpia su asiento del diario, en este orden. Hasta esta
+ * cura, quitar solo alcanzaba a los importados y un
+ * paquete de catálogo instalado no se podía retirar.
+ */
+/** El prefijo de directorio de las entradas de catálogo; el registro se llavea por nombre desnudo. */
+const CORPUS_DIR = "corpus/";
+
+export async function removeCatalogPack(entry: PackCatalogEntry): Promise<void> {
+  await closePack(entry.id).catch(() => {});
+  await rm(packsDataPath(entry.filename), { force: true });
+  await clearInstallRecord(entry);
+  // Ronda 14 (H-6): el cuarto hecho de la retirada, en la
+  // forma de PI-4 (packImporter): el asiento del registro
+  // que la importación bajo el nombre de catálogo dejó,
+  // llaveado por el nombre desnudo, sin el prefijo. Sin
+  // asiento no se escribe registro ninguno.
+  const bare = entry.filename.startsWith(CORPUS_DIR) ? entry.filename.slice(CORPUS_DIR.length) : entry.filename;
+  const registry = await readImportedPacks();
+  if (registry[bare]) {
+    delete registry[bare];
+    await writeImportedPacks(registry);
+  }
+}
+
+/**
+ * Ronda 13 (H-3): el registro de descargas en vuelo y la
+ * compuerta del bloqueo, espejo de la pareja del gestor
+ * de modelos (downloadsHalted + pauseAllDownloads): al
+ * bloquear la bóveda, las descargas de paquetes también
+ * se detienen EN FORMA DE PAUSA (DownloadPaused, el
+ * `.part` intacto para reanudar), no siguen hasta el
+ * renombrado con la sesión ya muerta. La compuerta se
+ * arma aquí y la desarma la entrada del canal de
+ * instalación con la sesión viva (resumeAllPackDownloads,
+ * desde services): una descarga nueva con la sesión viva
+ * nunca hereda la compuerta de un bloqueo anterior.
+ */
+const packDownloadAborts = new Set<AbortController>();
+let packDownloadsHalted = false;
+
+/** Arma la compuerta y aborta toda descarga en vuelo: cada una se asienta como pausa. */
+export function pauseAllPackDownloads(): void {
+  packDownloadsHalted = true;
+  for (const controller of [...packDownloadAborts]) {
+    try {
+      controller.abort();
+    } catch {
+      /* ya abortado */
+    }
+  }
+}
+
+/** Desarma la compuerta: la vía de descarga queda entera otra vez. */
+export function resumeAllPackDownloads(): void {
+  packDownloadsHalted = false;
+}
+
 /**
  * Descarga (o reanuda) el paquete de una entrada del catálogo
  * hasta dejarlo verificado con su nombre final en la carpeta de
@@ -136,8 +311,39 @@ async function recordInstall(entry: PackCatalogEntry, finalPath: string): Promis
  * cualquier fallo; un fallo de red deja el `.part` para reanudar,
  * un fallo de verificación lo borra. Si el paquete ya está
  * instalado y verificado, no baja nada y devuelve su estado.
+ * Con la señal de la llamante (opts.signal) o con la compuerta
+ * del bloqueo armada, la descarga se detiene como pausa
+ * (DownloadPaused) y el `.part` queda intacto: es la forma de
+ * parada de la casa, la misma del descargador de modelos.
  */
-export async function downloadPack(entry: PackCatalogEntry): Promise<PackDownloadResult> {
+export async function downloadPack(
+  entry: PackCatalogEntry,
+  opts?: { signal?: AbortSignal },
+): Promise<PackDownloadResult> {
+  // La compuerta y la señal mandan antes de tocar disco
+  // ni red: negada la salida, no se crea fichero alguno.
+  if (packDownloadsHalted) throw new DownloadPaused(entry.id);
+  if (opts?.signal?.aborted) throw new DownloadPaused(entry.id);
+  // La señal efectiva de esta descarga compone la de la
+  // llamante con la del registro en un controlador por
+  // descarga: cualquiera de las dos la detiene, y la
+  // baja del registro va en el finally de la envoltura.
+  const controller = new AbortController();
+  const onCallerAbort = () => controller.abort();
+  opts?.signal?.addEventListener("abort", onCallerAbort, { once: true });
+  packDownloadAborts.add(controller);
+  try {
+    return await downloadPackTransfer(entry, controller.signal);
+  } finally {
+    packDownloadAborts.delete(controller);
+    opts?.signal?.removeEventListener("abort", onCallerAbort);
+  }
+}
+
+async function downloadPackTransfer(
+  entry: PackCatalogEntry,
+  signal: AbortSignal,
+): Promise<PackDownloadResult> {
   const finalPath = packsDataPath(entry.filename);
   const partPath = `${finalPath}.part`;
   mkdirSync(dirname(finalPath), { recursive: true });
@@ -162,6 +368,49 @@ export async function downloadPack(entry: PackCatalogEntry): Promise<PackDownloa
     }
   }
 
+  // D-8: el productor del registro de red de la puerta de
+  // paquetes. El start vive aquí, pasada la compuerta de la
+  // envoltura y la salida sin red de lo ya instalado y
+  // verificado (que no es una descarga y no asienta nada):
+  // desde aquí la instalación toca la red o cierra un
+  // `.part` pendiente. El complete se asienta tras el
+  // renombrado verificado; el failed, en la salida de error
+  // que no sea pausa (la pausa no es un resultado de red,
+  // como en el gestor de modelos). Este productor cubre por
+  // función a toda familia del catálogo, también la de
+  // lugares de E14, que nace sobre esta misma puerta.
+  networkAudit.log({
+    kind: "download_start",
+    endpoint: sanitizeEndpoint(entry.sourceUrl),
+    assetId: entry.id,
+    bytesExpected: entry.sizeBytes,
+    bytesReceived: 0,
+  });
+  const audit = { received: 0 };
+  try {
+    return await downloadPackTransferBody(entry, signal, finalPath, partPath, audit);
+  } catch (err) {
+    if (!(err instanceof DownloadPaused)) {
+      networkAudit.log({
+        kind: "download_failed",
+        endpoint: sanitizeEndpoint(entry.sourceUrl),
+        assetId: entry.id,
+        bytesExpected: entry.sizeBytes,
+        bytesReceived: audit.received,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    throw err;
+  }
+}
+
+async function downloadPackTransferBody(
+  entry: PackCatalogEntry,
+  signal: AbortSignal,
+  finalPath: string,
+  partPath: string,
+  audit: { received: number },
+): Promise<PackDownloadResult> {
   let resumeFrom = 0;
   const part = await stat(partPath).catch(() => null);
   if (part?.isFile()) {
@@ -177,17 +426,37 @@ export async function downloadPack(entry: PackCatalogEntry): Promise<PackDownloa
         await rm(partPath, { force: true });
         throw err;
       });
+      // H-1 (ronda 14): el paquete se cierra antes del
+      // renombrado, pegado a él y tras verificar: en
+      // Windows el manejador vivo de node:sqlite haría
+      // fallar el rename dentro de la sesión.
+      await closePack(entry.id).catch(() => {});
       await rename(partPath, finalPath);
       await recordInstall(entry, finalPath);
+      // D-8: el cierre de un `.part` completo y verificado
+      // completa la instalación que el start abrió.
+      networkAudit.log({
+        kind: "download_complete",
+        endpoint: sanitizeEndpoint(entry.sourceUrl),
+        assetId: entry.id,
+        bytesExpected: entry.sizeBytes,
+        bytesReceived: part.size,
+      });
       return { file: finalPath, bytes: part.size, resumedFrom: part.size };
     } else {
       resumeFrom = part.size;
     }
   }
 
+  // Pausa antes de la red: abortada al llegar aquí, la
+  // descarga no pide nada y el .part queda como estaba.
+  if (signal.aborted) throw new DownloadPaused(entry.id);
   const headers: Record<string, string> = {};
   if (resumeFrom > 0) headers.Range = `bytes=${resumeFrom}-`;
-  const response = await fetch(entry.sourceUrl, { headers, redirect: "follow" });
+  const response = await fetchPackResponse(entry, headers, signal).catch((err: unknown) => {
+    if (signal.aborted) throw new DownloadPaused(entry.id);
+    throw err;
+  });
   if (!response.ok || !response.body) {
     throw new LoadRefusal(
       `download failed for ${entry.id}: HTTP ${response.status} from the publisher. The partial file is kept for resume.`,
@@ -203,15 +472,71 @@ export async function downloadPack(entry: PackCatalogEntry): Promise<PackDownloa
   }
   const append = verdict === "append";
   if (!append) resumeFrom = 0;
+  // Cura 19 de la ronda 2 (H-21): el tope en vuelo VA-10,
+  // en la forma del descargador gemelo de modelos
+  // (core/download.ts): un contador entre la fuente y el
+  // fichero suma los bytes (desde resumeFrom cuando la
+  // reanudación añade) y aborta en el acto si el total
+  // supera los bytes del pin. Al cobrar el aborto, el
+  // .part se borra entero: un cuerpo que se pasa del pin
+  // no es un parcial reanudable, es un cuerpo sin fin o
+  // corrupto. Sin esta pieza, el cuerpo entero aterrizaba
+  // en disco antes de que la verificación pudiera
+  // rechazar nada.
+  let received = resumeFrom;
+  audit.received = received;
+  let capBreached = false;
+  const counter = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      received += chunk.length;
+      audit.received = received;
+      if (received > entry.sizeBytes) {
+        capBreached = true;
+        callback(new Error("download cap breached"));
+        return;
+      }
+      callback(null, chunk);
+    },
+  });
   const out = createWriteStream(partPath, { flags: append ? "a" : "w" });
-  await pipeline(Readable.fromWeb(response.body as never), out);
+  try {
+    await pipeline(Readable.fromWeb(response.body as never), counter, out);
+  } catch (err) {
+    if (capBreached) {
+      await rm(partPath, { force: true });
+      throw new LoadRefusal(
+        `download refused for ${entry.id}: the publisher sent more bytes than the ${entry.sizeBytes} the catalog declares. The overrun body was discarded; it is not a resumable partial.`,
+      );
+    }
+    // El aborto a mitad de transferencia es la pausa:
+    // el .part conserva lo escrito y no hay diario.
+    if (signal.aborted) throw new DownloadPaused(entry.id);
+    throw err;
+  }
 
+  // Pausa tras la transferencia y antes de verificar:
+  // un .part completo pero sin verificar no se renombra
+  // por una descarga ya detenida; la siguiente llamada
+  // lo verifica en su rama de .part completo.
+  if (signal.aborted) throw new DownloadPaused(entry.id);
   // Verificación sobre el .part, rename atómico solo tras verificar.
   await verifyPackFile(partPath, entry).catch(async (err) => {
     await rm(partPath, { force: true });
     throw err;
   });
+  // H-1 (ronda 14): el cierre antes del renombrado, como
+  // en la rama del .part completo de arriba.
+  await closePack(entry.id).catch(() => {});
   await rename(partPath, finalPath);
   await recordInstall(entry, finalPath);
+  // D-8: el complete tras el renombrado atómico del fichero
+  // verificado contra su pin, con los bytes totales.
+  networkAudit.log({
+    kind: "download_complete",
+    endpoint: sanitizeEndpoint(entry.sourceUrl),
+    assetId: entry.id,
+    bytesExpected: entry.sizeBytes,
+    bytesReceived: entry.sizeBytes,
+  });
   return { file: finalPath, bytes: entry.sizeBytes, resumedFrom: resumeFrom };
 }

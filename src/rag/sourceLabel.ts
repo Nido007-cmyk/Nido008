@@ -33,14 +33,26 @@ export function cleanDocTitle(title: string): string {
   return title.replace(/ \(part \d+\/\d+\)$/, "");
 }
 
-/** «{documento} · pág. {n}» (es/pt) · «{document} · p. {n}» (en). */
+/**
+ * «{documento} · pág. {n}» (es/pt) · «{document} · p. {n}» (en).
+ *
+ * Ronda 15 (H-5): con colección nombrada, va en medio y la
+ * página sigue cerrando — «{documento} · {colección} ·
+ * pág. {n}», y sin página «{documento} · {colección}» —
+ * porque la página es el dato que la cita promete y su
+ * sitio es el de siempre. Sin colección, la gramática es la
+ * de siempre al carácter: quien llama solo la pasa cuando
+ * el título limpio colisiona entre colecciones.
+ */
 export function sourceLabel(
   title: string,
   page: number | null | undefined,
   lang: SourceLabelLang,
+  collection?: string | null,
 ): string {
-  if (page == null || !Number.isFinite(page) || page < 1) return title;
-  return lang === "en" ? `${title} · p. ${page}` : `${title} · pág. ${page}`;
+  const named = collection ? `${title} · ${collection}` : title;
+  if (page == null || !Number.isFinite(page) || page < 1) return named;
+  return lang === "en" ? `${named} · p. ${page}` : `${named} · pág. ${page}`;
 }
 
 /**

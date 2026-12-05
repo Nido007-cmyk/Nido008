@@ -5,23 +5,29 @@
  */
 
 /**
- * Adaptive routing domain model - Phase 1 of docs/ADAPTIVE_ROUTING.md's build
- * plan. Pure types only, no behavior: the routing service (Phase 3) and
- * execution engine (Phase 4) build on these, but nothing here executes
- * anything. Intentionally scoped to just the domain vocabulary the plan asks
- * for in Phase 1 - RoutingContext/RoutingPlan/RoutingStep (Phase 3) and
- * ModelProfile (Phase 2) are defined alongside the systems that consume them,
- * not here.
+ * El vocabulario de tipos del enrutado adaptativo.
+ *
+ * Solo declaraciones: este fichero no contiene conducta.
+ * Lo consumen el clasificador, el planificador de rutas y
+ * el ejecutor, y su forma es el contrato entre ellos: la
+ * clase de tarea que el clasificador decide, el rol que el
+ * plan pide, el paso que el ejecutor corre y el veredicto
+ * que la verificación devuelve. Las capacidades de un
+ * modelo concreto viven aquí también, como dato curado a
+ * mano: nunca se infieren del nombre del fichero ni de su
+ * etiqueta comercial.
  */
 
 /**
- * What kind of task a query is, as classified before routing.
- * "greeting" is deliberately distinct from "chat" - pure social small talk
- * ("hi", "wake up!") vs. the broader chat fallback, which also catches real
- * informational requests phrased as commands ("Tell me about black holes")
- * that should still retrieve. "conversation" covers chit-chat that isn't
- * a greeting: jokes, questions about the assistant itself, the time, etc.
- * Both "greeting" and "conversation" are retrieval-irrelevant.
+ * La clase de tarea de una consulta, decidida antes de
+ * enrutar. «greeting» va aparte de «chat» a propósito: el
+ * saludo social puro no busca nada, mientras que el cajón
+ * de «chat» también recoge peticiones de información
+ * dichas como orden («cuéntame qué es un agujero negro»),
+ * que sí deben recuperar. «conversation» es la charla que
+ * no es saludo: bromas, preguntas sobre el propio
+ * asistente, la hora. Saludo y conversación no tocan la
+ * recuperación.
  */
 export type TaskType =
   | "greeting"
@@ -38,110 +44,134 @@ export type TaskType =
   | "unknown";
 
 /**
- * A conceptual role in a routing plan, not a specific model. Per
- * docs/ADAPTIVE_ROUTING.md §3/§13: this app can only hold one generation
- * context resident at a time, so a plan using multiple roles executes them
- * sequentially (load model for role A, run, unload, load model for role B),
- * paying a real model-switch cost each time - roles are a planning
- * abstraction, not a claim that multiple models run concurrently.
+ * Un papel dentro de un plan, no un modelo concreto. La
+ * app solo puede tener residente un contexto de
+ * generación a la vez, así que un plan con varios papeles
+ * los ejecuta en serie (cargar el modelo del papel A,
+ * correr, descargar, cargar el del B), pagando el coste
+ * real de cada cambio: el papel es una abstracción de
+ * planificación, no la promesa de modelos en paralelo.
  */
-export type ModelRole = "fast" | "general" | "reasoning" | "verifier" | "embedding";
+export type ModelRole =
+  | "fast"
+  | "general"
+  | "reasoning"
+  | "verifier"
+  | "embedding";
 
 /**
- * A named routing configuration a user picks (or customizes). Maps to
- * `settings.ts`'s persisted `routingPreset` field once Phase 2 adds it -
- * same JSON-settings pattern already used for theme/personality/language.
+ * La configuración de enrutado con nombre que la persona
+ * elige o ajusta. Se persiste en los ajustes con el mismo
+ * patrón JSON que el tema, la personalidad o el idioma.
  */
-export type RoutingPreset = "simple" | "balanced" | "research" | "custom";
+export type RoutingPreset =
+  | "simple"
+  | "balanced"
+  | "research"
+  | "custom";
 
-/** One stage in an execution plan (Phase 3's RoutingStep.type). */
-export type RoutingStepType = "classify" | "retrieve" | "generate" | "verify" | "synthesize";
+/** Una etapa de un plan de ejecución. */
+export type RoutingStepType =
+  | "classify"
+  | "retrieve"
+  | "generate"
+  | "verify"
+  | "synthesize";
 
 /**
- * Outcome of an optional verification step. Deliberately distinct from "the
- * answer is correct" - per the build plan, the router/verifier chooses and
- * checks an execution plan, it doesn't adjudicate truth. "uncertain" is a
- * real, expected outcome, not a bug - evidence-grounded verification on a
- * small on-device model often can't confirm or deny cleanly.
+ * El desenlace de un paso de verificación, cuando el plan
+ * lo trae. No significa «la respuesta es verdad»: el
+ * verificador comprueba el plan contra la evidencia, no
+ * juzga el mundo. «uncertain» es un desenlace real y
+ * esperado, no un fallo: con un modelo pequeño en el
+ * aparato, la verificación a menudo no puede confirmar ni
+ * negar con limpieza.
  */
-export type VerificationStatus = "not_run" | "passed" | "failed" | "uncertain" | "not_applicable";
+export type VerificationStatus =
+  | "not_run"
+  | "passed"
+  | "failed"
+  | "uncertain"
+  | "not_applicable";
 
 /**
- * What a specific model is actually good for - explicit, curated data, not
- * inferred from the model's filename or label. Per docs/ADAPTIVE_ROUTING.md
- * §1/§11: MODEL_CATALOG entries can have this hand-curated (same spirit as
- * CatalogItemCard's existing RAM-compatibility heuristic). All fields but
- * `roles` are optional and the type must stay resilient to a model with
- * none of them set - never claim a capability without a source for it.
+ * Para qué sirve de verdad un modelo concreto, como dato
+ * explícito y curado. Salvo `roles`, todo es opcional, y
+ * el tipo aguanta un modelo sin nada de esto declarado:
+ * una capacidad no se afirma sin una fuente que la
+ * sostenga.
  */
 export interface ModelCapabilities {
-  /** Which roles this model is curated/suitable for. Empty = not yet assessed, not "no roles". */
+  /** Los papeles para los que el modelo está curado. Vacío = aún no evaluado, no «ninguno». */
   roles: ModelRole[];
   supportsStructuredOutput?: boolean;
   supportsLongContext?: boolean;
   supportsToolLikeTasks?: boolean;
   /**
-   * Set true only for models confirmed to need (and whose GGUF embeds) a
-   * real chat/instruction template - the executor then builds a proper
-   * role-separated messages array (assembleChatMessages, src/rag/pure.ts)
-   * and lets llama.rn/llama.cpp apply the model's own jinja chat_template,
-   * instead of the app's hand-built "Question: ...\n\nAnswer:" completion
-   * shape (assemblePrompt). Absent/false is the safe default - it means
-   * "use the existing, long-standing prompt shape," so nothing changes for
-   * a model unless this is explicitly set. Never set for a model whose
-   * actual behavior under this hasn't been checked.
+   * Solo para modelos confirmados que necesitan (y cuyo
+   * GGUF incrusta) una plantilla de chat de verdad: el
+   * ejecutor construye entonces la lista de mensajes por
+   * papeles y deja que llama.cpp aplique la plantilla
+   * jinja del propio modelo, en vez de la forma de
+   * completado armada a mano. Ausente o falso es el
+   * defecto seguro: la forma de prompt de siempre, sin
+   * cambio alguno para ese modelo. Nunca se pone a un
+   * modelo cuya conducta con plantilla no se haya
+   * comprobado.
    */
   usesChatTemplate?: boolean;
   /**
-   * Set true for models whose embedded chat template THINKS by default
-   * (the Qwen3 family emits <think> blocks before answering). The engine
-   * (LlamaEngine) then passes llama.rn's `enable_thinking: false` on the
-   * messages/jinja path so the template injects an empty think block and
-   * the model answers directly, and strips any think block that still
-   * leaks into the final text. Absent/false = legacy behavior, byte
-   * identical native params. Only meaningful with usesChatTemplate.
+   * Para modelos cuya plantilla incrusta el pensamiento
+   * por defecto (la familia Qwen3 emite bloques <think>
+   * antes de responder): el motor pide a la vía de
+   * mensajes que lo apague, para que la plantilla inyecte
+   * el bloque vacío y el modelo responda directo, y retira
+   * cualquier bloque que aun así se cuele en el texto
+   * final. Ausente o falso, la conducta heredada, con los
+   * parámetros nativos idénticos. Solo tiene sentido con
+   * usesChatTemplate.
    */
   noThink?: boolean;
   /**
-   * Manufacturer sampling recipe for this model (its official
-   * generation_config / model card), applied by LlamaEngine as the
-   * layer UNDER the per-task presets: explicit caller values win,
-   * then the task preset, then these defaults. Exists because no task
-   * preset sets topK/topP at all, so without this layer the published
-   * recipes (Qwen top_p 0.8/top_k 20, LiquidAI temp 0.2/top_k 80,
-   * Google top_p 0.95/top_k 64) never reached the native call.
+   * La receta de muestreo del fabricante para este modelo
+   * (su generation_config oficial o su tarjeta), aplicada
+   * por el motor como capa BAJO los ajustes por tarea: lo
+   * que el llamador pide expresamente manda, luego el
+   * ajuste de la tarea, luego estos defectos. Existe
+   * porque ningún ajuste de tarea fija topK ni topP, y sin
+   * esta capa las recetas publicadas nunca llegaban a la
+   * llamada nativa.
    */
   sampling?: ModelSamplingDefaults;
   /**
-   * Set true for reasoning models whose chain-of-thought must NOT be
-   * disabled (noThink's opposite case): the engine strips the
-   * <think> block from the final settled text so history/memory and
-   * parsers see the answer, while the model keeps reasoning.
-   * (LFM2.5-8B-A1B: every answer opens with <think>, and its template
-   * has no off switch.)
+   * El caso contrario a noThink: modelos de razonamiento
+   * cuyo pensamiento NO debe apagarse. El motor retira el
+   * bloque <think> del texto final asentado, para que el
+   * historial, la memoria y los analizadores vean la
+   * respuesta, mientras el modelo sigue razonando por
+   * dentro.
    */
   stripReasoning?: boolean;
   /**
-   * Floor for the generation budget on final-answer paths (executor
-   * generate step, direct chat): reasoning models can spend the whole
-   * default 512 tokens thinking and leave no answer (measured in
-   * the reference project's device eval of LFM2.5: 4 of 17 answers
-   * never appeared).
-   * Deliberately-small structured budgets are unaffected — the floor
-   * only applies where a full answer is being produced.
+   * Suelo del presupuesto de generación en las vías de
+   * respuesta final: un modelo de razonamiento puede
+   * gastar entero el defecto pensando y no dejar
+   * respuesta. Los presupuestos estructurados, pequeños a
+   * propósito, no se tocan: el suelo solo aplica donde se
+   * está produciendo una respuesta completa.
    */
   minGenerationTokens?: number;
-  /** Rough working-set estimate, same approximation basis as LlamaEngine's own pre-flight RAM check. */
+  /** Estimación basta de memoria de trabajo, con la misma base de aproximación que la comprobación previa del motor. */
   estimatedMemoryMb?: number;
   /**
-   * Rough throughput estimate. Per the build plan: never invented - only
-   * set once there's real telemetry (src/services/telemetry.ts) or an
-   * explicit benchmark backing the number, absent otherwise.
+   * Estimación basta de velocidad. Nunca inventada: solo
+   * se declara cuando hay telemetría real o un banco
+   * explícito que la sostenga; sin eso, ausente.
    */
   estimatedTokensPerSecond?: number;
 }
 
-/** Manufacturer sampling defaults declared per catalog model. */
+/** Los defectos de muestreo que el fabricante declara para un modelo del catálogo. */
 export interface ModelSamplingDefaults {
   temperature?: number;
   topK?: number;

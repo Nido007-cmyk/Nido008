@@ -16,18 +16,18 @@ import {
 import type { RetrievedChunk } from "./retrieve.types.js";
 
 /**
- * Retrieval relevance tests. These exercise the FUSION/THRESHOLD MECHANICS
- * extracted into pure.ts — deterministic, native-module-free logic — using
- * synthetic scores, not real bge-small-en-v1.5 embeddings or FTS5 bm25
- * output. There's no on-device runtime available in this sandbox to
- * measure this corpus's actual score distribution for real queries like
- * "what is a black hole?" or "asdfghjkl qwerty", so these tests validate
- * that the CODE correctly implements the relevance policy it claims to
- * (raw-score floor before normalization; empty in -> empty out; a single
- * strong source isn't discarded) rather than asserting anything about real
- * embedding behavior. Hands-on verification of the specific example
- * queries in the request against the real model/corpus is a follow-up,
- * not something this sandbox can do.
+ * Relevance mechanics of retrieval, exercised end to end: the fusion
+ * and threshold logic that lives in pure.ts (deterministic, free of
+ * native modules) driven by synthetic scores. No real bge-small-en-v1.5
+ * embeddings and no FTS5 bm25 output take part: this sandbox has no
+ * on-device runtime, so the true score distribution of the corpus for
+ * queries such as "what is a black hole?" or "asdfghjkl qwerty" cannot
+ * be measured here. What this battery pins is that the code does what
+ * its declared relevance policy says (raw-score floor applied before
+ * normalization; empty input yields empty output; a single strong
+ * source is not thrown away), not anything about real embeddings.
+ * Running the named example queries against the real model and corpus
+ * on a device stays a follow-up that this sandbox cannot perform.
  */
 
 function chunk(id: string, score: number, matchType: RetrievedChunk["matchType"] = "lexical"): RetrievedChunk {
@@ -35,47 +35,47 @@ function chunk(id: string, score: number, matchType: RetrievedChunk["matchType"]
 }
 
 describe("filterByMinScore", () => {
-  it("excludes scores below the floor and keeps scores at or above it", () => {
+  it("drops scores under the floor and keeps those at or above it", () => {
     const chunks = [chunk("a", 0.9), chunk("b", 0.59), chunk("c", 0.60), chunk("d", 0.1)];
     const kept = filterByMinScore(chunks, MIN_SEMANTIC_SIMILARITY);
     expect(kept.map((c) => c.chunkId)).toEqual(["a", "c"]);
   });
 
-  it("returns empty when every score is below the floor — the 'gibberish query' case", () => {
-    // Simulates "asdfghjkl qwerty": semanticSearch's real cosine scores
-    // against genuine gibberish should all land well below 0.60 (a
-    // meaningful embedding needs some actual semantic content to match
-    // against) — this test proves the floor mechanics themselves correctly
-    // produce zero results when that's what upstream scoring reports,
-    // regardless of what the real numbers turn out to be.
+  it("returns an empty list when all scores sit below the floor (the gibberish-query case)", () => {
+    // Stands in for "asdfghjkl qwerty": the real cosine scores that
+    // semanticSearch returns for genuine gibberish should all land well
+    // below 0.60 (an embedding with any meaning needs actual semantic
+    // content to match against). This case pins the floor mechanics
+    // themselves: they must yield zero results when the scoring says so,
+    // whatever the real numbers turn out to be on a device.
     // BUG-2-2026-10-06: device evidence showed irrelevant content scoring
     // 0.49-0.55, so the floor was raised from 0.45 to 0.60.
     const chunks = [chunk("a", 0.2), chunk("b", 0.1), chunk("c", 0.05)];
     expect(filterByMinScore(chunks, MIN_SEMANTIC_SIMILARITY)).toEqual([]);
   });
 
-  it("does not discard a single weak-but-real match above the floor", () => {
-    // "a legitimate query with weak/partial wording" — a chunk barely
-    // above the floor must still survive, not be treated as noise just
-    // because it's not a strong match.
+  it("keeps a lone weak-but-real match that clears the floor", () => {
+    // The weak-wording case from the requirements: a chunk that barely
+    // clears the floor still counts as a match; it is not noise just
+    // because its score is not strong.
     const chunks = [chunk("a", 0.61)];
     expect(filterByMinScore(chunks, MIN_SEMANTIC_SIMILARITY)).toEqual([chunk("a", 0.61)]);
   });
 });
 
 describe("fuseRetrievalResults", () => {
-  it("returns empty when both sources have nothing — never forces a top-K of near-random matches", () => {
-    // Direct regression for the "no arbitrary corpus padding" requirement:
-    // if lexicalSearch's exact-phrase gate and semanticSearch's
-    // MIN_SEMANTIC_SIMILARITY floor both correctly report nothing, fusion
-    // must not synthesize a result out of nothing to fill topK.
+  it("returns empty when both sources have nothing, and never pads top-K with near-random matches", () => {
+    // Regression pinned to the no-arbitrary-corpus-padding requirement:
+    // when the exact-phrase gate of lexicalSearch and the
+    // MIN_SEMANTIC_SIMILARITY floor of semanticSearch both report
+    // nothing, fusion must not invent a result to fill topK.
     expect(fuseRetrievalResults([], [], 6)).toEqual([]);
   });
 
-  it("surfaces a single-source match rather than discarding it for lacking corroboration", () => {
-    // "a legitimate query with weak/partial wording" — e.g. an exact
-    // lexical phrase hit with no semantic corroboration (or vice versa)
-    // must not be silently dropped just because only one source found it.
+  it("keeps a match that only one source found instead of dropping it for lacking corroboration", () => {
+    // The weak-wording case again, from the other side: an exact
+    // lexical phrase hit with no semantic corroboration (or the reverse)
+    // must survive even though only one source reported it.
     const lexicalOnly = [chunk("a", 3.2, "lexical")];
     const result = fuseRetrievalResults(lexicalOnly, [], 6);
     expect(result).toHaveLength(1);
@@ -83,7 +83,7 @@ describe("fuseRetrievalResults", () => {
     expect(result[0].matchType).toBe("lexical");
   });
 
-  it("promotes a chunk found by both sources to hybrid and ranks it above single-source matches", () => {
+  it("marks a chunk both sources found as hybrid and ranks it above single-source matches", () => {
     const agreed = chunk("a", 3.0, "lexical");
     const agreedSemantic = { ...chunk("a", 0.8, "semantic") };
     const onlyLexical = chunk("b", 2.0, "lexical");
@@ -93,13 +93,13 @@ describe("fuseRetrievalResults", () => {
     expect(result[0].score).toBeGreaterThan(result[1].score);
   });
 
-  it("respects topK even when both sources contribute more results than that", () => {
+  it("honors topK even when the two sources together offer more than topK", () => {
     const lexical = Array.from({ length: 8 }, (_, i) => chunk(`l${i}`, 8 - i, "lexical"));
     const semantic = Array.from({ length: 8 }, (_, i) => chunk(`s${i}`, 0.9 - i * 0.01, "semantic"));
     expect(fuseRetrievalResults(lexical, semantic, 6)).toHaveLength(6);
   });
 
-  it("weights lexical and semantic contributions as configured, not just 50/50 by default", () => {
+  it("applies the configured lexical and semantic weights instead of a fixed 50/50 split", () => {
     const lexicalOnly = [chunk("a", 3.2, "lexical")];
     const semanticOnly = [chunk("b", 0.9, "semantic")];
     const semanticFavored = fuseRetrievalResults(lexicalOnly, semanticOnly, 6, { lexical: 0.2, semantic: 0.8 });
@@ -108,13 +108,13 @@ describe("fuseRetrievalResults", () => {
     );
   });
 
-  it("is deterministic: identical inputs always produce an identical ranking", () => {
+  it("ranks deterministically: the same inputs always yield the same order", () => {
     const lexical = [chunk("a", 2.5, "lexical"), chunk("b", 1.1, "lexical")];
     const semantic = [chunk("b", 0.7, "semantic"), chunk("c", 0.5, "semantic")];
     expect(fuseRetrievalResults(lexical, semantic, 6)).toEqual(fuseRetrievalResults(lexical, semantic, 6));
   });
 
-  it("keeps at most two chunks per article, so a second topic isn't crowded out", () => {
+  it("caps the take at two chunks per article so a second topic keeps its room", () => {
     // T-05 (P-07): el cupo se indexa por docId (el documento), no
     // por título; el fixture modela la producción, donde los trozos
     // de un artículo comparten docId (seedCorpus: doc.id; packs:

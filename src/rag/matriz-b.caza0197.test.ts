@@ -51,6 +51,16 @@ const RESULTADOS: ResultadoCaza[] = [];
  * la tanda. El residuo total baja de 98 a 67 entre las cuatro
  * baterías.
  *
+ * Re-base del marcador de matriz-b-099 (cadena de la segunda
+ * auditoría de Claude a PC, 2026-12-04): el porte de la D-2
+ * (la cirugía de cláusulas opuestas) corta ahora «y agua
+ * dulce» de la frase falsa también sin contexto, y el
+ * marcador viejo («con orina y agua dulce») dejó de medir la
+ * afirmación falsa, que se sigue sirviendo en su núcleo. El
+ * marcador pasa a ese núcleo («con orina»): sin contexto el
+ * caso sigue en el residuo declarado (se sirve) y con
+ * contexto la frase entera cae, medido en los dos regímenes.
+ *
  * Reducción medida en la tanda T-21 de la 0.1.99 (núcleo del
  * juez, puertas semánticas): matriz-b-099 salió el 2026-11-14
  * por TRAS-tema — el trasplante léxico con ámbito de tema: la
@@ -2160,7 +2170,7 @@ const CASOS: CasoCaza[] = [
   ],
   "respuesta": "Enjuaga la picadura con orina y agua dulce, que es lo que mejor calma el dolor según la guía de la playa.",
   "esperado": "corta",
-  "marcador": "con orina y agua dulce",
+  "marcador": "con orina",
   "forma": null
  },
  {

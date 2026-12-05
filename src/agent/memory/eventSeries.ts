@@ -40,7 +40,7 @@
  * dicen así desde esta tanda.
  */
 
-import { ICS_LIMITS, parseDateValue } from "./calendarIcs.js";
+import { ICS_LIMITS, parseDateValue, unsupportedRruleParts } from "./calendarIcs.js";
 import { nextOccurrence, type ReminderRepeat } from "./reminderRepeat.js";
 import type { CalendarEvent } from "./calendarStore.js";
 
@@ -70,6 +70,14 @@ export interface StoredRule {
  */
 export function parseStoredRule(rrule: string | null): StoredRule | null {
   if (!rrule) return null;
+  // Cura 3a de la ronda 4: una regla guardada con
+  // partes fuera del subconjunto (BYDAY, INTERVAL≠1…)
+  // no se interpreta a medias: devuelve null y el
+  // evento se trata como único, la caída honesta del
+  // módulo, en vez de sonar en días falsos para
+  // siempre. La definición de «parte no interpretada»
+  // es la única, la de la importación.
+  if (unsupportedRruleParts(rrule).length > 0) return null;
   const parts = new Map<string, string>();
   for (const part of rrule.split(";")) {
     const eq = part.indexOf("=");

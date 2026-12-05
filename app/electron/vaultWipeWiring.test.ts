@@ -56,6 +56,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   rmSync,
   writeFileSync,
@@ -76,6 +77,7 @@ vi.mock("electron", () => ({
     getPath: (_name: string) => harness.userData,
     getAppPath: () => harness.userData,
     getVersion: () => "0.1.0",
+    getLocale: () => "es",
     on: () => undefined,
     relaunch: () => {
       harness.relaunched += 1;
@@ -272,6 +274,15 @@ describe("Superficies de bóveda · borrar todo por la superficie (PAQ-2)", () =
     expect(boot2.vault?.unlocked).toBe(true);
   });
 
+  it("cargo 4 · P-B2: guarda — tras el borrado bueno y la bóveda nueva, la foto no sirve desenlace", HEAVY, async () => {
+    type BootOutcome = BootReply & {
+      surgeryOutcome?: { gesture: string; reason: string } | null;
+    };
+    const boot = await call<BootOutcome>("nido:bootstrap");
+    expect(boot.vault?.unlocked).toBe(true);
+    expect(boot.surgeryOutcome ?? null).toBeNull();
+  });
+
   it("un punto que no se puede borrar: wipe-incomplete con su nombre, el marcador queda puesto y la recuperación de arranque lo completa", HEAVY, async () => {
     // Mini-escena sobre la bóveda nueva del caso anterior.
     await memoryStore.saveNote({ title: "nota-del-incompleto", body: "queda a medias" });
@@ -304,5 +315,51 @@ describe("Superficies de bóveda · borrar todo por la superficie (PAQ-2)", () =
     // el estado de un primer día, no un resto del borrado.
     expect(censusPresent()).toEqual(["models"]);
     expect(readdirSync(path.join(harness.userData, "models"))).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ronda 13 · H-7: la letra del borrado nombra a los supervivientes.
+// Gobierno: PREP-CURAS-CAZA-POST-E12-13.md §8. La conducta del
+// borrado es la de la escena de arriba; aquí se cobra la letra
+// servida en la confirmación (pcSurface.vaultWipeBody ×3): nombra
+// la copia .nidbackup y las exportaciones de la carpeta de
+// descargas, que el borrado no toca, sin prometer de más, y
+// conserva el censo y la irreversibilidad de hoy.
+// ---------------------------------------------------------------------------
+
+function wipeBody(lang: string): string {
+  const parsed = JSON.parse(
+    readFileSync(path.join(process.cwd(), "src", "i18n", "locales", `${lang}.json`), "utf8"),
+  ) as { pcSurface: Record<string, string> };
+  return parsed.pcSurface.vaultWipeBody;
+}
+
+describe("la letra del borrado nombra a los supervivientes (ronda 13, H-7)", () => {
+  it("el cuerpo nombra la copia .nidbackup y la carpeta de descargas en los tres idiomas", () => {
+    const downloadsWord: Record<string, string> = {
+      es: "Descargas",
+      en: "Downloads",
+      pt: "Downloads",
+    };
+    for (const lang of ["es", "en", "pt"] as const) {
+      const body = wipeBody(lang);
+      expect(body).toContain(".nidbackup");
+      expect(body).toContain(downloadsWord[lang]);
+    }
+  });
+
+  it("guarda: el censo y la irreversibilidad de la letra quedan intactos", () => {
+    const fragments: Record<string, string[]> = {
+      es: ["conversaciones", "modelos descargados", "No se puede deshacer."],
+      en: ["conversations", "downloaded models", "cannot be undone"],
+      pt: ["conversas", "modelos baixados", "Não dá para desfazer."],
+    };
+    for (const lang of ["es", "en", "pt"] as const) {
+      const body = wipeBody(lang);
+      for (const fragment of fragments[lang]) {
+        expect(body).toContain(fragment);
+      }
+    }
   });
 });

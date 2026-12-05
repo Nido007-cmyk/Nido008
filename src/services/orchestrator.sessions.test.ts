@@ -52,16 +52,26 @@ const script = vi.hoisted(() => ({
   contrastCalls: 0,
   passPrompts: [] as string[],
   synthCalls: 0,
+  // La clave del modelo «cargado» que la corrida lee al
+  // firmar sus fotos y su recibo (curas 4 y 5 de la ronda
+  // 8: los ganchos levantan la parada dentro de la etapa
+  // nombrada, y la clave cambia entre días).
+  modelKey: "modelo-a",
+  contrastHook: null as null | (() => void),
+  passNeedle: null as string | null,
+  passHook: null as null | (() => void),
 }));
 
 vi.mock("../inference/LlamaEngine.js", () => ({
   llamaEngine: {
     hasEmbeddedChatTemplate: () => true,
     countTokens: (text: string) => Math.max(1, Math.round(text.length / 4)),
+    getModelInfo: () => ({ filename: script.modelKey }),
     generate: async (args: { prompt?: string; messages?: unknown }) => {
       const p = args.prompt ?? JSON.stringify(args.messages ?? "");
       if (p.includes("You are reviewing the perspectives")) {
         script.contrastCalls += 1;
+        script.contrastHook?.();
         return script.contrastJson;
       }
       if (p.includes("synthesizing multiple research perspectives")) {
@@ -69,6 +79,7 @@ vi.mock("../inference/LlamaEngine.js", () => ({
         return SYNTHESIS;
       }
       script.passPrompts.push(p);
+      if (script.passNeedle && p.includes(script.passNeedle)) script.passHook?.();
       if (p.includes(SQ_SLOPE)) return SUPPORTED_SLOPE;
       if (p.includes(SQ_ARCADE)) return SUPPORTED_ARCADE;
       if (p.includes(SQ_GAP)) return SUPPORTED_ARCADE;
@@ -102,6 +113,10 @@ function reset(contrastJson = "") {
   script.contrastCalls = 0;
   script.passPrompts = [];
   script.synthCalls = 0;
+  script.modelKey = "modelo-a";
+  script.contrastHook = null;
+  script.passNeedle = null;
+  script.passHook = null;
   retrieval.byQuestion = new Map([
     [SQ_SLOPE, [AQ]],
     [SQ_ARCADE, [ARC]],
@@ -212,5 +227,133 @@ describe("E10 paso 6 · el contraste cerrado no se repite", () => {
     expect(resumedPassPrompts.filter((p) => p.includes(SQ_GAP)).length).toBe(1);
     expect(resumedPassPrompts.some((p) => p.includes(SQ_SLOPE))).toBe(false);
     expect(resumed.answer).toBe(whole.answer);
+  });
+});
+
+describe("la parada se consulta en el tramo del contraste (cura 4 de la ronda 8)", () => {
+  it("parar durante el contraste: vuelve parada, sin síntesis, y la última foto es la de pasadas", async () => {
+    reset(JSON.stringify({ conflicts: [], duplicates: [], gaps: [] }));
+    const saved: ResearchSessionSnapshot[] = [];
+    let stop = false;
+    script.contrastHook = () => {
+      stop = true;
+    };
+    const result = await runDeepResearch(Q, undefined, undefined, 2000, undefined, undefined, () => stop, "en", {
+      plan: PLAN,
+      contrast: true,
+      session: { onStageClosed: (s) => void saved.push(structuredClone(s)) },
+    });
+    expect(result.stopped).toBe(true);
+    expect(script.synthCalls).toBe(0);
+    expect(saved.map((s) => s.stage)).toEqual(["plan", "passes", "passes"]);
+  });
+
+  it("parar durante una pasada de la ronda de huecos: vuelve parada, sin síntesis, y la foto es la del contraste con la ronda usada", async () => {
+    reset(
+      JSON.stringify({
+        conflicts: [],
+        duplicates: [],
+        gaps: [{ topic: "standing aqueducts", question: SQ_GAP }],
+      }),
+    );
+    const saved: ResearchSessionSnapshot[] = [];
+    let stop = false;
+    script.passNeedle = SQ_GAP;
+    script.passHook = () => {
+      stop = true;
+    };
+    const result = await runDeepResearch(Q, undefined, undefined, 2000, undefined, undefined, () => stop, "en", {
+      plan: PLAN,
+      contrast: true,
+      budgetOverride: RESEARCH_BUDGETS["16"],
+      session: { onStageClosed: (s) => void saved.push(structuredClone(s)) },
+    });
+    expect(result.stopped).toBe(true);
+    expect(script.synthCalls).toBe(0);
+    const last = saved[saved.length - 1];
+    expect(last.stage).toBe("contrast");
+    expect(last.gapRoundUsed).toBe(true);
+  });
+
+  it("guarda: sin parada, la corrida con contraste y ronda termina en «done» con su respuesta entera", async () => {
+    reset(
+      JSON.stringify({
+        conflicts: [],
+        duplicates: [],
+        gaps: [{ topic: "standing aqueducts", question: SQ_GAP }],
+      }),
+    );
+    const saved: ResearchSessionSnapshot[] = [];
+    const result = await runDeepResearch(Q, undefined, undefined, 2000, undefined, undefined, undefined, "en", {
+      plan: PLAN,
+      contrast: true,
+      budgetOverride: RESEARCH_BUDGETS["16"],
+      session: { onStageClosed: (s) => void saved.push(structuredClone(s)) },
+    });
+    expect(result.stopped).toBeFalsy();
+    expect(result.answer).toBe(SYNTHESIS);
+    expect(saved[saved.length - 1].stage).toBe("done");
+  });
+});
+
+describe("la foto aprende las cifras y los modelos (cura 5 de la ronda 8)", () => {
+  /** Corre el día 1 hasta la parada tras la primera pasada y devuelve sus fotos. */
+  async function dayOne(): Promise<{ saved: ResearchSessionSnapshot[] }> {
+    const saved: ResearchSessionSnapshot[] = [];
+    let checks = 0;
+    await runDeepResearch(Q, undefined, undefined, 2000, undefined, undefined, () => ++checks >= 2, "en", {
+      plan: PLAN,
+      session: { onStageClosed: (s) => void saved.push(structuredClone(s)) },
+    });
+    return { saved };
+  }
+
+  it("dos días y dos modelos: el recibo suma los dos días y nombra al modelo anterior", async () => {
+    reset();
+    const { saved } = await dayOne();
+    const last = saved[saved.length - 1];
+    expect(last.stage).toBe("passes");
+    // La foto del día 1 ya trae sus cifras y su modelo.
+    expect(last.stageStats?.map((s) => s.stage)).toEqual(["decompose", "pass"]);
+    expect(last.stageStats?.[1].tokens).toBeGreaterThan(0);
+    expect(last.modelKeys).toEqual(["modelo-a"]);
+
+    script.modelKey = "modelo-b";
+    const resumed = await runDeepResearch(Q, undefined, undefined, 2000, undefined, undefined, undefined, "en", {
+      plan: PLAN,
+      session: { resume: last },
+    });
+    expect(resumed.receipt?.run.model).toBe("modelo-b");
+    expect(resumed.receipt?.run.priorModels).toEqual(["modelo-a"]);
+    // Las etapas del día 1 conservan sus tokens, y los
+    // totales son la suma de los dos días.
+    expect(resumed.receipt?.run.stages.map((s) => s.stage)).toEqual([
+      "decompose",
+      "pass",
+      "pass",
+      "synthesis",
+    ]);
+    expect(resumed.receipt?.run.stages[1].tokens).toBe(last.stageStats?.[1].tokens);
+    expect(resumed.receipt?.run.totalTokens).toBe(
+      resumed.receipt?.run.stages.reduce((n, s) => n + s.tokens, 0),
+    );
+  });
+
+  it("dos días y el mismo modelo: la lista de anteriores queda vacía", async () => {
+    reset();
+    const { saved } = await dayOne();
+    const last = saved[saved.length - 1];
+    const resumed = await runDeepResearch(Q, undefined, undefined, 2000, undefined, undefined, undefined, "en", {
+      plan: PLAN,
+      session: { resume: last },
+    });
+    expect(resumed.receipt?.run.model).toBe("modelo-a");
+    expect(resumed.receipt?.run.priorModels).toEqual([]);
+    expect(resumed.receipt?.run.stages.map((s) => s.stage)).toEqual([
+      "decompose",
+      "pass",
+      "pass",
+      "synthesis",
+    ]);
   });
 });

@@ -35,13 +35,35 @@
     --bg: #F7F5F0;
     --card: #FFFFFF;
     --raised: #F0EDE6;
+    --surface: #F0EDE6;
     --text: #1E241D;
     --muted: #5C665C;
     --accent: #4A6B4F;
     --accent-ink: #FFFFFF;
+    --accent-soft: #E3EAE0;
     --amber: #B07C2A;
+    --amber-ink: #8A5F14;
     --danger: #B3442F;
+    --danger-ink: #FFFFFF;
     --border: #E3E0D6;
+    /* La escala de espaciado cerrada que la cabecera declara:
+       una sola vez en :root, sin tema. */
+    --sp-1: 4px;
+    --sp-2: 8px;
+    --sp-3: 16px;
+    --sp-4: 24px;
+    --sp-5: 32px;
+    --sp-6: 48px;
+    /* Los tokens de movimiento de §7.3 (transiciones
+       sobrias): una sola vez en :root, sin tema, como la
+       escala. 120 ms el hover y los fondos, 200 ms abrir y
+       cerrar superficies, 240 ms el techo que la batería
+       hace cumplir (nadie lo consume pintando) y la curva
+       única de desaceleración suave. */
+    --motion-hover: 120ms;
+    --motion-surface: 200ms;
+    --motion-ceiling: 240ms;
+    --motion-curve: ease-out;
     --nido-ink: #1A201A;
     --nido-gold: #A87F2B;
     --lifted: 0 8px 24px rgba(30, 36, 29, 0.08);
@@ -53,12 +75,16 @@
     --bg: #10140F;
     --card: #1A2019;
     --raised: #232B21;
+    --surface: #232B21;
     --text: #EDEBE3;
     --muted: #A8B3A4;
     --accent: #9DBE8C;
     --accent-ink: #10140F;
+    --accent-soft: #263420;
     --amber: #E0B25F;
+    --amber-ink: #E0B25F;
     --danger: #D9705A;
+    --danger-ink: #10140F;
     --border: #2C362A;
     --nido-ink: #F7F5F0;
     --nido-gold: #E8C56B;
@@ -116,6 +142,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:fo
     outline-offset: 2px;
 }
 
+/* Paridad con el móvil (0.1.118 p1): la pulsación se ve.
+   Solo visual: no toca el gesto ni el foco. */
+button:active {
+    opacity: 0.85;
+}
+
 input, textarea, select {
     font: inherit;
     color: var(--text);
@@ -141,6 +173,29 @@ input, textarea, select {
     padding: 16px;
     gap: 8px;
     position: relative;
+    /* §7.3: el pliegue y el despliegue corren 200 ms sobre
+       el ancho, con la curva única. UI-16: el desplazamiento
+       del cajón en el régimen estrecho corre sobre la misma
+       cadena; fuera de ese régimen el transform no cambia
+       nunca y la declaración es inerte. */
+    transition: width var(--motion-surface) var(--motion-curve), transform var(--motion-surface) var(--motion-curve);
+}
+
+/* Durante el arrastre del borde el ancho sigue al ratón sin
+   goma: la raíz lleva la clase y la transición se suprime,
+   el mismo patrón de apagado que el bloque de movimiento
+   reducido, aplicado como mecanismo en otro instante. */
+:root.dragging-sidebar .sidebar {
+    transition: none;
+}
+
+/* §7.3: el cambio de tema es un solo paso. Mientras la raíz
+   lleva la clase (el efecto la pone antes de fijar
+   data-theme y la retira tras el siguiente pintado), toda
+   transición queda suprimida para que los fondos con hover
+   no animen su cambio de tema durante 120 ms. */
+:root.theme-switching * {
+    transition: none !important;
 }
 
 .sidebar.rail {
@@ -208,6 +263,7 @@ input, textarea, select {
     padding: 8px;
     border-radius: 8px;
     color: var(--text);
+    transition: background-color var(--motion-hover) var(--motion-curve);
 }
 
 .nav-item:hover {
@@ -232,7 +288,6 @@ input, textarea, select {
 
 .recents-title {
     font-size: 0.75em;
-    text-transform: uppercase;
     letter-spacing: 0.08em;
     color: var(--muted);
     padding: 0 8px;
@@ -246,6 +301,7 @@ input, textarea, select {
     border-radius: 8px;
     width: 100%;
     text-align: left;
+    transition: background-color var(--motion-hover) var(--motion-curve);
 }
 
 .recent-item:hover {
@@ -254,6 +310,19 @@ input, textarea, select {
 
 .recent-item.active {
     background: var(--raised);
+}
+
+/* §4.3: confirmada la explicación llana, la fila sale con
+   la transición (fundido y cierre de su altura en los
+   200 ms de superficie) y el borrado real llega al
+   cumplirse. */
+.recent-item.leaving {
+    opacity: 0;
+    height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    overflow: hidden;
+    transition: opacity var(--motion-surface) var(--motion-curve), height var(--motion-surface) var(--motion-curve), padding-top var(--motion-surface) var(--motion-curve), padding-bottom var(--motion-surface) var(--motion-curve);
 }
 
 .recent-item .recent-title {
@@ -374,6 +443,7 @@ input, textarea, select {
     font-size: 0.8em;
     margin: 0 4px 4px 0;
     cursor: pointer;
+    transition: border-color var(--motion-hover) var(--motion-curve);
 }
 
 .source-chip:hover {
@@ -387,6 +457,55 @@ input, textarea, select {
     font-size: 0.78em;
     color: var(--muted);
     flex-wrap: wrap;
+}
+
+/* UI-3: las clases que el renderizador ya usaba y la hoja
+   no definía, con la forma de la casa. La guarda de la
+   hoja (stylesheetGuard) las cobra desde T-UI-A. */
+.read-btn {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    color: var(--muted);
+}
+
+.read-btn:hover, .read-btn:focus-visible {
+    color: var(--accent);
+}
+
+.muted {
+    color: var(--muted);
+}
+
+.row-block {
+    background: var(--surface);
+    border-radius: 12px;
+    padding: var(--sp-2) var(--sp-3);
+}
+
+.danger-ghost {
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+.danger-ghost:hover {
+    background: var(--surface);
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
 }
 
 .context-note {
@@ -428,6 +547,7 @@ input, textarea, select {
     background: var(--card);
     color: var(--text);
     font-weight: 600;
+    transition: border-color var(--motion-hover) var(--motion-curve);
 }
 
 .btn:hover {
@@ -442,7 +562,7 @@ input, textarea, select {
 
 .btn.danger {
     background: var(--danger);
-    color: #FFFFFF;
+    color: var(--danger-ink);
     border-color: var(--danger);
 }
 
@@ -489,7 +609,7 @@ input, textarea, select {
     align-items: center;
     gap: 8px;
     background: var(--danger);
-    color: #FFFFFF;
+    color: var(--danger-ink);
     border-radius: 999px;
     padding: 8px 16px;
     font-weight: 700;
@@ -542,6 +662,7 @@ input, textarea, select {
     gap: 4px;
     align-items: center;
     color: var(--muted);
+    transition: background-color var(--motion-hover) var(--motion-curve), border-color var(--motion-hover) var(--motion-curve), color var(--motion-hover) var(--motion-curve);
 }
 
 .chip-toggle.on {
@@ -568,6 +689,15 @@ input, textarea, select {
     color: #FFFFFF;
 }
 
+/* UI-2: el disco dictando se distingue del de enviar en los
+   dos temas: fondo ámbar y la pulsación sobria de la casa.
+   El glifo conserva la tinta del disco (--accent-ink):
+   oscura en noche, donde el ámbar es claro. */
+.send-box.voice.on {
+    background: var(--amber);
+    animation: nido-pulse 1.2s ease-in-out infinite;
+}
+
 .ideas-row {
     display: flex;
     gap: 8px;
@@ -582,6 +712,7 @@ input, textarea, select {
     border-radius: 999px;
     padding: 8px 16px;
     font-size: 0.88em;
+    transition: border-color var(--motion-hover) var(--motion-curve);
 }
 
 .idea-chip:hover {
@@ -602,13 +733,25 @@ input, textarea, select {
     align-items: center;
     justify-content: center;
     z-index: 5;
+    /* §7.3: el botón queda montado y entra y sale con los
+       200 ms de las superficies: fundido y desplazamiento
+       corto, sin escala. La visibilidad cambia tras la
+       transición para que la salida se vea entera. */
+    transition: opacity var(--motion-surface) var(--motion-curve), transform var(--motion-surface) var(--motion-curve), visibility var(--motion-surface) var(--motion-curve);
+}
+
+.go-end.is-hidden {
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    visibility: hidden;
 }
 
 /* ---------- El panel de fuentes (S-4) ---------- */
 
 .sources-panel {
     flex: 0 0 auto;
-    width: 340px;
+    width: var(--sources-panel-width, 360px);
     border-left: 1px solid var(--border);
     background: var(--card);
     padding: 16px;
@@ -616,11 +759,88 @@ input, textarea, select {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    position: relative;
+    /* §7.3 y §1.4: entra desde la derecha con desplazamiento
+       y fundido, y el ancho crece desde 0 para que la columna
+       de conversación se recentre sin salto. El ancho NO
+       lleva transition: su movimiento es este keyframe y la
+       clase de salida, para que el arrastre de su borde no
+       pelee con ninguna transición. */
+    animation: panel-in var(--motion-surface) var(--motion-curve);
+}
+
+@keyframes panel-in {
+    from {
+        width: 0;
+        opacity: 0;
+        transform: translateX(24px);
+    }
+    to {
+        width: var(--sources-panel-width, 360px);
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+/* La salida es la misma forma al revés: la vista fija la
+   clase al cerrar y el vaciado llega al cumplirse los
+   200 ms. */
+.sources-panel.leaving {
+    animation: panel-out var(--motion-surface) var(--motion-curve) forwards;
+}
+
+@keyframes panel-out {
+    from {
+        width: var(--sources-panel-width, 360px);
+        opacity: 1;
+        transform: translateX(0);
+    }
+    to {
+        width: 0;
+        opacity: 0;
+        transform: translateX(24px);
+    }
+}
+
+/* T-UI-B (UI-6): la cabecera del panel en su forma
+   sellada: 48 de alto, el título a 14/20 en una línea
+   con elipsis y el botón de cerrar a 32×32. */
+.sources-panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    height: 48px;
+    flex: 0 0 auto;
+    gap: 8px;
 }
 
 .sources-panel h3 {
     margin: 0;
-    font-size: 1em;
+    font-size: 14px;
+    line-height: 20px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sources-panel .panel-close {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* T-UI-B (UI-6): el tirador del borde del panel, el
+   mismo gesto que el de la barra lateral. */
+.sources-resizer {
+    position: absolute;
+    top: 0;
+    left: -3px;
+    width: 6px;
+    height: 100%;
+    cursor: col-resize;
 }
 
 .sources-panel .passage {
@@ -633,7 +853,7 @@ input, textarea, select {
 }
 
 .sources-panel .truncated-note {
-    color: var(--amber);
+    color: var(--muted);
     font-size: 0.8em;
 }
 
@@ -667,9 +887,45 @@ input, textarea, select {
     margin: 0;
 }
 
+/* AJ-1: la tarjeta del país elegido en la vista de
+   Emergencia: el primer número en grande y el resto como
+   texto, con su fuente y la línea de marcar desde el
+   teléfono. Ningún número es botón ni enlace. */
+.emergency-card {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.emergency-first {
+    font-size: 1.7em;
+    font-weight: 700;
+    margin: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+}
+
+.emergency-first-label {
+    font-size: 0.45em;
+    font-weight: 400;
+    color: var(--muted);
+}
+
+.emergency-number {
+    margin: 0;
+}
+
+.emergency-source {
+    margin: 0;
+    font-size: 0.85em;
+    color: var(--muted);
+}
+
 .section-label {
     font-size: 0.75em;
-    text-transform: uppercase;
     letter-spacing: 0.08em;
     color: var(--muted);
 }
@@ -781,6 +1037,7 @@ input, textarea, select {
     cursor: pointer;
     text-align: left;
     width: 100%;
+    transition: border-color var(--motion-hover) var(--motion-curve);
 }
 
 .lib-docs-item.selected {
@@ -822,6 +1079,13 @@ input, textarea, select {
     justify-content: center;
     padding-top: 96px;
     z-index: 40;
+    /* §7.3: el velo entra con su fundido de 200 ms. */
+    animation: veil-in var(--motion-surface) var(--motion-curve);
+}
+
+@keyframes veil-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
 }
 
 .palette {
@@ -836,6 +1100,20 @@ input, textarea, select {
     gap: 8px;
     max-height: 60vh;
     overflow-y: auto;
+    /* §7.3 y §4.5: la hoja entra con desplazamiento corto
+       y fundido combinados, 200 ms y la curva única. */
+    animation: sheet-in var(--motion-surface) var(--motion-curve);
+}
+
+@keyframes sheet-in {
+    from {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 .palette input {
@@ -854,6 +1132,7 @@ input, textarea, select {
     display: flex;
     gap: 8px;
     align-items: center;
+    transition: background-color var(--motion-hover) var(--motion-curve);
 }
 
 .palette-item:hover {
@@ -879,6 +1158,7 @@ input, textarea, select {
     padding: 16px 20px;
     max-height: 70vh;
     overflow-y: auto;
+    animation: sheet-in var(--motion-surface) var(--motion-curve);
 }
 
 .shortcut-sheet-head {
@@ -978,6 +1258,13 @@ input, textarea, select {
     padding: 0 2px;
 }
 
+/* Ronda 10, cura 7: la nota del trato de la imagen dentro
+   de su ficha (solo se leerá su texto), en voz baja. */
+.attachment-chip-note {
+    color: var(--muted);
+    font-size: 12px;
+}
+
 .drop-note {
     color: var(--danger);
     font-size: 13px;
@@ -1027,10 +1314,59 @@ input, textarea, select {
     text-align: left;
     cursor: pointer;
     color: var(--text);
+    transition: background-color var(--motion-hover) var(--motion-curve);
 }
 
 .export-menu button:hover {
     background: var(--raised);
+}
+
+/* Press: la fila de la cara del documento, sobre las
+   salidas del menú de exportar. La cara recordada se
+   marca con su botón en el color de acento. */
+.export-face-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.export-face-row button {
+    padding: 2px 8px;
+    text-align: center;
+}
+
+.export-face-row button.face-on {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+/* Editar respuestas: el editor en línea que sustituye
+   a la burbuja mientras se corrige la respuesta. */
+.edit-answer-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.edit-answer-box textarea {
+    font: inherit;
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+    resize: vertical;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.edit-answer-actions {
+    display: flex;
+    gap: 6px;
 }
 
 .export-note {
@@ -1107,7 +1443,32 @@ input, textarea, select {
     font-size: 0.9em;
 }
 
+/* T-UI-C (UI-15): la voz de fallo de una vista que no
+   es la bóveda; la clase de la bóveda ya no se pide
+   prestada fuera de ella. */
+.view-notice {
+    color: var(--danger);
+    font-size: 0.9em;
+}
+
 /* ---------- Régimen medio y movimiento reducido ---------- */
+
+/* UI-6 (DISENO-PC §4.1): en régimen ancho, la ficha del
+   gestor de modelos va al lado de la lista, no debajo de
+   la lista entera. Fuera de este bloque no existe ninguna
+   regla de la rejilla: bajo 1.200 px, la forma de siempre,
+   la ficha tras la lista en el flujo. */
+@media (min-width: 1200px) {
+    .models-column { max-width: 1180px; }
+    .models-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 400px;
+        gap: 16px;
+        align-items: start;
+    }
+    .models-grid > .card { min-width: 0; }
+    .models-grid .model-detail { position: sticky; top: 0; }
+}
 
 @media (max-width: 1199px) {
     /* El régimen medio de DISENO-PC §8.1 (800 a 1199 px): la barra
@@ -1139,7 +1500,9 @@ input, textarea, select {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .phase-dots span {
+    /* El pulso se detiene entero: sus dos consumidores, el
+       punto «generando» y el disco dictando. */
+    .phase-dots span, .send-box.voice.on {
         animation: none;
     }
 
@@ -1162,15 +1525,39 @@ input, textarea, select {
 .model-row-title { display: flex; align-items: center; gap: var(--sp-2); font-weight: 600; }
 .model-row-meta { color: var(--muted); font-size: 13px; }
 .model-row-note { color: var(--muted); font-size: 13px; }
-.model-row-error { color: var(--danger, #b3402e); font-size: 13px; }
+.model-row-error { color: var(--danger); font-size: 13px; }
 .fit-badge { align-self: flex-start; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); }
 .fit-green { color: var(--accent); border-color: var(--accent); }
-.fit-yellow { color: #9a6b12; border-color: #9a6b12; }
-.fit-red { color: var(--danger, #b3402e); border-color: var(--danger, #b3402e); }
+.fit-yellow { color: var(--amber-ink); border-color: var(--amber-ink); }
+.fit-red { color: var(--danger); border-color: var(--danger); }
 .fit-unknown { color: var(--muted); }
 .progress-track { position: relative; height: 18px; background: var(--accent-soft); border-radius: 6px; overflow: hidden; }
 .progress-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: 0.45; }
 .progress-text { position: relative; font-size: 12px; padding: 0 8px; line-height: 18px; }
+.progress-rate { display: block; font-size: 12px; color: var(--muted); padding: 0 8px; }
+
+/* UI B · UI-5: el toast de «hecho, deshecho» de
+   DISENO-PC §8.3: esquina inferior derecha, bajo la
+   paleta (que es modal y va por encima), con su
+   entrada corta por opacidad y desplazamiento; el
+   bloque de movimiento reducido la apaga con su regla
+   universal, como apaga las demás. */
+.toast { position: fixed; right: 20px; bottom: 20px; z-index: 35; display: flex; align-items: center; gap: var(--sp-2); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(16, 20, 15, 0.18); padding: 10px 14px; transition: opacity var(--motion-surface) var(--motion-curve), transform var(--motion-surface) var(--motion-curve); }
+.toast-action { font-weight: 600; }
+.toast-dismiss { background: none; border: none; color: var(--muted); cursor: pointer; font: inherit; padding: 0 2px; }
+
+/* UI B · UI-2/UI-8/UI-3: el grupo de recientes en
+   palabras, el sello del turno al final de sus
+   metadatos y el título de la cabecera del chat, una
+   línea con elipsis y el título entero en su title. */
+.recents-group { font-size: 12px; color: var(--muted); padding: var(--sp-2) var(--sp-2) 2px; }
+.turn-time { color: var(--muted); }
+.chat-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+
+/* UI B · UI-10: la marca del aterrizaje del buscador
+   de Ajustes: la tarjeta encontrada se perfila un
+   instante (1,6 s) al llegar a ella. */
+.search-hit { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* E10 (paso 4): el panel del plan de investigación. */
 .research-plan {
@@ -1255,7 +1642,7 @@ input, textarea, select {
 .research-claim {
     text-align: left;
     background: var(--hatch-widget-surface, transparent);
-    border: 1px solid var(--border, #ccc);
+    border: 1px solid var(--border);
     border-radius: 8px;
     padding: 6px 8px;
     cursor: pointer;
@@ -1299,4 +1686,178 @@ input, textarea, select {
 }
 .research-session-progress {
     color: var(--muted);
+}
+
+/* UI-16 (DISENO-PC §8.1, la rama (a) de la palabra del
+   dueño del 2026-11-26): el régimen estrecho, bajo
+   800 px. Una sola columna, como el móvil: la barra
+   sale del flujo y vive en un cajón sobre la columna,
+   los paneles van a pantalla completa y cada
+   superficie cobra el ancho que la barra deja libre.
+   El bloque va tras el de 1199 y la cascada es parte
+   de la forma: a 799 o menos casan los dos cortes y
+   este tiene que ganar. Composición, no tema: dentro
+   del bloque no nace ni se redefine ningún token. */
+@media (max-width: 799px) {
+    /* El cajón: la barra entera, fija a la izquierda,
+       con el ancho de la preferencia grampado a 320 y
+       la sombra de hoja; cerrada vive fuera de la
+       vista y la clase de abierto la trae a 0 sobre la
+       transición de transform de su regla base. */
+    .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: min(var(--sidebar-width, 280px), 320px);
+        min-width: 0;
+        max-width: 320px;
+        z-index: 34;
+        box-shadow: var(--lifted);
+        transform: translateX(-100%);
+    }
+
+    .sidebar.drawer-open {
+        transform: translateX(0);
+    }
+
+    /* El pie de cifras sí viaja dentro del cajón: se
+       deshace el escondido del régimen medio. */
+    .sidebar-footer > span {
+        display: block;
+    }
+
+    /* Los gestos de los otros regímenes no se ofrecen
+       en el corte: el arrastre no tiene objeto fuera
+       del flujo y plegar prometería una forma que el
+       corte no pinta. */
+    .sidebar-resizer {
+        display: none;
+    }
+
+    .sidebar-collapse {
+        display: none;
+    }
+
+    /* El velo del cajón: el mismo fondo que el de la
+       paleta, bajo la barra y sobre la columna. */
+    .drawer-veil {
+        position: fixed;
+        inset: 0;
+        background: rgba(16, 20, 15, 0.32);
+        z-index: 30;
+        animation: veil-in var(--motion-surface) var(--motion-curve);
+    }
+
+    /* La tira superior: una banda fina al principio de
+       la columna, con el botón que abre el cajón. */
+    .narrow-bar {
+        display: flex;
+        align-items: center;
+        flex: 0 0 auto;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .narrow-toggle {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px;
+        border-radius: 8px;
+        font-weight: 600;
+        text-align: left;
+        transition: background-color var(--motion-hover) var(--motion-curve);
+    }
+
+    .narrow-toggle:hover {
+        background: var(--raised);
+    }
+
+    /* El chat ocupa el ancho: el relleno lateral baja
+       a 16 y las columnas conservan su tope de 740
+       (su regla base no se toca). */
+    .chat-scroll {
+        padding: 8px 16px 24px;
+    }
+
+    .composer-zone {
+        padding: 8px 16px 16px;
+    }
+
+    /* El panel, a pantalla completa: la forma absoluta
+       del régimen medio llevada a todo el ancho, sin
+       el ancho de su variable. Su keyframe de entrada
+       está dimensionado a esa variable y haría saltar
+       el panel a su ancho durante 200 ms: en el corte
+       la entrada y la salida son el fundido del velo. */
+    .sources-panel {
+        position: absolute;
+        top: 0;
+        right: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 20;
+        box-shadow: var(--lifted);
+        animation: veil-in var(--motion-surface) var(--motion-curve);
+    }
+
+    .sources-panel.leaving {
+        animation: veil-in var(--motion-surface) var(--motion-curve) reverse;
+    }
+
+    /* Ajustes apilado: la navegación se convierte en
+       banda superior, una sola fila desplazable en
+       horizontal con el buscador primero y las
+       pestañas detrás; el cuerpo conserva su
+       desplazamiento propio debajo. El DOM no se
+       toca: el orden de tabulación y el aterrizaje
+       del buscador siguen cobrando igual. */
+    .settings-shell {
+        flex-direction: column;
+    }
+
+    .settings-nav {
+        flex: 0 0 auto;
+        flex-direction: row;
+        align-items: center;
+        overflow-x: auto;
+        overflow-y: hidden;
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .settings-nav .field {
+        flex: 1 0 200px;
+    }
+
+    .settings-nav .nav-item {
+        flex: 0 0 auto;
+        width: auto;
+    }
+
+    /* El gestor de modelos no pide regla en el corte:
+       su forma de dos columnas solo existe en el
+       régimen ancho (el bloque de 1200), así que bajo
+       800 la forma es ya la de una columna, con la
+       ficha bajo la lista en el flujo, por
+       construcción. La guarda de UI-6 lo cobra. */
+
+    /* La paleta y la hoja de atajos, al ancho útil. */
+    .palette {
+        width: calc(100vw - 24px);
+    }
+
+    .shortcut-sheet {
+        width: calc(100vw - 24px);
+    }
+
+    /* El toast de §8.3 pasa de la esquina a banda
+       inferior con márgenes, a todo el ancho útil. */
+    .toast {
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+    }
 }

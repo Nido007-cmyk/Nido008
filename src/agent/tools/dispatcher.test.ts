@@ -364,6 +364,56 @@ describe("dispatchToolCallDetailed", () => {
   });
 });
 
+describe("#115-curas · H-1: la letra de «desactivada» del despachador", () => {
+  // Auditoría profunda de #115, H-1: la cuarta copia de la casa vieja.
+  // Cuando el MODELO invoca una herramienta apagada, el texto del
+  // resultado «disabled» es la instrucción que el modelo traslada al
+  // usuario como ruta: nombra la casa real (Ajustes → permisos del
+  // agente, la cláusula asentada en la PREP de la ronda) y va en la
+  // lengua del turno. Los tres casos afirman la letra ENTERA, no solo
+  // el estado: es sin pasar lang (el fallo cerrado a la lengua de la
+  // casa), en y pt pasando la suya.
+  async function disabledOutcome(lang?: "en" | "pt") {
+    const { dispatchToolCallDetailed } = await import("./dispatcher.js");
+    const { setDisabledTools } = await import("./toolPermissions.js");
+    const h = { delete_note: async () => "Nota borrada." };
+    setDisabledTools(["delete_note"]);
+    try {
+      return await dispatchToolCallDetailed(
+        { name: "delete_note", arguments: { id: "n1" } },
+        h,
+        lang ? { lang } : {}
+      );
+    } finally {
+      setDisabledTools([]);
+    }
+  }
+
+  it("sin lang: el texto entero en español, con la casa real", async () => {
+    const out = await disabledOutcome();
+    expect(out.status).toBe("disabled");
+    expect(out.text).toBe(
+      "La herramienta \"delete_note\" está desactivada por el usuario. No la uses; dile al usuario que puede activarla en Ajustes, en los permisos del agente."
+    );
+  });
+
+  it("con lang en: el texto entero en inglés, con la casa real", async () => {
+    const out = await disabledOutcome("en");
+    expect(out.status).toBe("disabled");
+    expect(out.text).toBe(
+      "The \"delete_note\" tool is turned off by the user. Do not use it; tell the user they can turn it on in Settings, in the agent permissions."
+    );
+  });
+
+  it("con lang pt: el texto entero en portugués, con la casa real", async () => {
+    const out = await disabledOutcome("pt");
+    expect(out.status).toBe("disabled");
+    expect(out.text).toBe(
+      "A ferramenta \"delete_note\" está desativada pelo usuário. Não a uses; diz ao usuário que pode ativá-la nos Ajustes, nas permissões do agente."
+    );
+  });
+});
+
 describe("CONF-2: el asiento de una sensible rechazada en su puerta de handler", () => {
   beforeEach(() => {
     actionLog.clear();
@@ -422,5 +472,61 @@ describe("CONF-2: el asiento de una sensible rechazada en su puerta de handler",
     expect(out).toBe("Evento creado.");
     const entry = actionLog.list().find((e) => e.tool === "create_calendar_event");
     expect(entry?.outcome).toBe("executed");
+  });
+});
+
+describe("#116 · ciclo de vida en la costura del despachador (cola de adopciones de la casa)", () => {
+  it("el aborto asienta «cancelled» con aviso de desconocido y el efecto tardío aterriza nombrado", async () => {
+    // Re-firma de las curas de la auditoría de #116 (V-3),
+    // en Δ +0: el caso nació con un handler sin efecto que
+    // cometer (una variable local), así que su título
+    // prometía lo que no medía. Ahora el handler ESCRIBE
+    // en un almacén de notas falso a los 60 ms, abortado de
+    // inmediato: el desenlace es «cancelled» con la letra
+    // ENTERA asentada (la cláusula de desconocido del plazo,
+    // que el aborto no llevaba), la entrada del registro
+    // queda «cancelled», y el efecto tardío ATERRIZA en el
+    // almacén, nombrado: la conducta honesta tras la cura
+    // es avisar de lo desconocido, no afirmar que nada pasó.
+    const { dispatchToolCallDetailed } = await import("./dispatcher.js");
+    const controller = new AbortController();
+    const store: string[] = [];
+    const handler = async () => {
+      await new Promise((r) => setTimeout(r, 60));
+      store.push("nota guardada TARDE");
+      return "nota guardada TARDE";
+    };
+    const pending = dispatchToolCallDetailed(
+      { name: "device_time", arguments: {} },
+      { device_time: handler },
+      { signal: controller.signal },
+    );
+    controller.abort();
+    const out = await pending;
+    expect(out.status).toBe("cancelled");
+    expect(out.text).toBe(
+      "Ejecución de \"device_time\" interrumpida: el usuario detuvo el turno. Su resultado es DESCONOCIDO: puede haber completado tarde. No la reintentes a ciegas.",
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    expect(store).toEqual(["nota guardada TARDE"]);
+    const latest = actionLog.list().find((e) => e.tool === "device_time");
+    expect(latest?.outcome).toBe("cancelled");
+  });
+
+  it("un sumidero del registro que lanza no cambia el desenlace de la llamada", async () => {
+    actionLog.setSink(() => {
+      throw new Error("sumidero caído");
+    });
+    try {
+      const out = await dispatchToolCall(
+        { name: "device_time", arguments: {} },
+        { device_time: async () => "2026-11-28T10:00:00" },
+      );
+      expect(out).toBe("2026-11-28T10:00:00");
+      const latest = actionLog.list().find((e) => e.tool === "device_time");
+      expect(latest?.outcome).toBe("executed");
+    } finally {
+      actionLog.setSink(null);
+    }
   });
 });

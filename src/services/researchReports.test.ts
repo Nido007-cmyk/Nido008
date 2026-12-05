@@ -52,6 +52,7 @@ const RECEIPT: ResearchReceipt = {
   ],
   run: {
     model: "qwen3-4b-instruct-2507-q4km",
+    priorModels: [],
     style: "completo",
     stages: [{ stage: "decompose", ms: 10, tokens: 5 }],
     totalMs: 100,

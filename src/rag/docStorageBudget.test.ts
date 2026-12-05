@@ -5,7 +5,7 @@
  */
 
 /**
- * Tests for document storage budget (upstream item 4, adapted for NIDO).
+ * Tests for document storage budget (adapted for NIDO).
  *
  * Uses an in-memory SQLite database via the test fixture.
  */
@@ -44,7 +44,7 @@ import {
   DEFAULT_DOC_STORAGE_BUDGET_BYTES,
   DOC_STORAGE_BUDGET_OPTIONS,
 } from "./docStorageBudget.js";
-import { listCustomCollections, deleteCustomCollection } from "./db.js";
+import { listCustomCollections, deleteCustomCollection, getDb } from "./db.js";
 
 describe("docStorageBudget", () => {
   beforeEach(() => {
@@ -185,6 +185,31 @@ describe("docStorageBudget", () => {
       // Current: 4000, budget: 5000, new doc: 4000 → need 3000 more
       const toEvict = await planImportEvictions(4000, 5000);
       expect(toEvict.length).toBe(2);
+    });
+  });
+
+  describe("ronda 15 · H-2: la guarda del orden por último acceso", () => {
+    it("tocada a mano la colección vieja, la expulsión se lleva la nueva sin tocar", async () => {
+      // El doble de la base aplica el UPDATE del toque sobre
+      // el mundo sembrado, como la base real.
+      (getDb as unknown as { mockResolvedValue: (v: unknown) => void }).mockResolvedValue({
+        runAsync: async (_sql: string, params: unknown[]) => {
+          const c = mockCollections.get(params[1] as string);
+          if (c) c.lastAccessed = params[0] as number;
+        },
+      });
+      addCollection("vieja", 3000, 1000);
+      addCollection("nueva", 3000, 2000);
+
+      await touchCollectionLastAccessed("vieja");
+      expect(mockCollections.get("vieja")?.lastAccessed).toBeGreaterThan(2000);
+
+      // Total 6000, presupuesto 4000: sin el toque caería la
+      // vieja (la de acceso más antiguo); con el toque manda
+      // el orden verdadero y cae la nueva.
+      const result = await enforceStorageBudget(4000);
+      expect(result.evictedIds).toEqual(["nueva"]);
+      expect(mockCollections.has("vieja")).toBe(true);
     });
   });
 

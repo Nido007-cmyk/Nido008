@@ -13,8 +13,6 @@ import {
   SettingsVersionError,
   checkFormatVersion,
 } from "../security/formatVersion.js";
-/** Tier 2 (frozen 2026-09-27): only Daylight and Night Garden remain. */
-export type ThemeId = "daylight" | "nightgarden";
 /**
  * E11 (paso 6, D-3): el tamaño del texto en cinco
  * escalones nombrados: los tres heredados en su sitio y
@@ -38,10 +36,7 @@ interface Settings {
   personalityId?: PersonalityId;
   customSystemPrompt?: string;
   maxTokens?: number;
-  hapticsEnabled?: boolean;
   voiceInputEnabled?: boolean;
-  /** 0.1.79: permitir capturas de pantalla (FLAG_SECURE fuera). Default false. */
-  screenCaptureAllowed?: boolean;
   /**
    * E9 paso 5 (D-1 forma C): ofrecer la voz del sistema
    * operativo como reserva de LECTURA cuando la voz de la
@@ -55,8 +50,6 @@ interface Settings {
    */
   voiceSystemReserveEnabled?: boolean;
   readAloudEnabled?: boolean;
-  /** 0.1.60: resumen diario de las 8:00. Opt-in (constitución §9). */
-  dailySummaryEnabled?: boolean;
   autoSummarize?: boolean;
   historyTurnThreshold?: number;
   maxSavedSessions?: number;
@@ -69,7 +62,6 @@ interface Settings {
    * Ctrl+Intro envía. Ausente = la posición por defecto.
    */
   sendOnEnter?: boolean;
-  themeId?: ThemeId;
   fontScale?: FontScale;
   languageId?: LanguageId;
   routingPreset?: RoutingPreset;
@@ -77,18 +69,10 @@ interface Settings {
   adaptiveRoutingEnabled?: boolean;
   /** Herramientas del agente que el usuario apagó. */
   disabledTools?: string[];
-  /** 0.1.14: guía de usuario (onboarding visto, lecciones abiertas). */
-  guideOnboardingDone?: boolean;
+  /** 0.1.14: guía de usuario (lecciones abiertas). */
   guideVisited?: string[];
-  /** 0.1.15: the user said "not now" to the P2P battery hint. */
-  p2pBatteryHintDismissed?: boolean;
-  /** 0.1.51: the hardware-vault offer on the main screen: "never" or snoozed until (epoch ms). */
-  vaultOfferNever?: boolean;
-  vaultOfferSnoozeUntil?: number;
   /** 0.1.55: country chosen on the Emergency tab (ISO 3166-1 alpha-2). */
   emergencyRegion?: string;
-  /** E7 (paso 6): el permiso de notificaciones ya se pidió una vez. */
-  noticesPermissionAsked?: boolean;
   /** E8 (§5.3): enseñar el texto del aviso en las notificaciones del sistema. Defecto: sí. */
   noticesShowText?: boolean;
   /** E8 (paso 6): el residente en bandeja, opt-in expreso. Sin campo = aún no decidido. */
@@ -110,6 +94,41 @@ export const DEFAULT_MEMORY_SETTINGS: MemorySettings = {
   maxSavedSessions: 10,
   autoGenerateTitles: true,
 };
+
+/**
+ * Curas N-1 del bucle (auditoría profunda cruzada 2026-11-28,
+ * §N-1): los accesores servían el valor guardado sin validar
+ * contra su dominio, y un fichero con un valor fuera de
+ * dominio (corrupción parcial que sobrevive como JSON válido,
+ * o un dominio cambiado por una versión futura con vuelta
+ * atrás) llegaba verbatim a los consumidores: el tope de
+ * generación del turno, el idioma OCR del importador, la
+ * poda de sesiones (con "muchos", slice(0, NaN) borraba
+ * todas las sesiones guardadas). El saneamiento vive en los
+ * accesores, al servir: lo válido pasa intacto; lo inválido
+ * cae al defecto que el accesor ya sirve cuando el campo
+ * falta; el fichero no se toca y ningún paso entra en
+ * SETTINGS_MIGRATIONS (un paso transformaría una forma
+ * conocida; esta clase es cualquier valor fuera de dominio,
+ * y reescribirlo destruiría el ajuste en la vuelta atrás).
+ * Las listas de dominio se repiten junto a su accesor con
+ * un comentario que nombra su fuente, en la forma de la
+ * casa (como setMaxTokens repite su rango desde m-32 para
+ * no crear un ciclo de imports).
+ */
+function enumOr<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
+}
+
+function cappedOr(value: unknown, ok: (n: number) => boolean, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && ok(value) ? value : fallback;
+}
+
+function boolOr(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
 
 const SETTINGS_PATH = `${FileSystem.documentDirectory}settings.json`;
 const DEFAULT_SETTINGS: Settings = { activeModelId: {} };
@@ -170,13 +189,164 @@ export async function takeSettingsRecoveryNotice(): Promise<string | null> {
   }
 }
 
+/**
+ * #117 (cola de adopciones de la casa, guardas de migración de
+ * ajustes): un paso de la cadena de migración. Declara
+ * su id, la forma que reconoce y la que deja; transforma
+ * el objeto EN MEMORIA y devuelve si lo tocó. Un paso
+ * jamás escribe el fichero por su cuenta: la escritura
+ * sigue siendo la de siempre (ver readSettings). Y un
+ * paso que mueva un ajuste con efecto tras reiniciar
+ * declara su letra en el campo `restartEffectNoteKey`
+ * en la misma tanda que lo añade, o el paso no entra:
+ * la guarda asentada en la prep
+ * de esta adopción y hecha contrato por las curas de la
+ * auditoría profunda (G-5) — sin la declaración, la
+ * cadena ni consulta el paso y el diagnóstico lo asienta.
+ */
+export interface SettingsMigrationStep {
+  id: string;
+  /** ¿Reconoce la forma guardada? Solo entonces transforma. */
+  recognizes(parsed: Record<string, unknown>, context: SettingsMigrationContext): boolean;
+  /** Deja la forma nueva en el objeto; true si lo tocó. */
+  apply(parsed: Record<string, unknown>, context: SettingsMigrationContext): boolean;
+  /**
+   * La letra de efecto diferido: la clave (×3 idiomas) del
+   * texto que avisa de que un ajuste que este paso mueve
+   * solo cobra efecto tras reiniciar, o `null` si el paso
+   * declara que no mueve ningún ajuste con esa clase de
+   * efecto. Obligatoria: un paso sin ella no es admitido.
+   */
+  restartEffectNoteKey: string | null;
+}
+
+/**
+ * El contexto que las guardas exigen: la ÚNICA señal de
+ * «fresco» es que no había fichero (`fileExisted` falso),
+ * leída de la misma comprobación de existencia que la
+ * lectura ya hace. Ningún paso puede recibir ni derivar
+ * otra señal (ni «sin modelo», ni «sin idioma»): el
+ * contexto no la trae (la guarda de la adopción #117).
+ */
+export interface SettingsMigrationContext {
+  fileExisted: boolean;
+}
+
+/**
+ * La cadena nace con CERO pasos: esta tanda construye la
+ * costura y sus guardas, no una migración inventada.
+ * Cada paso futuro se añade a este registro en la tanda
+ * que lo necesite.
+ */
+export const SETTINGS_MIGRATIONS: SettingsMigrationStep[] = [];
+
+/** El registro de diagnóstico de la cadena (la forma del marcador de recuperación, en memoria). */
+const migrationDiagnostics: string[] = [];
+
+/** Los fallos de pasos que la cadena ha aislado, en orden. */
+export function settingsMigrationDiagnostics(): readonly string[] {
+  return [...migrationDiagnostics];
+}
+
+/**
+ * Curas de la auditoría profunda de #117 (G-4): asienta
+ * una entrada de diagnóstico UNA vez. La cadena corre en
+ * cada lectura, así que un paso roto reintenta en cada
+ * una; sin deduplicar, el registro crecía con una entrada
+ * idéntica por lectura, sin tope. La cadena entera ya
+ * lleva el id del paso y el tipo de fallo, así que
+ * deduplicar por ella deduplica por paso y tipo sin
+ * estructura nueva: el registro crece como mucho una
+ * entrada por paso y tipo de fallo.
+ */
+function noteMigrationDiagnostic(entry: string): void {
+  if (!migrationDiagnostics.includes(entry)) migrationDiagnostics.push(entry);
+}
+
+/**
+ * Corre la cadena sobre el objeto parseado, en orden de
+ * registro. Idempotente por la disciplina de los pasos:
+ * un paso solo actúa sobre la forma que reconoce, y la
+ * forma que deja ya no es la que reconoce. Un paso que
+ * lanza se aísla donde ocurre: el objeto se restaura a
+ * su foto previa al paso, el fallo queda en el
+ * diagnóstico y la cadena sigue con el objeto sin ese
+ * paso (y se reintentará en la próxima lectura, porque
+ * sin escritura de vuelta nada quedó asentado).
+ */
+export function runSettingsMigrations(
+  parsed: Record<string, unknown>,
+  context: SettingsMigrationContext,
+): { touched: boolean } {
+  let touched = false;
+  for (const step of SETTINGS_MIGRATIONS) {
+    // G-5 (el diente en caliente de la letra): un paso sin
+    // su declaración de efecto diferido — la propiedad
+    // ausente, o con un valor que no sea cadena ni null —
+    // no entra: no se le consulta siquiera, como la
+    // versión no soportada no consulta la cadena, y su no
+    // admisión queda asentada una vez (G-4).
+    if (typeof step.restartEffectNoteKey !== "string" && step.restartEffectNoteKey !== null) {
+      noteMigrationDiagnostic(
+        `settings-migration ${step.id}: sin declaración de efecto diferido; paso no admitido`,
+      );
+      continue;
+    }
+    let recognized = false;
+    try {
+      recognized = step.recognizes(parsed, context);
+    } catch {
+      noteMigrationDiagnostic(`settings-migration ${step.id}: recognizes lanzó; paso saltado`);
+      continue;
+    }
+    if (!recognized) continue;
+    // Curas de la auditoría profunda de #117 (G-1): la foto
+    // es PROFUNDA. Una copia superficial compartía los
+    // valores anidados con el original, así que un paso que
+    // mutaba un array o un objeto y después lanzaba dejaba
+    // su mutación fantasma en lo servido (y en el fichero,
+    // si otro paso tocaba). El objeto es dato de fichero
+    // (viene de JSON.parse: sin funciones ni referencias
+    // vivas), así que el clon es exacto.
+    const snapshot = structuredClone(parsed);
+    try {
+      if (step.apply(parsed, context)) touched = true;
+    } catch {
+      for (const k of Object.keys(parsed)) delete parsed[k];
+      Object.assign(parsed, snapshot);
+      noteMigrationDiagnostic(
+        `settings-migration ${step.id}: apply lanzó; objeto restaurado sin el paso`,
+      );
+    }
+  }
+  return { touched };
+}
+
 async function readSettings(): Promise<Settings> {
   let raw: unknown;
-  let sawFile = false;
+  // Curas de la auditoría profunda de #117 (G-6): la
+  // cabeza distingue las tres suertes de la lectura, y
+  // ninguna degradación queda muda. La comprobación de
+  // existencia va en su propio try: si la comprobación
+  // misma muere, no se sabe si había fichero, y leerlo
+  // como «fresco» dejaría que una mutación posterior
+  // sobrescribiera un fichero real con defaults sin
+  // rastro; degrada CON marcador, como el fichero
+  // ilegible. La hoja (fileSystem.ts) no se toca: en la
+  // hoja real la distinción ya está en su forma (devuelve
+  // exists:false sin lanzar cuando el fichero no está, y
+  // solo lanza con el fichero presente), y quien la hace
+  // es esta lectura.
+  let info: { exists: boolean };
   try {
-    const info = await FileSystem.getInfoAsync(SETTINGS_PATH);
-    if (!info.exists) return freshDefaults();
-    sawFile = true;
+    info = await FileSystem.getInfoAsync(SETTINGS_PATH);
+  } catch {
+    await noteSettingsRecovered();
+    return freshDefaults();
+  }
+  if (!info.exists) return freshDefaults();
+  const sawFile = true;
+  try {
     raw = JSON.parse(await FileSystem.readAsStringAsync(SETTINGS_PATH));
   } catch {
     // Fichero ilegible (JSON corrupto, E/S): degradar a defaults, como
@@ -188,11 +358,18 @@ async function readSettings(): Promise<Settings> {
     // apagada vuelve encendida), así que si el fichero EXISTÍA y no
     // se pudo leer, se deja un marcador durable que la pantalla
     // principal consume una sola vez para avisar al usuario.
-    if (sawFile) await noteSettingsRecovered();
+    await noteSettingsRecovered();
     return freshDefaults();
   }
-  const parsed: Settings =
-    typeof raw === "object" && raw !== null ? (raw as Settings) : { activeModelId: {} };
+  // G-6: lo que no sea un objeto plano (null, un número,
+  // un array) degrada como el JSON ilegible a efectos del
+  // marcador, y sin correr la cadena, como aquella vía.
+  // Desaparece el objeto sustituto silencioso de antes.
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    await noteSettingsRecovered();
+    return freshDefaults();
+  }
+  const parsed = raw as Settings;
   if (parsed.format_version !== undefined) {
     checkFormatVersion({
       formatId: "settings.json",
@@ -201,13 +378,154 @@ async function readSettings(): Promise<Settings> {
       ErrorClass: SettingsVersionError,
     });
   }
+  // #117: la cadena de migración corre AQUÍ, tras el
+  // chequeo de versión y antes de componer lo servido.
+  // Como toda lectura del árbol pasa por readSettings y
+  // todo accesor lee a través de ella, la migración corre
+  // antes de la primera lectura servida por construcción
+  // (la forma de PC de la guarda de la adopción #117: migrar antes de
+  // la primera lectura, en un sitio por el que toda
+  // lectura pase). Con el fichero ilegible la cadena no
+  // corre: esa lectura ya volvió por la degradación de
+  // arriba, sin escribir nada.
+  // G-3: la foto previa a la cadena, en su forma
+  // serializada (el objeto es dato JSON: la comparación
+  // es exacta). La escritura de vuelta de fuera de la
+  // cola se re-valida contra ella.
+  const preMigrationJson = JSON.stringify(parsed);
+  const migration = runSettingsMigrations(parsed as unknown as Record<string, unknown>, {
+    fileExisted: sawFile,
+  });
   // Claves desconocidas (p. ej. de un futuro) se toleran: spread sobre
   // defaults, solo la versión es exigida.
   // activeModelId is always a fresh object: it used to be DEFAULT_SETTINGS's
   // own object when the file was missing or lacked it, so setActiveModelId
   // mutated the defaults and a model chosen before "Clear all data" came back
   // in memory until the next restart.
-  return { ...DEFAULT_SETTINGS, ...parsed, activeModelId: { ...(parsed.activeModelId ?? {}) } };
+  const served: Settings = { ...DEFAULT_SETTINGS, ...parsed, activeModelId: { ...(parsed.activeModelId ?? {}) } };
+  if (migration.touched) {
+    // La escritura de vuelta, solo si un paso tocó el
+    // objeto: la de siempre (atómica, con su estampa de
+    // versión), directa y no por mutateSettings (esta
+    // lectura corre también dentro de su cola: encolarla
+    // otra vez sería un abrazo mortal). Sin pasos o sin
+    // cambios, cero escrituras nuevas: leer nunca escribe.
+    // Si esta escritura fallara, lo servido ya va migrado
+    // en memoria y la cadena, idempotente, re-correrá en
+    // la próxima lectura — la envuelta de abajo es quien
+    // hace verdad esta frase (G-2).
+    // G-3: si esta lectura corre DENTRO de una tarea de
+    // la cola (una mutación), la cola ya serializa y la
+    // foto acaba de leerse dentro de ella: la escritura
+    // es directa. Fuera de la cola, la escritura se
+    // re-valida dentro de ella antes de asentar, para no
+    // pisar una mutación que haya asentado mientras la
+    // cadena corría (la carrera H1).
+    if (settingsQueueDepth > 0) {
+      await writeBackSettings(served);
+    } else {
+      await revalidateMigrationWriteBack(served, preMigrationJson);
+    }
+  }
+  return served;
+}
+
+/**
+ * Curas de la auditoría profunda de #117 (G-2): la
+ * escritura de vuelta de la migración, envuelta. Si
+ * escribir lo migrado falla (el movimiento del temporal
+ * muere a mitad, un E/S), la lectura NO se rompe: sirve
+ * lo migrado en memoria, el fallo queda asentado en el
+ * diagnóstico una vez (G-4) y, como nada quedó asentado
+ * en el fichero, la cadena re-correrá entera en la
+ * próxima lectura. Es la única vía de escritura de
+ * vuelta: también la de la re-validación bajo la cola
+ * de G-3 pasa por aquí.
+ */
+async function writeBackSettings(served: Settings): Promise<void> {
+  try {
+    await writeSettings(served);
+  } catch {
+    noteMigrationDiagnostic(
+      "settings-migration: la escritura de vuelta falló; lo servido va migrado y la cadena re-correrá en la próxima lectura",
+    );
+  }
+}
+
+/**
+ * Curas de la auditoría profunda de #117 (G-3): la
+ * escritura de vuelta de una lectura que corre FUERA de
+ * la cola se re-valida dentro de ella. La foto de la
+ * lectura puede nacer vieja: mientras la cadena corría,
+ * una mutación pudo asentar su cambio, y escribir la
+ * foto tal cual lo pisaba (la carrera H1 de la
+ * auditoría). La tarea encolada re-lee el fichero crudo
+ * y decide: si nadie se movió (su forma serializada es
+ * la foto previa a la cadena), escribe lo servido por
+ * la lectura sin re-correr la cadena — los contadores
+ * de los pasos quedan como la lectura los dejó; si el
+ * fichero se movió, corre la cadena sobre el objeto
+ * fresco y solo escribe si toca, componiendo lo servido
+ * desde el fresco con la fórmula de siempre: la
+ * mutación concurrente viaja dentro del objeto fresco
+ * y sobrevive. Si el fichero desapareció, dejó de ser
+ * un objeto plano o su versión falla cerrado, no
+ * escribe nada: no resucita un fichero borrado ni pisa
+ * una degradación. La tarea nunca lanza hacia la
+ * lectura: la lectura sirve su objeto migrado en
+ * memoria en todos los casos.
+ */
+async function revalidateMigrationWriteBack(
+  served: Settings,
+  preMigrationJson: string,
+): Promise<void> {
+  await enqueueSettingsTask(async () => {
+    let freshRaw: unknown;
+    try {
+      const info = await FileSystem.getInfoAsync(SETTINGS_PATH);
+      if (!info.exists) return;
+      freshRaw = JSON.parse(await FileSystem.readAsStringAsync(SETTINGS_PATH));
+    } catch {
+      noteMigrationDiagnostic(
+        "settings-migration: la re-validación de la escritura de vuelta no pudo re-leer el fichero; no se escribió nada",
+      );
+      return;
+    }
+    if (typeof freshRaw !== "object" || freshRaw === null || Array.isArray(freshRaw)) return;
+    const fresh = freshRaw as Settings;
+    if (fresh.format_version !== undefined) {
+      try {
+        checkFormatVersion({
+          formatId: "settings.json",
+          found: fresh.format_version,
+          supportedMajor: SETTINGS_FORMAT_VERSION,
+          ErrorClass: SettingsVersionError,
+        });
+      } catch {
+        // La versión manda también aquí: sobre una forma
+        // que falla cerrado no se escribe nada.
+        return;
+      }
+    }
+    if (JSON.stringify(fresh) === preMigrationJson) {
+      await writeBackSettings(served);
+      return;
+    }
+    const freshMigration = runSettingsMigrations(
+      fresh as unknown as Record<string, unknown>,
+      { fileExisted: true },
+    );
+    if (!freshMigration.touched) return;
+    const composed: Settings = {
+      ...DEFAULT_SETTINGS,
+      ...fresh,
+      activeModelId: { ...(fresh.activeModelId ?? {}) },
+    };
+    await writeBackSettings(composed);
+  }).catch(() => {
+    // La re-validación nunca rompe la lectura que la
+    // encargó: lo servido ya va migrado en memoria.
+  });
 }
 
 /**
@@ -232,7 +550,20 @@ async function writeSettings(s: Settings): Promise<void> {
   }
   const tmp = `${SETTINGS_PATH}.tmp`;
   await FileSystem.writeAsStringAsync(tmp, json);
-  await move({ from: tmp, to: SETTINGS_PATH });
+  try {
+    await move({ from: tmp, to: SETTINGS_PATH });
+  } catch (err) {
+    // G-2: un movimiento que muere a mitad no deja el
+    // temporal huérfano junto al fichero. El barrido
+    // nunca tapa el error original, que sigue
+    // propagándose como siempre para quien escribe.
+    try {
+      await FileSystem.deleteAsync(tmp, { idempotent: true });
+    } catch {
+      // Ni el barrido puede romper la escritura.
+    }
+    throw err;
+  }
 }
 
 /**
@@ -243,17 +574,38 @@ async function writeSettings(s: Settings): Promise<void> {
  * e.g. a tool the user had just disabled came back enabled.
  */
 let settingsQueue: Promise<unknown> = Promise.resolve();
-function mutateSettings(change: (s: Settings) => void): Promise<void> {
+/**
+ * Curas de la auditoría profunda de #117 (G-3): la cola,
+ * factorizada, con su contador de profundidad. La
+ * profundidad dice si el código que corre está dentro
+ * de una tarea de la cola: la lectura de ajustes la usa
+ * para decidir cómo escribe de vuelta cuando la
+ * migración toca (directo dentro de la cola;
+ * re-validado fuera, ver revalidateMigrationWriteBack).
+ */
+let settingsQueueDepth = 0;
+function enqueueSettingsTask<T>(task: () => Promise<T>): Promise<T> {
   const run = settingsQueue.then(async () => {
-    const s = await readSettings();
-    change(s);
-    await writeSettings(s);
+    settingsQueueDepth++;
+    try {
+      return await task();
+    } finally {
+      settingsQueueDepth--;
+    }
   });
   settingsQueue = run.catch(() => {});
   return run;
 }
 
-/** Deletes the settings file outright (used by appReset.ts) — next read falls back to defaults. */
+function mutateSettings(change: (s: Settings) => void): Promise<void> {
+  return enqueueSettingsTask(async () => {
+    const s = await readSettings();
+    change(s);
+    await writeSettings(s);
+  });
+}
+
+/** Borra el fichero de ajustes entero (la usa `appReset.ts`): la próxima lectura cae a los valores por defecto. */
 export async function clearSettings(): Promise<void> {
   // Queued like every change, so a write already on its way can't recreate
   // the file right after the reset.
@@ -295,10 +647,13 @@ export async function customPromptStillStored(): Promise<boolean> {
   }
 }
 
-/** The user's chosen model for this kind, or null to fall back to the default. */
+/** El modelo que el usuario eligió para esta clase, o null si no eligió ninguno y manda el de por defecto. */
 export async function getActiveModelId(kind: AssetKind): Promise<string | null> {
   const s = await readSettings();
-  return s.activeModelId[kind] ?? null;
+  // N-1: solo una cadena no vacía nombra un modelo; lo demás
+  // sirve null, el defecto, y el tipo servido no miente.
+  const v = s.activeModelId[kind];
+  return typeof v === "string" && v.length > 0 ? v : null;
 }
 
 export async function setActiveModelId(kind: AssetKind, id: string): Promise<void> {
@@ -307,10 +662,21 @@ export async function setActiveModelId(kind: AssetKind, id: string): Promise<voi
   });
 }
 
-/** "Don't show again" preference for the prompt-ideas onboarding carousel. */
+/**
+ * Olvida el modelo activo de un tipo solo si es el dado:
+ * lo llama el borrado de un modelo, para que el ajuste no
+ * nombre un fichero que ya no existe.
+ */
+export async function clearActiveModelId(kind: AssetKind, id: string): Promise<void> {
+  return mutateSettings((s) => {
+    if (s.activeModelId[kind] === id) delete s.activeModelId[kind];
+  });
+}
+
+/** La preferencia de «no volver a mostrar» del carrusel de ideas de prompts del onboarding. */
 export async function getHidePromptIdeas(): Promise<boolean> {
   const s = await readSettings();
-  return s.hidePromptIdeas ?? false;
+  return boolOr(s.hidePromptIdeas, false);
 }
 
 export async function setHidePromptIdeas(hide: boolean): Promise<void> {
@@ -321,7 +687,9 @@ export async function setHidePromptIdeas(hide: boolean): Promise<void> {
 
 export async function getPersonalityId(): Promise<PersonalityId> {
   const s = await readSettings();
-  return s.personalityId ?? DEFAULT_PERSONALITY_ID;
+  // N-1: la unión de PersonalityId de constants/personalities,
+  // repetida junto al accesor; fuera de ella, el defecto.
+  return enumOr(s.personalityId, ["succinct", "detailed", "summary", "custom"] as const, DEFAULT_PERSONALITY_ID);
 }
 
 export async function setPersonalityId(id: PersonalityId): Promise<void> {
@@ -371,7 +739,10 @@ export async function getCustomSystemPrompt(): Promise<string> {
   const secure = await km.readPrivateSetting(CUSTOM_PROMPT_KEY);
   if (typeof secure === "string") return secure;
   const s = await readSettings();
-  const legacy = s.customSystemPrompt ?? "";
+  // N-1: la vía legada mira el tipo como la cifrada ya mira
+  // el suyo; un no-texto guardado no entra a la composición
+  // del prompt de sistema.
+  const legacy = typeof s.customSystemPrompt === "string" ? s.customSystemPrompt : "";
   if (secure === null && legacy) {
     // Migración: mover el valor viejo del archivo a SecureStore y quitarlo
     // del archivo solo si la escritura cifrada funcionó.
@@ -389,8 +760,12 @@ export async function setCustomSystemPrompt(prompt: string): Promise<void> {
   // presupuesto de contexto del modelo.
   const value = (prompt ?? "").slice(0, MAX_CUSTOM_SYSTEM_PROMPT_CHARS);
   // En la misma cola que el resto de cambios: se guarda en cada tecla, y dos
-  // escrituras seguidas no deben poder llegar al revés.
-  const run = settingsQueue.then(async () => {
+  // escrituras seguidas no deben poder llegar al revés. Corre sobre el
+  // ayudante de la cola (G-3) porque su cuerpo LEE los ajustes: esa
+  // lectura debe saber que corre dentro de la cola, para que una
+  // migración que tocara ahí escriba de vuelta directo y no encargue
+  // una re-validación encolada tras esta misma tarea.
+  return enqueueSettingsTask(async () => {
     const km = await privateStore();
     const secured = await km.writePrivateSetting(CUSTOM_PROMPT_KEY, value);
     // m-63: cifrado o memoria, nunca el fichero en claro. El campo
@@ -402,13 +777,15 @@ export async function setCustomSystemPrompt(prompt: string): Promise<void> {
     delete s.customSystemPrompt;
     await writeSettings(s);
   });
-  settingsQueue = run.catch(() => {});
-  return run;
 }
 
 export async function getMaxTokens(): Promise<number> {
   const s = await readSettings();
-  return s.maxTokens ?? DEFAULT_MAX_TOKENS;
+  // N-1: el rango del setter de m-32 (256–2048), repetido
+  // junto al accesor; un tope texto o negativo entraba como
+  // tope de generación del turno. En rango pasa intacto,
+  // también fuera de las píldoras de la vista.
+  return cappedOr(s.maxTokens, (n) => n >= 256 && n <= 2048, DEFAULT_MAX_TOKENS);
 }
 
 export async function setMaxTokens(maxTokens: number): Promise<void> {
@@ -425,32 +802,9 @@ export async function setMaxTokens(maxTokens: number): Promise<void> {
   });
 }
 
-export async function getHapticsEnabled(): Promise<boolean> {
-  const s = await readSettings();
-  return s.hapticsEnabled ?? true;
-}
-
-export async function setHapticsEnabled(enabled: boolean): Promise<void> {
-  return mutateSettings((s) => {
-    s.hapticsEnabled = enabled;
-  });
-}
-
-/** Whether the chat shows the microphone button. */
-export async function getScreenCaptureAllowed(): Promise<boolean> {
-  const s = await readSettings();
-  return s.screenCaptureAllowed === true;
-}
-
-export async function setScreenCaptureAllowedSetting(allowed: boolean): Promise<void> {
-  return mutateSettings((s) => {
-    s.screenCaptureAllowed = allowed;
-  });
-}
-
 export async function getVoiceInputEnabled(): Promise<boolean> {
   const s = await readSettings();
-  return s.voiceInputEnabled ?? true;
+  return boolOr(s.voiceInputEnabled, true);
 }
 
 export async function setVoiceInputEnabled(enabled: boolean): Promise<void> {
@@ -467,7 +821,7 @@ export async function setVoiceInputEnabled(enabled: boolean): Promise<void> {
  */
 export async function getVoiceSystemReserveEnabled(): Promise<boolean> {
   const s = await readSettings();
-  return s.voiceSystemReserveEnabled ?? true;
+  return boolOr(s.voiceSystemReserveEnabled, true);
 }
 
 export async function setVoiceSystemReserveEnabled(enabled: boolean): Promise<void> {
@@ -479,46 +833,12 @@ export async function setVoiceSystemReserveEnabled(enabled: boolean): Promise<vo
 /** Whether NIDO reads its answers aloud (offline system TTS). Default off. */
 export async function getReadAloudEnabled(): Promise<boolean> {
   const s = await readSettings();
-  return s.readAloudEnabled ?? false;
+  return boolOr(s.readAloudEnabled, false);
 }
 
 export async function setReadAloudEnabled(enabled: boolean): Promise<void> {
   return mutateSettings((s) => {
     s.readAloudEnabled = enabled;
-  });
-}
-
-/**
- * 0.1.60: el resumen diario de las 8:00 es opcional y viene apagado. Antes
- * se programaba solo en cuanto había permiso de notificaciones; la
- * constitución de NIDO (§9) dice que las notificaciones son las que la
- * persona pide.
- */
-export async function getDailySummaryEnabled(): Promise<boolean> {
-  const s = await readSettings();
-  return s.dailySummaryEnabled ?? false;
-}
-
-export async function setDailySummaryEnabled(enabled: boolean): Promise<void> {
-  return mutateSettings((s) => {
-    s.dailySummaryEnabled = enabled;
-  });
-}
-
-/**
- * E7 (paso 6): la fila de permiso de la zona «Avisos» de
- * Ajustes se pide una vez; este campo guarda que ya se pidió,
- * para que la fila enseñe su estado declarado en vez de
- * volver a pedirlo en cada visita.
- */
-export async function getNoticesPermissionAsked(): Promise<boolean> {
-  const s = await readSettings();
-  return s.noticesPermissionAsked ?? false;
-}
-
-export async function setNoticesPermissionAsked(asked: boolean): Promise<void> {
-  return mutateSettings((s) => {
-    s.noticesPermissionAsked = asked;
   });
 }
 
@@ -531,7 +851,7 @@ export async function setNoticesPermissionAsked(asked: boolean): Promise<void> {
  */
 export async function getNoticesShowText(): Promise<boolean> {
   const s = await readSettings();
-  return s.noticesShowText ?? true;
+  return boolOr(s.noticesShowText, true);
 }
 
 export async function setNoticesShowText(show: boolean): Promise<void> {
@@ -549,7 +869,9 @@ export async function setNoticesShowText(show: boolean): Promise<void> {
  */
 export async function getNoticesResident(): Promise<boolean | undefined> {
   const s = await readSettings();
-  return s.noticesResident;
+  // N-1: su defecto honesto es undefined (aún no decidido);
+  // un no-booleano guardado no es una decisión.
+  return typeof s.noticesResident === "boolean" ? s.noticesResident : undefined;
 }
 
 export async function setNoticesResident(on: boolean): Promise<void> {
@@ -560,7 +882,7 @@ export async function setNoticesResident(on: boolean): Promise<void> {
 
 export async function getNoticesAutostart(): Promise<boolean> {
   const s = await readSettings();
-  return s.noticesAutostart ?? false;
+  return boolOr(s.noticesAutostart, false);
 }
 
 export async function setNoticesAutostart(on: boolean): Promise<void> {
@@ -571,11 +893,25 @@ export async function setNoticesAutostart(on: boolean): Promise<void> {
 
 export async function getMemorySettings(): Promise<MemorySettings> {
   const s = await readSettings();
+  // N-1: los conjuntos son los que el canal valida antes de
+  // escribir ({4, 6, 8, 10} y {0, 10, 25, 50}; el censo de
+  // escritores cobró que ningún escritor legítimo produce un
+  // finito fuera de ellos). Con "muchos" en maxSavedSessions,
+  // la poda hacía slice(0, NaN) y borraba todas las sesiones
+  // guardadas menos la en curso. El 0 pasa: es el sin tope.
   return {
-    autoSummarize: s.autoSummarize ?? DEFAULT_MEMORY_SETTINGS.autoSummarize,
-    historyTurnThreshold: s.historyTurnThreshold ?? DEFAULT_MEMORY_SETTINGS.historyTurnThreshold,
-    maxSavedSessions: s.maxSavedSessions ?? DEFAULT_MEMORY_SETTINGS.maxSavedSessions,
-    autoGenerateTitles: s.autoGenerateTitles ?? DEFAULT_MEMORY_SETTINGS.autoGenerateTitles,
+    autoSummarize: boolOr(s.autoSummarize, DEFAULT_MEMORY_SETTINGS.autoSummarize),
+    historyTurnThreshold: cappedOr(
+      s.historyTurnThreshold,
+      (n) => [4, 6, 8, 10].includes(n),
+      DEFAULT_MEMORY_SETTINGS.historyTurnThreshold,
+    ),
+    maxSavedSessions: cappedOr(
+      s.maxSavedSessions,
+      (n) => [0, 10, 25, 50].includes(n),
+      DEFAULT_MEMORY_SETTINGS.maxSavedSessions,
+    ),
+    autoGenerateTitles: boolOr(s.autoGenerateTitles, DEFAULT_MEMORY_SETTINGS.autoGenerateTitles),
   };
 }
 
@@ -586,13 +922,14 @@ export async function setMemorySettings(patch: Partial<MemorySettings>): Promise
 }
 
 /**
- * "Deep Research Mode" — a sequential multi-pass pipeline over the same
- * single model (decompose -> research sub-questions -> synthesize), not
- * multiple models running concurrently. See src/services/orchestrator.ts.
+ * El modo Deep Research: una tubería secuencial de varias pasadas sobre
+ * un solo modelo (descomponer, investigar cada sub-pregunta y
+ * sintetizar), no varios modelos a la vez. Su motor vive en
+ * `src/services/orchestrator.ts`.
  */
 export async function getDeepResearchMode(): Promise<boolean> {
   const s = await readSettings();
-  return s.deepResearchMode ?? false;
+  return boolOr(s.deepResearchMode, false);
 }
 
 export async function setDeepResearchMode(enabled: boolean): Promise<void> {
@@ -609,7 +946,7 @@ export async function setDeepResearchMode(enabled: boolean): Promise<void> {
  */
 export async function getSendOnEnter(): Promise<boolean> {
   const s = await readSettings();
-  return s.sendOnEnter ?? true;
+  return boolOr(s.sendOnEnter, true);
 }
 
 export async function setSendOnEnter(enabled: boolean): Promise<void> {
@@ -618,28 +955,11 @@ export async function setSendOnEnter(enabled: boolean): Promise<void> {
   });
 }
 
-export async function getThemeId(): Promise<ThemeId> {
-  const s = await readSettings();
-  // Tier 2 (2026-09-27): Daylight is the primary visual reference. Fresh
-  // installs start here; a persisted choice always wins. Pre-Tier-2 terminal
-  // theme ids (midnight/amber/frontier) migrate to Night Garden so dark-mode
-  // users keep a dark theme.
-  const stored = s.themeId as string | undefined;
-  if (stored === "midnight" || stored === "amber" || stored === "frontier") {
-    return "nightgarden";
-  }
-  return (stored as ThemeId) ?? "daylight";
-}
-
-export async function setThemeId(theme: ThemeId): Promise<void> {
-  return mutateSettings((s) => {
-    s.themeId = theme;
-  });
-}
-
 export async function getFontScale(): Promise<FontScale> {
   const s = await readSettings();
-  return s.fontScale ?? "standard";
+  // N-1: la unión de FontScale de este mismo módulo; fuera
+  // de ella, el defecto que ya se servía sin campo.
+  return enumOr(s.fontScale, ["small", "compact", "standard", "large", "extra-large"] as const, "standard");
 }
 
 export async function setFontScale(scale: FontScale): Promise<void> {
@@ -679,7 +999,29 @@ export function deviceRegion(): string | null {
 /** 0.1.55: the Emergency tab's country; the device's region until the user picks one. */
 export async function getEmergencyRegion(): Promise<string | null> {
   const s = await readSettings();
-  return s.emergencyRegion ?? deviceRegion();
+  // N-1: la forma es la regex de su propio setter
+  // (setEmergencyRegion, /^[A-Z]{2}$/), repetida junto al
+  // accesor; una región con otra forma no casa con la tabla
+  // de países y caía a su reserva enseñando el valor crudo
+  // en el espejo de la superficie bloqueada.
+  const v = s.emergencyRegion;
+  return typeof v === "string" && /^[A-Z]{2}$/.test(v) ? v : deviceRegion();
+}
+
+/**
+ * Auditoría final (H-4, la forma del móvil en su lote
+ * 0.1.130): solo la región ELEGIDA, sin la caída al
+ * dispositivo. Es el accesor del chat: sin elección
+ * guardada devuelve null y el turno pregunta el país en
+ * vez de componer el número del país del sistema como
+ * si alguien lo hubiera elegido. La pestaña de
+ * Emergencia sigue con getEmergencyRegion, que
+ * preselecciona la del dispositivo a la vista.
+ */
+export async function getChosenEmergencyRegion(): Promise<string | null> {
+  const s = await readSettings();
+  const v = s.emergencyRegion;
+  return typeof v === "string" && /^[A-Z]{2}$/.test(v) ? v : null;
 }
 
 export async function setEmergencyRegion(code: string): Promise<void> {
@@ -691,7 +1033,10 @@ export async function setEmergencyRegion(code: string): Promise<void> {
 
 export async function getLanguageId(): Promise<LanguageId> {
   const s = await readSettings();
-  return s.languageId ?? deviceDefaultLanguage();
+  // N-1: la unión de LanguageId de este mismo módulo; un
+  // "fr" guardado le pedía a tesseract un idioma que la app
+  // no trae. Fuera de la unión, el idioma del dispositivo.
+  return enumOr(s.languageId, ["en", "pt", "es"] as const, deviceDefaultLanguage());
 }
 
 export async function setLanguageId(language: LanguageId): Promise<void> {
@@ -701,26 +1046,27 @@ export async function setLanguageId(language: LanguageId): Promise<void> {
 }
 
 /**
- * Default preset when nothing's been explicitly set. `getRoutingPreset()`
- * has exactly one caller right now (`src/services/adaptiveChat.ts`'s
- * `runAdaptiveChat`, Phase 9) — it's read only when the separate
- * `adaptiveRoutingEnabled` flag is on (the default), so this is the preset
- * every user gets unless they turn adaptive routing off.
+ * El preset por defecto, cuando nadie ha fijado otro. Hoy tiene un
+ * solo llamante (`runAdaptiveChat`, en `src/services/adaptiveChat.ts`)
+ * y solo se lee con `adaptiveRoutingEnabled` encendido — que es el
+ * defecto —, así que es el preset de todo usuario que no apague el
+ * enrutado adaptativo.
  *
- * Temporarily `"balanced"` (not `"simple"`) for real-device Phase 9
- * testing: `"simple"` only ever declares a `general` role slot (see
- * routing/profiles.ts's PRESET_DEFINITIONS), so with it, turning on
- * Adaptive Routing alone — with no preset picker UI yet to change this —
- * would never actually exercise any model switching, just silently
- * resolve to the same single model every time. `"balanced"` is the
- * smallest preset that unlocks the `fast` role, without inventing a new
- * preset or touching the routing rules themselves (router.ts/classify.ts/
- * profiles.ts are unchanged). Revert to `"simple"` (or replace with a real
- * picker UI) once real-device testing no longer needs this.
+ * Vale "balanced" y no "simple" de forma temporal, por las pruebas
+ * de Phase 9 en aparato real: "simple" solo declara el rol general
+ * (las definiciones de `routing/profiles.ts`) y con él el enrutado
+ * adaptativo nunca cambiaría de modelo; "balanced" es el preset más
+ * pequeño que abre el rol rápido, sin inventar un preset nuevo ni
+ * tocar las reglas de enrutado. Cuando las pruebas en aparato ya no
+ * lo necesiten, vuelve a "simple" o lo sustituye un selector de verdad.
  */
 export async function getRoutingPreset(): Promise<RoutingPreset> {
   const s = await readSettings();
-  return s.routingPreset ?? "balanced";
+  // N-1: la unión de RoutingPreset de routing/types; fuera
+  // de ella, el defecto (un valor desconocido dejaba
+  // PRESET_DEFINITIONS en undefined y el enrutado adaptativo
+  // apagado en silencio).
+  return enumOr(s.routingPreset, ["simple", "balanced", "research", "custom"] as const, "balanced");
 }
 
 export async function setRoutingPreset(preset: RoutingPreset): Promise<void> {
@@ -731,7 +1077,19 @@ export async function setRoutingPreset(preset: RoutingPreset): Promise<void> {
 
 export async function getModelRoleAssignments(): Promise<Partial<Record<ModelRole, string>>> {
   const s = await readSettings();
-  return s.modelRoleAssignments ?? {};
+  // N-1: el registro se reconstruye al servir, en el espejo
+  // exacto de su escritor del canal: solo los cinco roles
+  // de ModelRole (routing/types) y solo cadenas no vacías;
+  // las claves desconocidas y los valores no cadena quedan
+  // fuera de lo servido, y lo que no es un objeto sirve {}.
+  const raw = s.modelRoleAssignments;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Partial<Record<ModelRole, string>> = {};
+  for (const role of ["fast", "general", "reasoning", "verifier", "embedding"] as const) {
+    const v = (raw as Record<string, unknown>)[role];
+    if (typeof v === "string" && v.length > 0) out[role] = v;
+  }
+  return out;
 }
 
 export async function setModelRoleAssignment(role: ModelRole, modelId: string | undefined): Promise<void> {
@@ -747,18 +1105,18 @@ export async function setModelRoleAssignment(role: ModelRole, modelId: string | 
 }
 
 /**
- * Phase 9 (docs/ADAPTIVE_ROUTING.md) — wires planRoute()/executeRoutingPlan()
- * into ordinary chat (Deep Research Mode is unaffected either way, see
- * src/services/orchestrator.ts). Off by default: a real, reversible
- * feature flag, not a default-on behavior change, until real-device
- * testing passes. ChatScreen.tsx falls back to the existing fixed-active-
- * model path whenever this is off OR whenever the adaptive path throws for
- * any reason — a routing failure must never leave the user without a
- * response.
+ * Phase 9 (docs/ADAPTIVE_ROUTING.md): mete `planRoute()` y
+ * `executeRoutingPlan()` en el chat ordinario; el modo Deep Research
+ * no se toca. Nace apagada, como bandera real y reversible, hasta que
+ * las pruebas en aparato real pasen: no es un cambio de
+ * comportamiento encendido por defecto. Apagada, o si la vía
+ * adaptativa lanza, ChatScreen cae a la vía de siempre del modelo
+ * activo fijo: un fallo de enrutado nunca deja al usuario sin
+ * respuesta.
  */
 export async function getAdaptiveRoutingEnabled(): Promise<boolean> {
   const s = await readSettings();
-  return s.adaptiveRoutingEnabled ?? true;
+  return boolOr(s.adaptiveRoutingEnabled, true);
 }
 
 export async function setAdaptiveRoutingEnabled(enabled: boolean): Promise<void> {
@@ -783,18 +1141,6 @@ export async function setDisabledToolNames(names: string[]): Promise<void> {
 
 // ------------------------------------------------------------ guía (0.1.14)
 
-/** Whether the 3-screen onboarding was already shown (or skipped). */
-export async function getGuideOnboardingDone(): Promise<boolean> {
-  const s = await readSettings();
-  return s.guideOnboardingDone === true;
-}
-
-export async function setGuideOnboardingDone(done = true): Promise<void> {
-  return mutateSettings((s) => {
-    s.guideOnboardingDone = done;
-  });
-}
-
 /** Lessons the user opened ("module.lesson"). Losing it is harmless. */
 export async function getGuideVisited(): Promise<string[]> {
   const s = await readSettings();
@@ -809,31 +1155,3 @@ export async function markGuideVisited(id: string): Promise<void> {
   });
 }
 
-/** 0.1.51: ¿toca ofrecer la protección por hardware en la pantalla principal? */
-export async function getVaultOfferState(): Promise<{ never: boolean; snoozeUntil: number }> {
-  const s = await readSettings();
-  return { never: s.vaultOfferNever === true, snoozeUntil: Number(s.vaultOfferSnoozeUntil ?? 0) || 0 };
-}
-
-export async function snoozeVaultOffer(untilMs: number): Promise<void> {
-  return mutateSettings((s) => {
-    s.vaultOfferSnoozeUntil = untilMs;
-  });
-}
-
-export async function neverOfferVault(): Promise<void> {
-  return mutateSettings((s) => {
-    s.vaultOfferNever = true;
-  });
-}
-
-export async function getP2PBatteryHintDismissed(): Promise<boolean> {
-  const s = await readSettings();
-  return s.p2pBatteryHintDismissed === true;
-}
-
-export async function setP2PBatteryHintDismissed(dismissed: boolean): Promise<void> {
-  return mutateSettings((s) => {
-    s.p2pBatteryHintDismissed = dismissed;
-  });
-}

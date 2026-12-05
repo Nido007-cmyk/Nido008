@@ -50,6 +50,12 @@ import { describe, it, expect, vi } from "vitest";
 
 let busy = false;
 
+// OPT-1: el contador de incrustaciones del contexto falso; lo leen
+// solo los casos de la caché de consulta, que lo ponen a cero tras
+// cargar. Sumar uno por llamada no cambia la conducta que los
+// demás casos cobran.
+let mockEmbedCount = 0;
+
 let mockTotalRamBytes = 12 * 1024 ** 3;
 let mockRssBytes = 1024 ** 3;
 
@@ -69,9 +75,10 @@ vi.mock("node-llama-cpp", () => ({
   getLlama: async () => ({
     loadModel: async () => ({
       createEmbeddingContext: async () => ({
-        // Like llama.rn: a second call while one is running is rejected.
+        // Mirrors llama.rn: a second call while one is in flight gets rejected.
         getEmbeddingFor: async (text: string) => {
           if (busy) throw new Error("Context is busy");
+          mockEmbedCount++;
           busy = true;
           await new Promise((r) => setTimeout(r, 5));
           busy = false;
@@ -97,7 +104,11 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 // itself is covered by src/core/loadPath.test.ts).
 vi.mock("../core/loadPath.js", () => ({
   resolveModelFile: async (_modelsDir: string, fileName: string) => `/modelos/${fileName}`,
-  verifyModelFile: async () => {},
+  // ARRANQUE-2: el doble devuelve lo que la puerta real
+  // devuelve tras verificar — la huella de la entrada — para
+  // el fichero del catálogo; loadNow la consume como identidad.
+  verifyModelFile: async (file: string) =>
+    file.endsWith("multilingual-e5-small-q8.gguf") ? E5_SHA256 : BGE_SHA256,
   sha256OfFile: async (file: string) =>
     file.endsWith("embedding-multilingual.gguf") ? E5_SHA256 : BGE_SHA256,
 }));
@@ -105,14 +116,14 @@ vi.mock("../core/loadPath.js", () => ({
 import { EmbeddingEngine } from "./embed.js";
 
 describe("EmbeddingEngine", () => {
-  it("runs overlapping embed calls one at a time", async () => {
+  it("serializes overlapping embed calls, one at a time", async () => {
     const engine = new EmbeddingEngine();
     await engine.load("models/embedding.gguf");
     const results = await Promise.all(["a", "bb", "ccc"].map((t) => engine.embed(t)));
     expect(results.map((r) => r[0])).toEqual([1, 2, 3]);
   });
 
-  it("waits for a load that's still in progress before embedding", async () => {
+  it("embeds only after a load still in progress has finished", async () => {
     const engine = new EmbeddingEngine();
     const load = engine.load("models/embedding.gguf");
     const embedded = engine.embed("abcd");
@@ -231,5 +242,82 @@ describe("EmbeddingEngine — per-model prefixes (multilingual search)", () => {
     await engine.load("models/embedding.gguf");
     await engine.unload();
     expect(engine.loadedModelSha256).toBeNull();
+  });
+
+  it("ARRANQUE-2: con entrada del catálogo, la identidad sale de la verificación y el fichero no se re-hashea", async () => {
+    // El doble de la puerta devuelve para el fichero del
+    // catálogo la huella del e5 (la que la verificación real
+    // devuelve: la de la entrada), mientras el re-hasheo
+    // devolvería la del bge. Si loadNow consume la
+    // devolución, la identidad cargada es la del e5; si
+    // re-hashea como hoy, es la del bge y el caso cae.
+    const engine = new EmbeddingEngine();
+    await engine.load("models/multilingual-e5-small-q8.gguf");
+    expect(engine.loadedModelSha256).toBe(
+      "802c868f57ccddd2e0c80645c3db1cb96a1aa50986a057cbaee2526f6e474cde",
+    );
+    expect(engine.profile.id).toBe("multilingual-e5-small");
+  });
+});
+
+describe("EmbeddingEngine — caché del vector de consulta por turno (OPT-1)", () => {
+  // El censo T-2: dentro de un turno, el mismo texto de consulta se
+  // incrustaba dos y hasta tres veces (la recuperación de la guía,
+  // la elección sobre lo preguntado y el contexto del juez pasan
+  // por el mismo embudo). La caché lo cobra en conteo sobre el
+  // contexto falso: una incrustación por texto y turno, con la
+  // misma referencia devuelta (el pacto de no mutación: ningún
+  // consumidor muta el vector, los cosenos solo leen).
+  it("dos consultas con el mismo texto dentro del turno incrustan una sola vez y devuelven la misma referencia", async () => {
+    const engine = new EmbeddingEngine();
+    await engine.load("models/embedding.gguf");
+    mockEmbedCount = 0;
+    const a = await engine.embedQueryTagged("¿qué hago si se corta la luz?");
+    const b = await engine.embedQueryTagged("¿qué hago si se corta la luz?");
+    expect(mockEmbedCount).toBe(1);
+    expect(b.vector).toBe(a.vector);
+    expect(b.modelSha256).toBe(a.modelSha256);
+  });
+
+  it("dos textos distintos incrustan dos veces", async () => {
+    const engine = new EmbeddingEngine();
+    await engine.load("models/embedding.gguf");
+    mockEmbedCount = 0;
+    await engine.embedQueryTagged("una pregunta");
+    await engine.embedQueryTagged("otra pregunta distinta");
+    expect(mockEmbedCount).toBe(2);
+  });
+
+  it("la caché muere con el turno: tras clearQueryVectorCache el mismo texto se re-incrusta", async () => {
+    const engine = new EmbeddingEngine();
+    await engine.load("models/embedding.gguf");
+    mockEmbedCount = 0;
+    await engine.embedQueryTagged("la misma pregunta");
+    engine.clearQueryVectorCache();
+    await engine.embedQueryTagged("la misma pregunta");
+    expect(mockEmbedCount).toBe(2);
+  });
+
+  it("la caché muere con el modelo: tras descargar y cargar otro, el mismo texto se re-incrusta con la etiqueta nueva", async () => {
+    const engine = new EmbeddingEngine();
+    await engine.load("models/embedding.gguf");
+    mockEmbedCount = 0;
+    const a = await engine.embedQueryTagged("la misma pregunta");
+    expect(a.modelSha256).toBe(BGE_SHA256);
+    await engine.unload();
+    await engine.load("models/embedding-multilingual.gguf");
+    const b = await engine.embedQueryTagged("la misma pregunta");
+    expect(mockEmbedCount).toBe(2);
+    expect(b.modelSha256).toBe(E5_SHA256);
+    expect(b.vector).not.toBe(a.vector);
+  });
+
+  it("los pasajes no usan la caché: dos embedPassage con el mismo texto incrustan dos veces", async () => {
+    const engine = new EmbeddingEngine();
+    await engine.load("models/embedding.gguf");
+    mockEmbedCount = 0;
+    await engine.embedPassage("un texto guardado");
+    await engine.embedPassage("un texto guardado");
+    expect(mockEmbedCount).toBe(2);
   });
 });

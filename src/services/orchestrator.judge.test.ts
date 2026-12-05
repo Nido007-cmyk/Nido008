@@ -98,7 +98,7 @@ function scriptRun(
   generateMock.mockImplementation(async (opts: { prompt: string }) => {
     prompts.push(opts.prompt);
     if (
-      opts.prompt.startsWith("Break this research question") ||
+      opts.prompt.startsWith("Split this research question") ||
       opts.prompt.startsWith("Divide esta pregunta de investigación")
     ) {
       return subQuestions.join("\n");

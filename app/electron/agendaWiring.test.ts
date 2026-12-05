@@ -42,6 +42,7 @@ vi.mock("electron", () => ({
     getPath: (_name: string) => harness.userData,
     getAppPath: () => harness.userData,
     getVersion: () => "0.1.0",
+    getLocale: () => "es",
     on: () => undefined,
   },
   BrowserWindow: {
@@ -183,5 +184,40 @@ describe("E7 paso 6 · los canales de la Agenda", () => {
       expect(r.ok, channel).toBe(false);
       expect(r.reason, channel).toBe("locked");
     }
+  });
+
+  it("cargo 4 · P-G2: guarda — el almacén honra los arrays enteros al corregir una ficha", async () => {
+    const un = await call<{ ok: boolean }>("nido:vault-unlock", { password: PASSWORD });
+    expect(un.ok).toBe(true);
+    const saved = await call<SaveReply>("nido:agenda-contact-save", {
+      name: "Lucía Ferrer",
+      phones: [
+        { label: "móvil", number: "+34 600 111 222" },
+        { label: "casa", number: "+34 910 333 444" },
+      ],
+      emails: [
+        { label: "personal", address: "lucia@example.com" },
+        { label: "trabajo", address: "lucia@work.example.com" },
+      ],
+    });
+    expect(saved.ok).toBe(true);
+    const id = saved.contact!.id;
+    const edited = await call<SaveReply>("nido:agenda-contact-save", {
+      id,
+      name: "Lucía Ferrer",
+      phones: [
+        { label: "móvil", number: "+34 600 111 222" },
+        { label: "casa", number: "+34 910 999 888" },
+      ],
+      emails: [
+        { label: "personal", address: "lucia@example.com" },
+        { label: "trabajo", address: "lucia@work.example.com" },
+      ],
+    });
+    expect(edited.ok).toBe(true);
+    const back = (await listContacts()).find((c) => c.id === id);
+    expect(back?.phones).toHaveLength(2);
+    expect(back?.phones[1].number).toBe("+34 910 999 888");
+    expect(back?.emails).toHaveLength(2);
   });
 });
