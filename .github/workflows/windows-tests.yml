@@ -14,6 +14,8 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
+      - name: Keep LF line endings (the sources are LF; contract tests read them as text)
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
