@@ -65,4 +65,7 @@ jobs:
           f=$(ls nido-pc.Windows.*.x64.exe)
           seal=$(find . -name build-seal.json | head -1)
           cp "$seal" build-seal.json
+          # Un borrador anterior de esta misma alfa se retira antes: el
+          # instalador que se verifica es el de este commit.
+          gh release delete v0.1.1-alpha --yes || true
           gh release create v0.1.1-alpha --draft --prerelease --target "$GITHUB_SHA" --title "NIDO PC v0.1.1-alpha" --notes "Borrador: en verificación." "$f" "$f.sha256" build-seal.json
