@@ -4442,23 +4442,14 @@ export async function installServices(): Promise<void> {
     }
   });
 
-  handle("nido:conversation-delete", async (_e, args: { id: string }) => {
-    // C-7/C-8: el canal cobra sesión y existencia, y no borra la
-    // conversación que un turno en vuelo está sirviendo (su guardado
-    // la resucitaría o descartaría el turno en silencio).
-    if (!session) return { ok: false, reason: "locked" };
-    if (inFlightTurn) return { ok: false, reason: "turn-in-flight" };
-    if (!conversations.some((c) => c.id === args.id)) {
-      return { ok: false, reason: "not-found" };
-    }
-    // El cuerpo del borrado vive factorizado en
-    // finalizeConversationDelete (con su cascada de
-    // informes de la ronda 10, paso 3): la expiración
-    // del pendiente de UI-5 ejecuta el mismo cuerpo.
-    await finalizeConversationDelete(args.id);
-    return { ok: true };
-  });
-
+  // El borrado inmediato «nido:conversation-delete» se retiró
+  // (2026-12-05, auditoría de cableado de la UI): la interfaz
+  // borra solo por el pendiente con deshacer (los dos canales de
+  // arriba), y aquel canal quedaba expuesto en el puente sin que
+  // nada lo usara, como una puerta que saltaba el deshacer. Sus
+  // guardas siguen en el camino real: el pendiente cobra sesión y
+  // existencia, la expiración espera mientras haya un turno en
+  // vuelo y finalizeConversationDelete lo vuelve a comprobar.
   // Editar respuestas: el canal de la edición a mano de
   // una respuesta guardada, en la forma exacta del de
   // borrado. La pieza pura valida el resto y compone el

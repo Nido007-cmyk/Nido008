@@ -215,10 +215,15 @@ describe("cableado de chat · contratos de superficie y de principal (C-1 a C-5)
     const ayudante = servicesSrc.slice(cascada, finCascada === -1 ? undefined : finCascada);
     expect(ayudante).toContain("researchReportId");
     expect(ayudante).toContain("deleteResearchReport");
-    const mInicio = servicesSrc.indexOf('handle("nido:conversation-delete"');
-    const mFin = servicesSrc.indexOf('handle("', mInicio + 10);
-    const manejador = servicesSrc.slice(mInicio, mFin === -1 ? undefined : mFin);
-    expect(manejador).toContain("finalizeConversationDelete(args.id)");
+    // El borrado inmediato se retiró (auditoría de cableado,
+    // 2026-12-05): el único camino es el pendiente, y su
+    // expiración ejecuta el mismo cuerpo compartido.
+    expect(servicesSrc).not.toContain('handle("nido:conversation-delete",');
+    const eInicio = servicesSrc.indexOf("async function expirePendingDelete");
+    expect(eInicio).toBeGreaterThan(-1);
+    const eFin = servicesSrc.indexOf("\n}\n", eInicio);
+    const expiracion = servicesSrc.slice(eInicio, eFin === -1 ? undefined : eFin);
+    expect(expiracion).toContain("finalizeConversationDelete(id)");
   });
 
   it("ronda 10 · cura 6: el predicado de la reutilización nombra las tres formas del turno no servido", () => {
@@ -254,10 +259,14 @@ describe("cableado de chat · contratos de superficie y de principal (C-1 a C-5)
     // Los informes de las demás conversaciones no se tocan:
     // la cascada nace de los turnos de la que se borra, no
     // de listar el almacén de informes.
-    const inicio = servicesSrc.indexOf('handle("nido:conversation-delete"');
-    const fin = servicesSrc.indexOf('handle("', inicio + 10);
-    const manejador = servicesSrc.slice(inicio, fin === -1 ? undefined : fin);
-    expect(manejador).not.toContain("listResearchReports");
+    const inicio = servicesSrc.indexOf("async function finalizeConversationDelete");
+    expect(inicio).toBeGreaterThan(-1);
+    const fin = servicesSrc.indexOf("\n}\n", inicio);
+    const cuerpo = servicesSrc.slice(inicio, fin === -1 ? undefined : fin);
+    expect(cuerpo).not.toContain("listResearchReports");
+    const pInicio = servicesSrc.indexOf('handle("nido:conversation-delete-pending"');
+    const pFin = servicesSrc.indexOf('handle("', pInicio + 10);
+    expect(servicesSrc.slice(pInicio, pFin)).not.toContain("listResearchReports");
   });
 
   it("ronda 11 · H-2: con un turno en vuelo, la emergencia cobra el borrador si es emergencia", () => {

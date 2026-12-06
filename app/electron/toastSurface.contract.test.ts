@@ -79,6 +79,11 @@ describe("UI B · UI-5 · contratos del toast con deshacer", () => {
     // renderizador solo como tipo del puente: su único
     // llamante de gesto era la fila, y ya no lo es.
     expect(count(appSrc, "window.nido.conversationDelete(")).toBe(0);
+    // Auditoría de cableado (2026-12-05): el puente ya ni
+    // siquiera expone el borrado inmediato.
+    const preloadSrc = readFileSync(path.join(process.cwd(), "app", "electron", "preload.ts"), "utf8");
+    expect(preloadSrc).not.toContain("conversationDelete:");
+    expect(preloadSrc).not.toContain('"nido:conversation-delete"');
   });
 
   it("el censo de migración: las cinco notas de hecho llaman a notify con su mismo texto y ya no pintan su nota local (R)", () => {
