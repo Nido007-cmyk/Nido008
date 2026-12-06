@@ -83,7 +83,7 @@ function call(channel: string, args?: unknown): Promise<Reply> {
   return fn(event, args) as Promise<Reply>;
 }
 
-/** Los 57 canales de gesto o mutación: rearman el bloqueo. */
+/** Los 56 canales de gesto o mutación: rearman el bloqueo. */
 const REARM_CHANNELS = [
   "nido:action-log-clear",
   "nido:action-log-undo",
@@ -102,7 +102,6 @@ const REARM_CHANNELS = [
   "nido:backup-recover-preview",
   "nido:backup-restore",
   "nido:backup-restore-preview",
-  "nido:conversation-delete",
   // UI B (UI-5): pedir el borrado pendiente y deshacerlo
   // son gesto y mutación, como el borrado de su familia.
   "nido:conversation-delete-pending",

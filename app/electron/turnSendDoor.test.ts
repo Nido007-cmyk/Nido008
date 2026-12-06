@@ -1507,7 +1507,11 @@ describe.skipIf(SCENE_OFF)("Ronda 10 · paso 3: el borrado cobra sus informes", 
     // veces: allí un paquete instalado da el material que
     // esta escena no tiene.
     const src = readFileSync(path.join(process.cwd(), "app", "electron", "services.ts"), "utf8");
-    const inicio = src.indexOf('handle("nido:conversation-delete"');
+    // Auditoría de cableado (2026-12-05): el borrado
+    // inmediato se retiró y el único camino es el
+    // pendiente con deshacer; el not-found se cobra en su
+    // manejador antes de marcar nada.
+    const inicio = src.indexOf('handle("nido:conversation-delete-pending"');
     expect(inicio).toBeGreaterThan(-1);
     const fin = src.indexOf('handle("', inicio + 10);
     const manejador = src.slice(inicio, fin === -1 ? undefined : fin);
@@ -1524,8 +1528,15 @@ describe.skipIf(SCENE_OFF)("Ronda 10 · paso 3: el borrado cobra sus informes", 
     // not-found antes de delegar, y el cuerpo compartido
     // borra cada informe con su tolerancia.
     expect(manejador.indexOf("not-found")).toBeLessThan(
-      manejador.indexOf("finalizeConversationDelete"),
+      manejador.indexOf("schedulePendingDelete"),
     );
+    // Y el cuerpo compartido vuelve a mirar que la
+    // conversación exista antes de borrar ningún informe.
+    const fInicio = src.indexOf("async function finalizeConversationDelete");
+    const fFin = src.indexOf("\n}\n", fInicio);
+    const finaliza = src.slice(fInicio, fFin);
+    expect(finaliza.indexOf("if (!condemned) return false")).toBeGreaterThan(-1);
+    expect(finaliza.indexOf("if (!condemned) return false")).toBeLessThan(finaliza.indexOf("borrarInformesDe"));
     const cascadaInicio = src.indexOf("async function borrarInformesDe");
     expect(cascadaInicio).toBeGreaterThan(-1);
     const cascadaFin = src.indexOf("\n}\n", cascadaInicio);

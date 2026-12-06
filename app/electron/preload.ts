@@ -38,7 +38,6 @@ contextBridge.exposeInMainWorld("nido", {
     researchSessionDelete: (args: unknown) =>
       ipcRenderer.invoke("nido:research-session-delete", args),
     turnStop: () => ipcRenderer.invoke("nido:turn-stop"),
-    conversationDelete: (id: string) => ipcRenderer.invoke("nido:conversation-delete", {id}),
     conversationDeletePending: (id: string) => ipcRenderer.invoke("nido:conversation-delete-pending", {id}),
     conversationDeleteUndo: (id: string) => ipcRenderer.invoke("nido:conversation-delete-undo", {id}),
     conversationEditAnswer: (args: {conversationId: string, turnIndex: number, text: string}) => ipcRenderer.invoke("nido:conversation-edit-answer", args),

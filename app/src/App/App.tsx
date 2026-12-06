@@ -712,7 +712,6 @@ interface NidoBridge {
     sessions?: ResearchSessionSummaryData[];
   }>;
   researchSessionDelete(args: unknown): Promise<{ ok: boolean }>;
-  conversationDelete(id: string): Promise<{ ok: boolean }>;
   conversationDeletePending(id: string): Promise<{ ok: boolean; reason?: string; undoWindowMs?: number }>;
   conversationDeleteUndo(id: string): Promise<{ ok: boolean; reason?: string }>;
   conversationEditAnswer(args: {

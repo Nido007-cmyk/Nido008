@@ -52,7 +52,7 @@ const onMain = new Set(grab(mainSrc, /ipcMain\.on\("([^"]+)"/g));
 const emitted = new Set(grab(mainSrc, /\.send\("([^"]+)"/g));
 
 describe("IPC channel contract census (tanda 14)", () => {
-  it("the preload surface is the signed one (84 invokes, 2 sends, 8 listeners)", () => {
+  it("the preload surface is the signed one (83 invokes, 2 sends, 8 listeners)", () => {
     // Re-firmado en E4 (paso 6): la superficie del gestor
     // añadió tres canales (model-download, model-download-pause
     // y model-discard); modelsListLight reusa models-list.
@@ -177,7 +177,12 @@ describe("IPC channel contract census (tanda 14)", () => {
     // (nido:update-source, en ac79a34) y su re-firma no
     // se hizo entonces; el censo la cobra ahora, con la
     // superficie servida medida íntegra (84/84).
-    expect(invoked.size).toBe(84);
+    // Re-firmado en la auditoría de cableado de la UI
+    // (2026-12-05): se retira el borrado inmediato
+    // (conversation-delete), que nada en la interfaz
+    // invocaba y saltaba el deshacer; el pendiente y su
+    // deshacer son el único borrado (83/83).
+    expect(invoked.size).toBe(83);
     expect(sent).toEqual(new Set(["nido:confirm-response", "nido:voice-dictation-audio"]));
     // Re-firmado en E8 (paso 6): el clic de la notificación
     // del sistema y las acciones de la bandeja emiten
@@ -325,7 +330,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // 96 → 97 en la tanda 16 (cura F-13): updateSource,
     // la fuente manual de actualizaciones de ac79a34,
     // cuya re-firma quedó pendiente entonces.
-    expect(exposed.size).toBe(97);
+    // 97 → 96 en la auditoría de cableado de la UI
+    // (2026-12-05): conversationDelete, el borrado
+    // inmediato que ningún gesto usaba, sale del puente.
+    expect(exposed.size).toBe(96);
     expect([...typed].sort()).toEqual([...exposed].sort());
   });
 
@@ -362,8 +370,11 @@ describe("IPC channel contract census (tanda 14)", () => {
     // La tanda 16 lo deja en 84 (cura F-13):
     // nido:update-source, la fuente manual de
     // actualizaciones de ac79a34, invocada y manejada.
-    expect(invoked.size).toBe(84);
-    expect(handled.size).toBe(84);
+    // La auditoría de cableado de la UI (2026-12-05) lo
+    // deja en 83: sale conversation-delete, el borrado
+    // inmediato sin deshacer que la interfaz no usaba.
+    expect(invoked.size).toBe(83);
+    expect(handled.size).toBe(83);
   });
 
   it("services install before the shell boots (R-2)", () => {
