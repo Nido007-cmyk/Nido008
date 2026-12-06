@@ -131,6 +131,7 @@ import {
   BackupError,
   BackupTooNewError,
   readBackupContainer,
+  unwrapBackupKey,
   type BackupManifest,
 } from "../../src/security/backup.js";
 import { wipeAllState, wipeInterrupted } from "../../src/security/vaultWipe.js";
@@ -3941,14 +3942,12 @@ export async function installServices(): Promise<void> {
       // hecho: se vuelve a comprobar al sustituir.
       try {
         const { manifest } = readBackupContainer(args.srcPath);
-        if (manifest.version === 2) {
+        if (manifest.version >= 2) {
           if (typeof args?.backupPassword !== "string" || args.backupPassword.length === 0) {
             return { ok: false, reason: "backup-password-required" };
           }
           try {
-            const dek = await new PasswordCustodyProvider(args.backupPassword).unwrap(
-              (manifest as BackupManifest).keyWrap,
-            );
+            const dek = await unwrapBackupKey(manifest as BackupManifest, args.backupPassword);
             dek.fill(0);
           } catch {
             // Cargo 4 · P-B1: la razón nombrada se asienta
@@ -4133,7 +4132,7 @@ export async function installServices(): Promise<void> {
         return { ok: false, reason: "backup-password-required" };
       }
       try {
-        const dek = await new PasswordCustodyProvider(args.backupPassword).unwrap(manifest.keyWrap);
+        const dek = await unwrapBackupKey(manifest, args.backupPassword);
         dek.fill(0);
       } catch {
         await seatSurgeryOutcome({ gesture: "restore", reason: "backup-password-wrong" });

@@ -17,6 +17,8 @@ import {
   BackupError,
   BackupTooNewError,
   backupCreationNoticeText,
+  backupHeaderContext,
+  type BackupManifest,
   createBackup,
   exportDatabaseKey,
   legacyBackupWarningText,
@@ -24,6 +26,7 @@ import {
   readBackupContainer,
   restoreBackup,
   restoreNoticeText,
+  unwrapBackupKey,
 } from "./backup.js";
 import {
   PasswordCustodyProvider,
@@ -99,7 +102,7 @@ describe("puerta de bóveda y clave del respaldo", () => {
     expect(() => normalizeBackupKey("z".repeat(64))).toThrow(BackupError);
   });
 
-  it("el manifiesto v2 declara sha256 sobre bytes, el marcador viaja y la DEK va envuelta (keyWrap), nunca en claro", async () => {
+  it("el manifiesto v3 declara sha256 sobre bytes, el marcador viaja y la DEK va envuelta (keyWrap), nunca en claro", async () => {
     const manifest = await createBackup({
       dir: dirA,
       dbNames: [DB],
@@ -107,7 +110,8 @@ describe("puerta de bóveda y clave del respaldo", () => {
       destPath: backupPath,
       backupPassword: PASS_BK,
     });
-    expect(manifest.version).toBe(2);
+    expect(manifest.version).toBe(3);
+    expect(manifest.keyWrap.version).toBe(2);
     expect(manifest.keyWrap.provider).toBe("contrasena");
     expect(manifest.keyWrap.params).toMatchObject({ kdf: "scrypt", n: 2 ** 17, r: 8, p: 1 });
     expect("databaseKeyHex" in manifest).toBe(false);
@@ -493,7 +497,7 @@ describe("A-3 · formato 2 (keyWrap) y M-3 · bases huérfanas en el destino", (
     expect(raw.includes(Buffer.from(dekO.toString("base64"), "utf8"))).toBe(false);
     expect(raw.includes(Buffer.from("databaseKeyHex", "utf8"))).toBe(false);
     const { manifest } = readBackupContainer(backupV2);
-    if (manifest.version !== 2) throw new Error("el respaldo creado no es formato 2");
+    if (manifest.version !== 3) throw new Error("el respaldo creado no es formato 3");
     expect(manifest.keyWrap.provider).toBe("contrasena");
     expect(manifest.keyWrap.params).toMatchObject({ kdf: "scrypt", n: 2 ** 17, r: 8, p: 1 });
     expect(Buffer.from(manifest.keyWrap.params!.salt, "base64").length).toBe(16);
@@ -551,7 +555,7 @@ describe("A-3 · formato 2 (keyWrap) y M-3 · bases huérfanas en el destino", (
 
   it("A-3 · el ataque del fichero solo: con todo campo con forma de clave del contenedor, ninguna vía abre la base", HEAVY, async () => {
     const { manifest, payloads } = readBackupContainer(backupV2);
-    if (manifest.version !== 2) throw new Error("se esperaba un manifiesto v2");
+    if (manifest.version !== 3) throw new Error("se esperaba un manifiesto v3");
     const dir = await mkdtemp(path.join(os.tmpdir(), "nido-a3-ataque-"));
     extraDirs.push(dir);
     const dbPath = path.join(dir, DB);
@@ -979,6 +983,13 @@ describe("Forma A · núcleo del respaldo: la pareja sobre la base (userData)", 
       entries: Array<{ path: string }>;
     };
     for (const e of manifest.entries) e.path = e.path.replaceAll("/", "\\");
+    // Formato 3: la envoltura ata la cabecera (AAD), así que cambiar
+    // los nombres exige re-envolver la DEK con la cabecera nueva, como
+    // lo habría hecho la app al crear el respaldo con esa grafía.
+    const full = manifest as unknown as BackupManifest;
+    const dekBk = await unwrapBackupKey(JSON.parse(raw.subarray(8, 8 + headerLen).toString("utf8")) as BackupManifest, PASS_BK);
+    full.keyWrap = await new PasswordCustodyProvider(PASS_BK).wrap(dekBk, backupHeaderContext(full));
+    dekBk.fill(0);
     const header = Buffer.from(JSON.stringify(manifest), "utf8");
     const len = Buffer.alloc(4);
     len.writeUInt32LE(header.length, 0);

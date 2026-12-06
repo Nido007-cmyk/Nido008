@@ -41,6 +41,9 @@
     "vite-plugin-electron-renderer": "^0.14.6",
     "zx": "^8.8.5"
   },
+  "engines": {
+    "node": ">=24"
+  },
   "license": "MIT",
   "main": "./dist-electron/index.js",
   "name": "nido-pc",

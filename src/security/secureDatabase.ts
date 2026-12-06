@@ -10,7 +10,7 @@
  * base. El orden de pragmas es parte del formato y no se negocia:
  *   PRAGMA cipher = 'sqlcipher'   (ANTES de la clave, siempre)
  *   PRAGMA legacy = 4             (parámetros SQLCipher v4, los del móvil)
- *   PRAGMA key = "x'<DEK hex>'"   (DEK cruda de 32 bytes)
+ *   db.key(Buffer «x'<DEK hex>'»)   (DEK cruda de 32 bytes; B-5)
  *   PRAGMA journal_mode = WAL · foreign_keys = ON · secure_delete = ON
  * Tras aplicar la clave se verifica con lectura real e integrity_check;
  * si la verificación falla, se cierra y se lanza: jamás se crea una base
@@ -30,7 +30,8 @@
  */
 
 import Database from "better-sqlite3-multiple-ciphers";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { createHmac, pbkdf2Sync, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { renameDurable } from "./durableFs.js";
 import {
@@ -70,9 +71,27 @@ export function assertDek(dek: Buffer): void {
   }
 }
 
-export function dekToHex(dek: Buffer): string {
+/**
+ * Auditoría externa B-5: la DEK iba en hex dentro del texto del
+ * PRAGMA key, una cadena de JS que nadie puede poner a ceros y que
+ * queda en la memoria del proceso hasta que la recoja el recolector.
+ * Ahora la especificación de clave cruda («x'<hex>'», la misma que
+ * entendía el PRAGMA) se escribe byte a byte en un Buffer, se
+ * entrega con db.key()/db.rekey() de la librería y se pone a ceros
+ * al momento. El formato en disco no cambia: es la misma clave cruda.
+ */
+export function rawKeySpec(dek: Buffer): Buffer {
   assertDek(dek);
-  return dek.toString("hex");
+  const H = "0123456789abcdef";
+  const out = Buffer.alloc(3 + dek.length * 2);
+  out[0] = 0x78; // x
+  out[1] = 0x27; // '
+  for (let i = 0; i < dek.length; i++) {
+    out[2 + i * 2] = H.charCodeAt(dek[i]! >> 4);
+    out[3 + i * 2] = H.charCodeAt(dek[i]! & 15);
+  }
+  out[out.length - 1] = 0x27; // '
+  return out;
 }
 
 const VERIFY_READ_SQL = "SELECT count(*) AS n FROM sqlite_master";
@@ -90,7 +109,12 @@ export function rawOpenEncrypted(dbPath: string, dek: Buffer): SecureDb {
   try {
     db.pragma("cipher = 'sqlcipher'"); // ANTES de la clave, siempre
     db.pragma("legacy = 4");
-    db.pragma(`key = "x'${dekToHex(dek)}'"`);
+    const spec = rawKeySpec(dek);
+    try {
+      db.key(spec);
+    } finally {
+      spec.fill(0);
+    }
     db.pragma("journal_mode = WAL");
     db.pragma("foreign_keys = ON");
     db.pragma("secure_delete = ON");
@@ -98,6 +122,61 @@ export function rawOpenEncrypted(dbPath: string, dek: Buffer): SecureDb {
   } catch (err) {
     db.close();
     throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Verificación de TODAS las páginas (auditoría externa M-2)
+// ---------------------------------------------------------------------------
+
+/**
+ * SQLCipher 4 (cipher = 'sqlcipher', legacy = 4) reserva al final de
+ * cada página 80 bytes: el IV (16) y el HMAC-SHA512 (64) de la página.
+ * `integrity_check` solo lee las páginas vivas del árbol: un byte
+ * tocado en una página de la lista libre no se detectaba. Esta
+ * comprobación recalcula el HMAC de cada página del fichero, viva o
+ * libre, con la clave HMAC que SQLCipher 4 deriva de la clave cruda
+ * (PBKDF2-HMAC-SHA512 con la sal de la página 1 XOR 0x3a, 2
+ * iteraciones, 32 bytes) y el número de página en little-endian. La
+ * batería lo contrasta con la propia librería: una base limpia
+ * verifica entera; una página libre tocada, no.
+ */
+export const SQLCIPHER4_PAGE_RESERVE = 80;
+const SQLCIPHER4_HMAC_BYTES = 64;
+const SQLCIPHER4_SALT_BYTES = 16;
+
+export function verifyAllPageMacs(dbPath: string, dek: Buffer, pageSize: number): void {
+  assertDek(dek);
+  const fd = openSync(dbPath, "r");
+  let hmacKey: Buffer | null = null;
+  try {
+    const size = fstatSync(fd).size;
+    if (size === 0) return; // Base recién creada sin páginas escritas.
+    if (size % pageSize !== 0) {
+      throw new SecureDbOpenError(
+        `el fichero mide ${size} bytes, que no es múltiplo de la página (${pageSize}): truncado o manipulado`,
+      );
+    }
+    const page = Buffer.alloc(pageSize);
+    readSync(fd, page, 0, pageSize, 0);
+    const hmacSalt = Buffer.from(page.subarray(0, SQLCIPHER4_SALT_BYTES).map((b) => b ^ 0x3a));
+    hmacKey = pbkdf2Sync(dek, hmacSalt, 2, 32, "sha512");
+    const pages = size / pageSize;
+    const pgno = Buffer.alloc(4);
+    for (let n = 1; n <= pages; n++) {
+      if (n > 1) readSync(fd, page, 0, pageSize, (n - 1) * pageSize);
+      const start = n === 1 ? SQLCIPHER4_SALT_BYTES : 0;
+      const signed = page.subarray(start, pageSize - SQLCIPHER4_HMAC_BYTES);
+      const mac = page.subarray(pageSize - SQLCIPHER4_HMAC_BYTES);
+      pgno.writeUInt32LE(n, 0);
+      const expected = createHmac("sha512", hmacKey).update(signed).update(pgno).digest();
+      if (!timingSafeEqual(expected, mac)) {
+        throw new SecureDbOpenError(`la página ${n} no verifica su HMAC: fichero manipulado o corrupto (no se entrega nada)`);
+      }
+    }
+  } finally {
+    hmacKey?.fill(0);
+    closeSync(fd);
   }
 }
 
@@ -160,6 +239,22 @@ export function openSecureDatabase(dbPath: string, dek: Buffer): SecureDb {
     // en su primera apertura con éxito bajo la librería vigente.
     if (markerSealPending(marker)) {
       writeFormatMarker(dbPath, realPageSize);
+    }
+  }
+  if (existed) {
+    // M-2 (auditoría externa): un byte tocado en CUALQUIER página,
+    // también en las libres que integrity_check no lee, falla cerrado.
+    // Antes se consolida el WAL: un checkpoint interrumpido por un
+    // corte puede dejar en el fichero principal una página que el
+    // propio WAL rehace, y no debe leerse como manipulación.
+    try {
+      db.pragma("wal_checkpoint(TRUNCATE)");
+      verifyAllPageMacs(dbPath, dek, Number(db.pragma("page_size", { simple: true })));
+    } catch (err) {
+      db.close();
+      throw err instanceof SecureDbOpenError
+        ? err
+        : new SecureDbOpenError(`la verificación de páginas no pasó: ${(err as Error).message}`);
     }
   }
   if (!existed) {
@@ -425,6 +520,63 @@ function buildEncryptedCopy(srcPath: string, tmpPath: string, dek: Buffer): Tabl
 export type MigrationFaultPoint = "afterCopy" | "afterVerify" | "afterRename";
 
 /**
+ * M-4 (auditoría externa): sustituir la base en claro por un rename
+ * dejaba sus bytes en los bloques liberados del disco. Antes del
+ * rename se abre la principal vieja; tras el rename (y la verificación
+ * de quien llama) se sobrescribe con ceros ESE inodo y se sincroniza.
+ * Si el sistema no deja renombrar sobre un fichero abierto, se
+ * renombra sin borrado: es de mejor esfuerzo. En un SSD el borrado
+ * físico no lo garantiza ningún programa (el controlador reubica
+ * bloques): esto reduce el rastro, no lo certifica.
+ */
+function replaceKeepingOldOpen(tmp: string, main: string): number | null {
+  let oldFd: number | null = null;
+  try {
+    oldFd = existsSync(main) ? openSync(main, "r+") : null;
+  } catch {
+    oldFd = null;
+  }
+  try {
+    renameDurable(tmp, main);
+  } catch (err) {
+    if (oldFd === null) throw err;
+    closeSync(oldFd);
+    oldFd = null;
+    renameDurable(tmp, main);
+  }
+  return oldFd;
+}
+
+/** Sobrescribe con ceros el fichero abierto en `fd`, lo sincroniza y lo cierra. */
+function scrubAndClose(fd: number | null): void {
+  if (fd === null) return;
+  try {
+    const size = fstatSync(fd).size;
+    const zeros = Buffer.alloc(Math.min(size, 1 << 20));
+    let off = 0;
+    while (off < size) {
+      off += writeSync(fd, zeros, 0, Math.min(zeros.length, size - off), off);
+    }
+    fsyncSync(fd);
+  } catch {
+    // Mejor esfuerzo: un fallo aquí no puede tumbar una migración ya verificada.
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Ceros sobre un sidecar en claro antes de borrarlo (mejor esfuerzo). */
+function scrubAndRemove(filePath: string): void {
+  if (!existsSync(filePath)) return;
+  try {
+    scrubAndClose(openSync(filePath, "r+"));
+  } catch {
+    /* mejor esfuerzo */
+  }
+  rmSync(filePath, { force: true });
+}
+
+/**
  * Migra una base en claro a SQLCipher. La única operación destructiva es
  * el rename atómico tmp→main, y solo ocurre tras la verificación
  * completa de la copia. Ante cualquier fallo la original queda intacta
@@ -447,15 +599,23 @@ export function migratePlaintextToEncrypted(
   if (opts?.faultAt === "afterCopy" || opts?.faultAt === "afterVerify") throw new SimulatedCrashError(opts.faultAt);
 
   // Sustitución atómica y durable (renameDurable, A-4): el rename
-  // sobrescribe la original en claro, con el fichero sincronizado antes.
-  renameDurable(p.tmp, p.main);
-  if (opts?.faultAt === "afterRename") throw new SimulatedCrashError("afterRename");
-  // Los sidecars pertenecen al fichero en claro: fuera.
-  for (const s of p.sidecars) rmSync(s, { force: true });
-  // La base migrada nace con sus dos marcadores (migración y formato).
-  writeMarkersForVerifiedDb(p, name, dek);
-  // Apertura final de confirmación, con huella.
-  verifyEncryptedFile(p.main, dek, fingerprint);
+  // sobrescribe la original en claro, cuyo inodo queda abierto para
+  // borrarlo con ceros cuando la cifrada esté verificada (M-4).
+  const oldPlain = replaceKeepingOldOpen(p.tmp, p.main);
+  try {
+    if (opts?.faultAt === "afterRename") throw new SimulatedCrashError("afterRename");
+    // Los sidecars pertenecen al fichero en claro: ceros y fuera.
+    for (const s of p.sidecars) scrubAndRemove(s);
+    // La base migrada nace con sus dos marcadores (migración y formato).
+    writeMarkersForVerifiedDb(p, name, dek);
+    // Apertura final de confirmación, con huella.
+    verifyEncryptedFile(p.main, dek, fingerprint);
+    // Solo con la cifrada verificada se borran los bytes en claro.
+    scrubAndClose(oldPlain);
+  } catch (err) {
+    if (oldPlain !== null) closeSync(oldPlain);
+    throw err;
+  }
   void label;
 }
 
@@ -516,10 +676,16 @@ export function recoverInterruptedMigration(dir: string, name: string, dek: Buff
     }
   }
   if (tmpValid) {
-    renameDurable(p.tmp, p.main);
-    for (const s of p.sidecars) rmSync(s, { force: true });
-    writeMarkersForVerifiedDb(p, name, dek);
-    verifyEncryptedFile(p.main, dek, expected);
+    const oldMain = replaceKeepingOldOpen(p.tmp, p.main);
+    try {
+      for (const s of p.sidecars) scrubAndRemove(s);
+      writeMarkersForVerifiedDb(p, name, dek);
+      verifyEncryptedFile(p.main, dek, expected);
+      scrubAndClose(oldMain);
+    } catch (err) {
+      if (oldMain !== null) closeSync(oldMain);
+      throw err;
+    }
     return;
   }
   if (existsSync(p.tmp)) {
@@ -597,7 +763,12 @@ export function rekeyDatabaseFile(dbPath: string, oldDek: Buffer, newDek: Buffer
   const db = rawOpenEncrypted(dbPath, oldDek);
   try {
     verifyHandle(db);
-    db.pragma(`rekey = "x'${dekToHex(newDek)}'"`);
+    const spec = rawKeySpec(newDek);
+    try {
+      db.rekey(spec);
+    } finally {
+      spec.fill(0);
+    }
   } finally {
     db.close();
   }

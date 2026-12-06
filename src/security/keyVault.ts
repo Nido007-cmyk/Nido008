@@ -25,7 +25,7 @@
  * de la batería (keyVault.test.ts).
  */
 
-import { createCipheriv, createDecipheriv, randomBytes, scrypt } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { writeFileDurable } from "./durableFs.js";
@@ -45,7 +45,15 @@ export interface ScryptParams {
 }
 
 export interface WrappedBlob {
-  version: 1;
+  /**
+   * 1 = envoltura sin datos asociados. 2 = solo el proveedor
+   * `contrasena`: ata su cabecera (proveedor y parámetros del KDF, sal
+   * incluida) y, si quien envuelve lo da, un contexto (la cabecera de
+   * un respaldo) al cifrado como AAD de AES-GCM (auditoría externa
+   * B-6 y resto de A-3). Los blobs v1 se siguen abriendo; los nuevos
+   * de contraseña nacen v2.
+   */
+  version: 1 | 2;
   provider: CustodyLevel;
   createdAt: string;
   /** Solo el proveedor `contrasena` los lleva: parámetros de su KDF. */
@@ -113,6 +121,17 @@ export const SCRYPT_MAXMEM = 136 * 1024 * 1024;
  */
 export const MIN_PASSWORD_CHARS = 8;
 
+/**
+ * Los datos asociados (AAD) de la envoltura v2 del proveedor
+ * `contrasena`. Cambiar un parámetro, la sal o el contexto hace que
+ * la etiqueta de AES-GCM no verifique: no se entrega DEK alguna.
+ */
+export function passwordWrapAad(params: ScryptParams, context?: Buffer): Buffer {
+  const head = `nido-keyvault|v2|contrasena|${params.kdf}|${params.n}|${params.r}|${params.p}|${params.salt}`;
+  const ctx = context ? `|ctx|${createHash("sha256").update(context).digest("hex")}` : "";
+  return Buffer.from(head + ctx, "utf8");
+}
+
 function scryptAsync(password: string, salt: Buffer, params: { n: number; r: number; p: number }): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     scrypt(
@@ -149,7 +168,12 @@ export class PasswordCustodyProvider implements KeyCustodyProvider {
     return true; // Es el suelo de la escalera: siempre disponible.
   }
 
-  async wrap(dek: Buffer): Promise<WrappedBlob> {
+  /**
+   * `context` (opcional): bytes que quedan atados a la envoltura sin
+   * viajar dentro de ella. El respaldo pasa su cabecera; quien
+   * desenvuelve debe dar exactamente los mismos bytes.
+   */
+  async wrap(dek: Buffer, context?: Buffer): Promise<WrappedBlob> {
     if (dek.length !== DEK_BYTES) throw new VaultError(`la DEK debe ser de ${DEK_BYTES} bytes`);
     // B-7: el mínimo se impone AQUÍ, donde el secreto nace. Toda
     // contraseña nueva pasa por esta función (la de la bóveda al
@@ -164,15 +188,17 @@ export class PasswordCustodyProvider implements KeyCustodyProvider {
     const salt = randomBytes(SALT_BYTES);
     const kek = await deriveKekWithSealedParams(this.#password, salt);
     try {
+      const params: ScryptParams = { kdf: "scrypt", n: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, salt: salt.toString("base64") };
       const nonce = randomBytes(GCM_NONCE_BYTES);
       const cipher = createCipheriv("aes-256-gcm", kek, nonce);
+      cipher.setAAD(passwordWrapAad(params, context));
       const ct = Buffer.concat([cipher.update(dek), cipher.final()]);
       const tag = cipher.getAuthTag();
       return {
-        version: 1,
+        version: 2,
         provider: "contrasena",
         createdAt: new Date().toISOString(),
-        params: { kdf: "scrypt", n: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, salt: salt.toString("base64") },
+        params,
         wrapped: Buffer.concat([nonce, ct, tag]).toString("base64"),
       };
     } finally {
@@ -180,7 +206,8 @@ export class PasswordCustodyProvider implements KeyCustodyProvider {
     }
   }
 
-  async unwrap(blob: WrappedBlob): Promise<Buffer> {
+  /** `context`: los mismos bytes que se dieron al envolver (solo v2). */
+  async unwrap(blob: WrappedBlob, context?: Buffer): Promise<Buffer> {
     if (blob.provider !== "contrasena" || !blob.params || blob.params.kdf !== "scrypt") {
       throw new VaultBlobError("el blob no es una envoltura del proveedor contrasena");
     }
@@ -201,6 +228,8 @@ export class PasswordCustodyProvider implements KeyCustodyProvider {
       const tag = raw.subarray(raw.length - 16);
       const ct = raw.subarray(GCM_NONCE_BYTES, raw.length - 16);
       const decipher = createDecipheriv("aes-256-gcm", kek, nonce);
+      if (blob.version === 2) decipher.setAAD(passwordWrapAad(blob.params, context));
+      else if (blob.version !== 1) throw new VaultBlobError("el blob trae una versión de envoltura desconocida");
       decipher.setAuthTag(tag);
       // Si la etiqueta no verifica (contraseña equivocada o manipulación),
       // final() lanza aquí y no se entrega DEK alguna.
@@ -280,7 +309,7 @@ export function readVaultBlob(dir: string): WrappedBlob {
   }
   const blob = parsed as Partial<WrappedBlob>;
   if (
-    blob.version !== 1 ||
+    !(blob.version === 1 || (blob.version === 2 && blob.provider === "contrasena")) ||
     (blob.provider !== "tpm" && blob.provider !== "dpapi" && blob.provider !== "contrasena") ||
     typeof blob.wrapped !== "string" ||
     blob.wrapped.length === 0
