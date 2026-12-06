@@ -4,6 +4,37 @@ All notable changes to NIDO PC are recorded here. Versions are
 early alphas while the app matures; each one promises fewer
 failures than the one before it.
 
+## 0.1.2-alpha (2026-12-06)
+
+The third public alpha of NIDO PC for Windows. It closes the
+pending findings of the external security audit and brings one
+emergency fix from the development branch.
+
+- **The encrypted database is checked whole when it opens.**
+  Every page of the file, including the ones that hold no data,
+  is checked against its own signature; a file changed anywhere
+  does not open. About half a second more on a 230 MB database.
+- **Backups are sealed with their header.** A backup made with
+  this version does not open, even with the right password, if
+  anything in its header was changed. Earlier backups still
+  restore; a v0.1.2 backup is refused as too new by older
+  versions.
+- **The password envelope is sealed with its settings**, a
+  second check on top of the one that already refused changed
+  settings. Earlier vaults and backups still open.
+- **The database key reaches the database through memory that is
+  wiped right after use**, instead of inside a text command.
+- **Old unencrypted data is overwritten with zeros** after it is
+  moved to the encrypted format and the copy is verified (best
+  effort: no program can certify erasure on an SSD).
+- **The app window blocks frames and redirects that try to leave
+  the app**, like every other navigation, and its logs of blocked
+  attempts keep the latest 200 entries.
+- **"El niño" and "o menino" no longer hide an emergency.** "El
+  niño se tragó unas bolitas magnéticas" now brings the emergency
+  answer at once; the end of "niño" was read as a "no".
+- Electron 45.6.1, node-llama-cpp 3.22.4 and other patch updates.
+
 ## 0.1.1-alpha (2026-12-05)
 
 The second public alpha of NIDO PC for Windows. It fixes every

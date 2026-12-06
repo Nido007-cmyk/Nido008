@@ -49,7 +49,7 @@ Fuera del ámbito:
 ## Versiones con soporte
 
 La versión con soporte es la última release publicada: hoy es
-la segunda alfa, v0.1.1-alpha. Los arreglos de seguridad llegan
+la tercera alfa, v0.1.2-alpha. Los arreglos de seguridad llegan
 a la última release. En una versión vieja, el arreglo es
 actualizar.
 
