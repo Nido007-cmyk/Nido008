@@ -8063,7 +8063,7 @@ function VaultBackupCard({
         .backupRestore({
           srcPath: restorePath,
           backupPassword:
-            restorePreview.version === 2 && restoreBackupPassword.length > 0
+            restorePreview.version >= 2 && restoreBackupPassword.length > 0
               ? restoreBackupPassword
               : undefined,
           vaultPassword: restoreVaultPassword,
@@ -8153,7 +8153,7 @@ function VaultBackupCard({
             })}
           </p>
           {restorePreview.legacy && <p>{P("vaultRestoreLegacy")}</p>}
-          {restorePreview.version === 2 && (
+          {restorePreview.version >= 2 && (
             <div className="field">
               <label htmlFor="vault-restore-backup-password">{P("vaultRestoreBackupPassword")}</label>
               <input
@@ -8188,7 +8188,7 @@ function VaultBackupCard({
             disabled={
               !restoreConfirm ||
               restoreVaultPassword.length === 0 ||
-              (restorePreview.version === 2 && restoreBackupPassword.length === 0) ||
+              (restorePreview.version >= 2 && restoreBackupPassword.length === 0) ||
               busy != null
             }
             onClick={() => void doRestore()}

@@ -23,6 +23,15 @@
  * declara (`legacyCleartextKey: true`) con su aviso propio, porque
  * cualquiera que tenga un fichero v1 puede leer los datos que trae.
  *
+ * Formato 3 (auditoría externa, resto de A-3): igual que el 2, pero la
+ * envoltura de la DEK (blob v2 del proveedor de contraseña) lleva como
+ * AAD la cabecera entera salvo la propia envoltura: formato, versión,
+ * fecha, app y cada entrada con su tamaño y su huella
+ * (`backupHeaderContext`). Quien cambie una entrada, la quite, la
+ * reordene o cambie una huella deja de poder desenvolver la DEK con la
+ * contraseña buena: el respaldo manipulado no se restaura. Los
+ * formatos 2 y 1 se siguen leyendo; todo respaldo nuevo nace 3.
+ *
  * Reglas que no se negocian:
  * - Crear un respaldo exige la bóveda DESBLOQUEADA (la puerta del
  *   móvil): la DEK sale de la sesión, nunca de un fichero.
@@ -65,7 +74,7 @@ import { unseal } from "./appStore.js";
 import type { VaultSession } from "./vaultSession.js";
 
 export const BACKUP_FORMAT = "nido-pc-backup";
-export const BACKUP_FORMAT_VERSION = 2;
+export const BACKUP_FORMAT_VERSION = 3 as const;
 const MAGIC = Buffer.from("NID1", "latin1");
 
 export class BackupError extends Error {
@@ -165,10 +174,13 @@ export interface BackupManifestEntry {
   sha256Kind: "bytes";
 }
 
-/** El manifiesto del formato 2: la DEK viaja ENVUELTA, nunca en claro. */
+/**
+ * El manifiesto de los formatos 2 y 3: la DEK viaja ENVUELTA, nunca en
+ * claro. En el 3 la envoltura además ata la cabecera (ver arriba).
+ */
 export interface BackupManifest {
   format: typeof BACKUP_FORMAT;
-  version: 2;
+  version: 2 | 3;
   createdAt: string;
   app: "nido-pc";
   /** La DEK envuelta con la contraseña de respaldo (proveedor `contrasena`). */
@@ -273,12 +285,12 @@ function entryPathSegments(raw: string): string[] {
  * derivar: desenvolver un blob rebajado sería aceptar en silencio una
  * clave cerrada con menos coste del sellado.
  */
-function assertSealedKeyWrap(keyWrap: unknown): asserts keyWrap is WrappedBlob {
+function assertSealedKeyWrap(keyWrap: unknown, blobVersion: 1 | 2): asserts keyWrap is WrappedBlob {
   const kw = keyWrap as Partial<WrappedBlob> | null;
   if (
     !kw ||
     typeof kw !== "object" ||
-    kw.version !== 1 ||
+    kw.version !== blobVersion ||
     kw.provider !== "contrasena" ||
     typeof kw.wrapped !== "string" ||
     kw.wrapped.length === 0 ||
@@ -293,6 +305,40 @@ function assertSealedKeyWrap(keyWrap: unknown): asserts keyWrap is WrappedBlob {
   if (Buffer.from(kw.params.salt, "base64").length !== SALT_BYTES) {
     throw new BackupError("la envoltura de clave del respaldo trae una sal de tamaño inválido");
   }
+}
+
+/**
+ * La cabecera de un respaldo v3 tal como se ata a la envoltura de la
+ * DEK (AAD): todo el manifiesto salvo la propia envoltura, en una forma
+ * fija que no depende del orden de las claves del JSON.
+ */
+export function backupHeaderContext(
+  m: Pick<BackupManifest, "format" | "version" | "createdAt" | "app" | "entries">,
+): Buffer {
+  return Buffer.from(
+    JSON.stringify([
+      "nido-pc-backup-header",
+      m.format,
+      m.version,
+      m.createdAt,
+      m.app,
+      m.entries.map((e) => [e.path, e.bytes, e.sha256, e.sha256Kind]),
+    ]),
+    "utf8",
+  );
+}
+
+/**
+ * Desenvuelve la DEK de un respaldo con su contraseña de respaldo. En
+ * el formato 3 exige además que la cabecera sea la misma que se firmó
+ * al crearlo; en el 2, la envoltura no ata nada más. Lanza
+ * VaultUnlockError si la contraseña no es la buena o si la cabecera
+ * fue modificada: las dos cosas son indistinguibles a propósito.
+ */
+export async function unwrapBackupKey(manifest: BackupManifest, backupPassword: string): Promise<Buffer> {
+  const provider = new PasswordCustodyProvider(backupPassword);
+  if (manifest.version === 3) return provider.unwrap(manifest.keyWrap, backupHeaderContext(manifest));
+  return provider.unwrap(manifest.keyWrap);
 }
 
 function writeContainer(destPath: string, manifest: BackupManifest, payloads: Buffer[]): void {
@@ -329,9 +375,13 @@ export function readBackupContainer(srcPath: string): ReadContainer {
   if (manifest.format !== BACKUP_FORMAT) throw new BackupError("el manifiesto no es de un respaldo de NIDO PC");
   if (typeof manifest.version !== "number") throw new BackupError("el manifiesto no declara versión");
   if (manifest.version > BACKUP_FORMAT_VERSION) throw new BackupTooNewError(manifest.version);
-  if (manifest.version === 2) {
-    // Formato vigente: la envoltura se valida entera en la lectura.
-    assertSealedKeyWrap((manifest as BackupManifest).keyWrap);
+  if (manifest.version === 3) {
+    // Formato vigente: la envoltura (blob v2, con la cabecera como AAD)
+    // se valida entera en la lectura.
+    assertSealedKeyWrap((manifest as BackupManifest).keyWrap, 2);
+  } else if (manifest.version === 2) {
+    // Formato 2: la envoltura (blob v1) no ata la cabecera.
+    assertSealedKeyWrap((manifest as BackupManifest).keyWrap, 1);
   } else if (manifest.version === 1) {
     // Vía legada: la clave viaja en la cabecera; se valida su forma.
     normalizeBackupKey((manifest as BackupManifestV1).databaseKeyHex);
@@ -407,7 +457,6 @@ export async function createBackup(opts: {
     throw new BackupError("crear un respaldo exige su contraseña de respaldo: sin ella el fichero no quedaría cerrado");
   }
   const dek = session.dek;
-  const keyWrap = await new PasswordCustodyProvider(backupPassword).wrap(dek);
   const entries: BackupManifestEntry[] = [];
   const payloads: Buffer[] = [];
   const addFile = (absPath: string, rawEntryPath: string) => {
@@ -464,14 +513,16 @@ export async function createBackup(opts: {
       if (name.endsWith(".sealed")) addCompanion(`${SECURE_STORE_PREFIX}${name}`);
     }
   }
-  const manifest: BackupManifest = {
+  const head: Omit<BackupManifest, "keyWrap"> = {
     format: BACKUP_FORMAT,
     version: BACKUP_FORMAT_VERSION,
     createdAt: new Date().toISOString(),
     app: "nido-pc",
-    keyWrap,
     entries,
   };
+  // Formato 3: la envoltura ata la cabecera entera (AAD).
+  const keyWrap = await new PasswordCustodyProvider(backupPassword).wrap(dek, backupHeaderContext(head));
+  const manifest: BackupManifest = { ...head, keyWrap };
   writeContainer(destPath, manifest, payloads);
   return manifest;
 }
@@ -640,14 +691,15 @@ export async function restoreBackup(opts: {
   const { manifest, payloads } = readBackupContainer(srcPath);
   let restoredDek: Buffer;
   let legacyCleartextKey: boolean;
-  if (manifest.version === 2) {
+  if (manifest.version !== 1) {
     if (typeof opts.backupPassword !== "string" || opts.backupPassword.length === 0) {
       throw new BackupError("este respaldo está cerrado con su contraseña de respaldo: sin ella no se puede restaurar");
     }
     try {
-      restoredDek = await new PasswordCustodyProvider(opts.backupPassword).unwrap(manifest.keyWrap);
+      restoredDek = await unwrapBackupKey(manifest, opts.backupPassword);
     } catch (err) {
       // VaultUnlockError envuelto en BackupError: el destino no se ha tocado.
+      // En un v3 la misma salida cubre una cabecera manipulada.
       throw new BackupError(`la contraseña de respaldo no abre este respaldo: ${(err as Error).message}`);
     }
     legacyCleartextKey = false;

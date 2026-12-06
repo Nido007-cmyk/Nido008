@@ -80,6 +80,7 @@ import fs from "node:fs";
 import {app, BrowserWindow, dialog, ipcMain, Menu, protocol, screen, session} from "electron";
 import {autoUpdater} from "electron-updater";
 import {APP_PAGE_URL, APP_SCHEME, isAppUrl as isAppUrlPure} from "./appUrl";
+import {pushCapped} from "./shellLog";
 import {mediaRequestAllowed} from "./permissionPolicy";
 
 export {APP_PAGE_URL, APP_SCHEME};
@@ -216,6 +217,8 @@ export const ipcRejectedAttempts: {channel: string, at: string}[] = [];
 // Ronda 17 (cura H-4): los intentos de descarga que la
 // guarda de la sesión frena, junto a sus tres hermanos.
 export const downloadAttempts: {url: string, filename: string}[] = [];
+// Auditoría externa B-8: cada registro guarda solo los últimos
+// SHELL_LOG_CAP intentos (pushCapped, módulo puro shellLog.ts).
 
 let win: BrowserWindow | null = null;
 
@@ -292,7 +295,7 @@ function installDownloadGuard() {
     session.defaultSession.on("will-download", (event, item) => {
         event.preventDefault();
         const url = item.getURL();
-        downloadAttempts.push({url, filename: item.getFilename()});
+        pushCapped(downloadAttempts, {url, filename: item.getFilename()});
         console.log(`NIDO-SHELL DOWNLOAD-DENIED ${url}`);
     });
 }
@@ -407,7 +410,7 @@ function installUpdateChannel() {
             event.senderFrame != null &&
             isAppUrl(event.senderFrame.url);
         if (!senderIsHouseWindow) {
-            ipcRejectedAttempts.push({
+            pushCapped(ipcRejectedAttempts, {
                 channel: "nido:check-for-updates",
                 at: new Date().toISOString()
             });
@@ -493,7 +496,7 @@ function installUpdateChannel() {
             event.senderFrame != null &&
             isAppUrl(event.senderFrame.url);
         if (!senderIsHouseWindow) {
-            ipcRejectedAttempts.push({
+            pushCapped(ipcRejectedAttempts, {
                 channel: "nido:update-source",
                 at: new Date().toISOString()
             });
@@ -757,7 +760,7 @@ function createWindow(hooks: ShellHooks) {
     // Ninguna ventana nueva: ni a contenido local ni a fuera. Todo
     // intento queda registrado para la suite de endurecimiento.
     win.webContents.setWindowOpenHandler(({url}) => {
-        windowOpenAttempts.push({url, decision: "deny"});
+        pushCapped(windowOpenAttempts, {url, decision: "deny"});
         console.log(`NIDO-SHELL WINDOW-OPEN-DENIED ${url}`);
         return {action: "deny"};
     });
@@ -766,8 +769,28 @@ function createWindow(hooks: ShellHooks) {
     win.webContents.on("will-navigate", (event, url) => {
         if (!isAppUrl(url)) {
             event.preventDefault();
-            navigationAttempts.push({url, blocked: true});
+            pushCapped(navigationAttempts, {url, blocked: true});
             console.log(`NIDO-SHELL NAVIGATION-BLOCKED ${url}`);
+        }
+    });
+
+    // Auditoría externa B-3: la misma guardia para los marcos
+    // (will-frame-navigate también ve los subframes, que
+    // will-navigate no ve) y para las redirecciones de servidor.
+    // Hoy los tapa la CSP (default-src 'self' cubre frame-src); con
+    // esto la carcasa tiene sus dos capas también aquí.
+    win.webContents.on("will-frame-navigate", (event) => {
+        if (!isAppUrl(event.url)) {
+            event.preventDefault();
+            pushCapped(navigationAttempts, {url: event.url, blocked: true});
+            console.log(`NIDO-SHELL FRAME-NAVIGATION-BLOCKED ${event.url}`);
+        }
+    });
+    win.webContents.on("will-redirect", (event, url) => {
+        if (!isAppUrl(url)) {
+            event.preventDefault();
+            pushCapped(navigationAttempts, {url, blocked: true});
+            console.log(`NIDO-SHELL REDIRECT-BLOCKED ${url}`);
         }
     });
 

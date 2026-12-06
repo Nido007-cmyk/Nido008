@@ -220,16 +220,14 @@ describe("D-10 · el pageSize del marcador se contrasta contra el real (ATAQUE4-
   });
 });
 
-describe("M-2 · la frontera de la integridad por página, declarada (tanda de seguridad)", () => {
-  // La frontera que esta batería fija, medida en esta máquina y en la
-  // auditoría (AUD-CLAUDE-VERIF §6, con la misma forma de banco: 121
-  // copias abren y 6 se rechazan, las 5 vivas y una libre): la apertura
-  // verifica las páginas VIVAS (integrity_check las recorre y su HMAC
-  // las sella); las páginas LIBRES no se leen al abrir y su byte no se
-  // detecta, sin que ningún dato vivo se altere. La única página libre
-  // que sí se lee es la página TRONCO de la lista libre (integrity_check
-  // la recorre para contar la lista): su byte sí se caza, y por eso el
-  // caso de libres espera exactamente una rechazada entre las libres.
+describe("M-2 · integridad de TODAS las páginas al abrir (auditoría externa, decisión del dueño del 2026-12-06)", () => {
+  // Antes esta batería fijaba una frontera declarada (TANDA-SEGURIDAD-
+  // ASIENTO §4): las páginas LIBRES no se leían al abrir y su byte no
+  // se detectaba; solo la página tronco de la lista libre se cazaba.
+  // El dueño decidió el 2026-12-06 cerrar esa frontera:
+  // openSecureDatabase recalcula el HMAC de cada página del fichero
+  // (verifyAllPageMacs), viva o libre, y la batería cobra ahora que
+  // un byte tocado en CUALQUIER página se rechaza al abrir.
   const FILA = "z".repeat(300);
 
   function buildDb(name: string, total: number, keep: number): { dbPath: string; pages: number; freelist: number } {
@@ -270,7 +268,7 @@ describe("M-2 · la frontera de la integridad por página, declarada (tanda de s
     db.close();
   });
 
-  it("un byte en una página libre no se detecta al abrir y no altera ningún dato vivo (frontera: la página tronco de la lista libre sí se lee, y su byte sí se caza)", () => {
+  it("un byte tocado en cualquier página LIBRE también se caza al abrir: ninguna copia abre, y la base intacta conserva sus datos", () => {
     const { dbPath, pages, freelist } = buildDb("m2-libre.db", 500, 10);
     expect(freelist).toBeGreaterThanOrEqual(20);
     const pageSize = readFormatMarker(dbPath)?.pageSize ?? 4096;
@@ -300,7 +298,11 @@ describe("M-2 · la frontera de la integridad por página, declarada (tanda de s
       }
     }
     // Exactamente las libres que no son tronco abren; la tronco rechaza.
-    expect(abren).toBe(freelist - 1);
-    expect(rechazanLibres).toBe(1);
+    expect(abren).toBe(0);
+    expect(rechazanLibres).toBe(freelist);
+    // Control: la base intacta abre y trae sus filas vivas.
+    const ok = openSecureDatabase(dbPath, dek);
+    expect((ok.prepare("SELECT count(*) AS n FROM t").get() as { n: number }).n).toBe(10);
+    ok.close();
   });
 });

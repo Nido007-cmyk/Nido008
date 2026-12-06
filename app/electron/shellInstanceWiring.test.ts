@@ -135,7 +135,7 @@ describe("ronda 17 · H-4 — la guarda de descargas", () => {
     const guard = window_(shellSource, "function installDownloadGuard", 800);
     expect(guard).toContain('"will-download"');
     expect(guard).toContain("event.preventDefault()");
-    expect(guard).toContain("downloadAttempts.push(");
+    expect(guard).toContain("pushCapped(downloadAttempts, ");
     expect(guard).toContain("DOWNLOAD-DENIED");
     const ready = window_(shellSource, "app.whenReady().then", 400);
     expect(ready).toContain("installPermissionHandlers()");
@@ -147,8 +147,8 @@ describe("ronda 17 · H-4 — la guarda de descargas", () => {
     expect(shellSource).toContain("export const navigationAttempts");
     expect(shellSource).toContain("export const ipcRejectedAttempts");
     expect(shellSource).toContain("setWindowOpenHandler");
-    expect(shellSource).toContain("windowOpenAttempts.push(");
+    expect(shellSource).toContain("pushCapped(windowOpenAttempts, ");
     expect(shellSource).toContain('"will-navigate"');
-    expect(shellSource).toContain("navigationAttempts.push(");
+    expect(shellSource).toContain("pushCapped(navigationAttempts, ");
   });
 });

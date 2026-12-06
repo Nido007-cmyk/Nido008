@@ -300,11 +300,11 @@ describe("Superficies de bóveda · restaurar por la superficie (S-1)", () => {
     expect(un.ok).toBe(true);
   });
 
-  it("el preview de un v2 anuncia versión, fecha, entradas y legacy:false, y no escribe nada", HEAVY, async () => {
+  it("el preview de un respaldo con contraseña (v3) anuncia versión, fecha, entradas y legacy:false, y no escribe nada", HEAVY, async () => {
     const before = census(harness.userData);
     const r = await call<PreviewReply>("nido:backup-restore-preview", { srcPath: backupV2 });
     expect(r.ok).toBe(true);
-    expect(r.version).toBe(2);
+    expect(r.version).toBe(3);
     expect(typeof r.createdAt).toBe("string");
     expect(r.entries).toContain("store/nido_memory.db");
     expect(r.legacy).toBe(false);
@@ -593,6 +593,6 @@ describe("Superficies de bóveda · restaurar por la superficie (S-1)", () => {
       srcPath: dest,
     });
     expect(preview.ok).toBe(true);
-    expect(preview.version).toBe(2);
+    expect(preview.version).toBe(3);
   });
 });
