@@ -469,8 +469,8 @@ describe.skipIf(SCENE_OFF)("Superficies de bóveda · la petición de rotación 
       vaultDir(),
       {
         createdAt: new Date().toISOString(),
-        oldDekHex: randomBytes(32).toString("hex"),
-        newDekHex: randomBytes(32).toString("hex"),
+        oldDek: randomBytes(32),
+        newDek: randomBytes(32),
         dbPaths: [path.join(harness.userData, "store", "nido_memory.db")],
       },
       [new PasswordCustodyProvider(PASSWORD)],

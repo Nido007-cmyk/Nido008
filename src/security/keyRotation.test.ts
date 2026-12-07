@@ -122,7 +122,7 @@ describe("R-2 · cortes a mitad de rotación", () => {
     expect(hasRotationStaging(dir)).toBe(true);
     // Estado partido: la primera base ya va con la nueva; la segunda, con la vieja.
     const payload = await readRotationStaging(dir, providers());
-    const newDek = Buffer.from(payload!.newDekHex, "hex");
+    const newDek = payload!.newDek;
     expect(opensWith(DBS[0], newDek)).toBe(true);
     expect(opensWith(DBS[1], oldDek)).toBe(true);
     // Barrido de bytes del staging: ninguna DEK en crudo, hex ni base64.
@@ -261,14 +261,10 @@ describe("CPC-1 · el staging v2 lleva las DEK como bytes, no como texto", () =>
     ).rejects.toThrow(SimulatedCrashError);
     const payload = await readRotationStaging(dir, providers());
     expect(payload).not.toBeNull();
-    // Acceso por índice a propósito: antes de la cura estos campos no
-    // existen (el payload trae las DEK en hex) y la batería debe fallar
-    // en la aserción, no en la compilación.
-    const p = payload as unknown as { oldDek?: unknown; newDek?: unknown };
-    expect(Buffer.isBuffer(p.oldDek)).toBe(true);
-    expect(Buffer.isBuffer(p.newDek)).toBe(true);
-    expect((p.oldDek as Buffer).equals(oldDek)).toBe(true);
-    expect(opensWith(DBS[0], p.newDek as Buffer)).toBe(true);
+    expect(Buffer.isBuffer(payload!.oldDek)).toBe(true);
+    expect(Buffer.isBuffer(payload!.newDek)).toBe(true);
+    expect(payload!.oldDek.equals(oldDek)).toBe(true);
+    expect(opensWith(DBS[0], payload!.newDek)).toBe(true);
     // Censo de fuente: keyRotation no nombra la forma hex en absoluto, y
     // stagingSeal solo la nombra dentro de la región lectora v1.
     const here = path.dirname(fileURLToPath(import.meta.url));
@@ -298,7 +294,7 @@ describe("CPC-1 · el staging v2 lleva las DEK como bytes, no como texto", () =>
       decipher.setAuthTag(raw.subarray(raw.length - 16));
       const plain = Buffer.concat([decipher.update(raw.subarray(12, raw.length - 16)), decipher.final()]);
       const payload = await readRotationStaging(dir, providers());
-      const newDek = (payload as unknown as { newDek: Buffer }).newDek;
+      const newDek = payload!.newDek;
       for (const dek of [oldDek, newDek]) {
         expect(plain.indexOf(Buffer.from(dek.toString("hex"), "utf8"))).toBe(-1);
         expect(plain.indexOf(Buffer.from(dek.toString("base64"), "utf8"))).toBe(-1);
