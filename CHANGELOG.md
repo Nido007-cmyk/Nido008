@@ -4,6 +4,38 @@ All notable changes to NIDO PC are recorded here. Versions are
 early alphas while the app matures; each one promises fewer
 failures than the one before it.
 
+## 0.1.3-alpha (2026-12-06)
+
+The fourth public alpha of NIDO PC for Windows. It is the
+dependency-security release: it closes the critical dependency
+finding of the full audit of both apps and turns on the
+watching that keeps dependencies from going stale again.
+
+- **cross-spawn 7.0.6 → 7.1.2 in both manifests**, closing the
+  known Windows command-injection vulnerability
+  (GHSA-ghv9-86vm-4v8m). A single 7.1.2 copy remains in each
+  lock file.
+- **tar 8.1.2 in both manifests.** The archive extraction
+  path that opens model and pack downloads was rewritten for
+  tar 8, which removed the stream API the old code used, and
+  is covered by a new hostile-archive battery of 55 cases.
+- **minimatch 11.0.10 in both manifests**, a single copy in
+  each lock file.
+- **electron-builder 27.0.0-alpha.17 in the app.** The
+  previous builder could not finish the NSIS installer with
+  the cross-spawn fix in place; alpha.17 launches the
+  installer compiler directly, so the installer builds with
+  every security fix kept.
+- **Dependabot alerts enabled and a weekly audit workflow
+  added** in both PC repositories.
+- **The public face corrected:** README counts and the
+  third-party notices recomposed from the actual code and
+  lock files.
+- Still open, in the open: 40 Dependabot alerts, all for
+  transitive tar 7.5.24 copies that build tools require with
+  ranges that do not yet accept tar 8. The tar the app uses
+  to open downloads is 8.1.2.
+
 ## 0.1.2-alpha (2026-12-06)
 
 The third public alpha of NIDO PC for Windows. It closes the
