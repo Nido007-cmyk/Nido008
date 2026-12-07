@@ -56,11 +56,23 @@
  *
  * Es lectura de ficheros, sin carcasa ni red: sin
  * territorio de flakes conocido.
+ *
+ * El parser es TypeScript 5.9.3, fijado con el alias
+ * typescript-5 SOLO para esta guarda (carril T11, la
+ * subida del compilador a 7.0.2): TS 7 no publica API
+ * JS estable y su superficie typescript/unstable/* no
+ * trae parser (su createSourceFile es la fábrica de
+ * nodos; parsear exige el cliente sync/async que
+ * levanta el binario nativo como proceso aparte). La
+ * guarda cobra lo mismo que cobraba: la extracción
+ * por AST y cada afirmación quedan intactas, con el
+ * mismo parser que las ha cobrado siempre; el
+ * compilador que verifica el resto del árbol es el 7.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import ts from "typescript-5";
 
 const cssPath = fileURLToPath(new URL("../../app/src/index.css", import.meta.url));
 const appPath = fileURLToPath(new URL("../../app/src/App/App.tsx", import.meta.url));
