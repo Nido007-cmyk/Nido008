@@ -19,6 +19,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { setAppStoreDekProvider, setAppStoreDir, AppStoreLockedError } from "./appStore.js";
@@ -110,5 +112,21 @@ describe("databaseManager sobre E2", () => {
     expect(existsSync(join(dir, "nido_memory.db"))).toBe(false);
     const db = await getDatabase();
     expect(await db.getFirstAsync("SELECT value FROM preferences WHERE key = ?", ["k"])).toBeNull();
+  });
+});
+
+describe("CPC-1 · la DEK de la base de la app no pasa por texto", () => {
+  const HERE = dirname(fileURLToPath(import.meta.url));
+  const keyManagerSrc = readFileSync(join(HERE, "..", "privacy", "keyManager.ts"), "utf8");
+  const databaseManagerSrc = readFileSync(join(HERE, "databaseManager.ts"), "utf8");
+
+  it("keyManager no exporta la DEK en forma de texto (ni en código ni en comentarios)", () => {
+    expect(keyManagerSrc).not.toContain("getDatabaseKeyHex");
+  });
+
+  it("databaseManager no recibe la DEK como hex ni la reconvierte desde texto", () => {
+    expect(databaseManagerSrc).not.toContain("getDatabaseKeyHex");
+    expect(databaseManagerSrc).not.toContain("encryptionKeyHex");
+    expect(databaseManagerSrc).not.toContain('Buffer.from(encryptionKeyHex, "hex")');
   });
 });
