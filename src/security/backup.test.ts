@@ -12,6 +12,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFi
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
 import {
   canonicalEntryPath,
   BackupError,
@@ -1310,5 +1311,12 @@ describe("Cura 5 de la ronda 2 · el respaldo exige el checkpoint completo (H-13
       await rm(dir, { recursive: true, force: true });
       await rm(dirD, { recursive: true, force: true });
     }
+  });
+});
+
+describe("CPC-1 · la forma exportadora de la DEK no existe en producción", () => {
+  it("backup.ts no contiene exportDatabaseKey", () => {
+    const src = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "backup.ts"), "utf8");
+    expect(src).not.toContain("exportDatabaseKey");
   });
 });
