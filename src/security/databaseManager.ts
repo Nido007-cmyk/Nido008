@@ -33,7 +33,8 @@
  * versionadas y safeJsonParse) se copia tal cual. El suelo de la apertura
  * es la base cifrada de la app de E2, nunca la base de conocimiento:
  * - la DEK es la del almacén de la app (`privacy/keyManager`
- *   getDatabaseKeyHex sobre `security/appStore`, por proveedor inyectable).
+ *   getDatabaseKey, un Buffer, sobre `security/appStore`, por proveedor
+ *   inyectable; CPC-1: la clave no pasa por texto en ningún eslabón).
  *   Sin clave, la apertura falla cerrada y no hay rama de desarrollo en
  *   claro;
  * - la apertura y el borrado pasan por `ensureEncryptedDatabase` y
@@ -64,7 +65,7 @@ interface SQLiteDatabase {
   withTransactionAsync(task: () => Promise<void>): Promise<void>;
   closeAsync(): Promise<void>;
 }
-import { getDatabaseKeyHex } from "../privacy/keyManager.js";
+import { getDatabaseKey } from "../privacy/keyManager.js";
 import {
   deleteManagedDatabase,
   ensureEncryptedDatabase,
@@ -441,15 +442,22 @@ async function getDatabaseForEpoch(
 }
 
 async function openAndMigrate(): Promise<SQLiteDatabase> {
-  // Fail-closed: si getDatabaseKeyHex falla, el error se propaga.
+  // Fail-closed: si getDatabaseKey falla, el error se propaga.
   // NO hay fallback a plaintext (corregido en commit ad1f82c).
-  const encryptionKeyHex = await getDatabaseKeyHex();
+  const dek = await getDatabaseKey();
 
   // PC: apertura cifrada de E2 en el directorio de la app, con la DEK
   // del almacén de la app; el handle se verifica antes de usarlo.
-  const rawDb = adaptSecureDb(
-    ensureEncryptedDatabase(appStoreDir(), DB_NAME, Buffer.from(encryptionKeyHex, "hex")),
-  );
+  // La apertura es síncrona y no retiene la DEK (su especificación de
+  // clave se construye byte a byte y se borra dentro, cierre B-5), así
+  // que la copia se pone a ceros en cuanto la apertura devuelve (CPC-1).
+  const rawDb = ((): SQLiteDatabase => {
+    try {
+      return adaptSecureDb(ensureEncryptedDatabase(appStoreDir(), DB_NAME, dek));
+    } finally {
+      dek.fill(0);
+    }
+  })();
   assertDbHandleShape(rawDb, "databaseManager.openAndMigrate");
   const db = rawDb as SecureDbHandle;
 
