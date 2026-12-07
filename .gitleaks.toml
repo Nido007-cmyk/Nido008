@@ -1,12 +1,21 @@
-# gitleaks config for NIDO PC.
-# The tree carries no secrets: no .env files, no keystores, no private
-# keys. The one key-shaped literal in the code is the SALVORA packs
-# PUBLIC verification key, which ships inside the app by design so the
-# app can verify pack signatures; it is allowlisted below by value.
-title = "NIDO PC gitleaks"
+# NIDO gitleaks config — CPC-3 (memoria portable).
+#
+# Sin este fichero, la CI usaba las reglas por defecto a secas. La
+# batería de age incrusta la identidad de PRUEBA publicada del
+# formato (la misma del repo del móvil: una clave determinista de
+# fixture, creada solo para las pruebas y pública en los dos repos),
+# y la regla age-secret-key la marca como si fuera un secreto real.
+# Se extienden las reglas por defecto ENTERAS (nada se apaga) y se
+# permiten solo los dos ficheros de batería que la contienen, como
+# la casa ya hace en el repo del móvil con sus fixtures. Cualquier
+# otro hallazgo sigue tumbando la CI.
+
+[extend]
+useDefault = true
 
 [allowlist]
-description = "Public verification key (not a secret): the SALVORA packs public key the app ships to verify pack signatures."
-regexes = [
-    '''HfH4rO39agZVzybigFmWW1PPjqwb9bAFZBHkMqz/sHQ=''',
+description = "deterministic test fixtures, not secrets (verified 2026-12-07)"
+paths = [
+  '''src/security/age.test.ts''',
+  '''src/security/memoryExport.test.ts''',
 ]

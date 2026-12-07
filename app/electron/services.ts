@@ -128,6 +128,12 @@ import {
   rotateVaultKeys,
 } from "../../src/security/backupCaller.js";
 import {
+  exportPortableMemory,
+  importPortableMemory,
+  previewPortableMemoryImport,
+} from "../../src/security/memoryExportCaller.js";
+import { MemoryImportError } from "../../src/security/memoryExport.js";
+import {
   BackupError,
   BackupTooNewError,
   readBackupContainer,
@@ -3829,6 +3835,68 @@ export async function installServices(): Promise<void> {
         reason: "backup-failed",
         message: err instanceof Error ? err.message : String(err),
       };
+    }
+  });
+
+  // CPC-3: la memoria portable (nido-memory v1), por gesto
+  // expreso en la sesión, al lado del respaldo entero y sin
+  // tocarlo: su fichero es JSON legible dentro de age, cerrado
+  // con una clave nueva por exportación, no un .nidbackup. El
+  // destino lo eligió la persona en el diálogo de guardar, y
+  // la identidad viaja solo en la respuesta de este gesto,
+  // para enseñarla una vez: el principal no la guarda.
+  handle("nido:memory-export", async (_e, args: { destPath: string }) => {
+    if (!session) return { ok: false, reason: "locked" };
+    if (typeof args?.destPath !== "string" || args.destPath.length === 0) {
+      return { ok: false, reason: "no-dest" };
+    }
+    try {
+      const out = await exportPortableMemory({ destPath: args.destPath });
+      return { ok: true, fileName: out.fileName, counts: out.counts, identity: out.identity };
+    } catch (err) {
+      return {
+        ok: false,
+        reason: "export-failed",
+        message: err instanceof Error ? err.message : String(err),
+      };
+    }
+  });
+
+  // CPC-3: la vista previa de importar la memoria portable:
+  // lee, descifra y valida el fichero entero y enseña qué
+  // trae, sin fusionar nada. Las razones son los códigos
+  // tipados de la pieza (MemoryImportError), uno a uno; lo
+  // que no es de la pieza es que el fichero no se pudo leer.
+  handle("nido:memory-import-preview", async (_e, args: { srcPath: string; keyText: string }) => {
+    if (!session) return { ok: false, reason: "locked" };
+    if (typeof args?.srcPath !== "string" || args.srcPath.length === 0 || typeof args?.keyText !== "string") {
+      return { ok: false, reason: "bad-key" };
+    }
+    try {
+      const preview = previewPortableMemoryImport({ srcPath: args.srcPath, keyText: args.keyText });
+      return { ok: true, ...preview };
+    } catch (err) {
+      if (err instanceof MemoryImportError) return { ok: false, reason: err.code };
+      return { ok: false, reason: "read-failed" };
+    }
+  });
+
+  // CPC-3: importar la memoria portable, el gesto
+  // confirmado: vuelve a leer, descifrar y validar el
+  // fichero entero (entre la previa y el gesto pudo
+  // cambiar) y lo fusiona. La fusión nunca borra ni
+  // sustituye: es la de la pieza.
+  handle("nido:memory-import", async (_e, args: { srcPath: string; keyText: string }) => {
+    if (!session) return { ok: false, reason: "locked" };
+    if (typeof args?.srcPath !== "string" || args.srcPath.length === 0 || typeof args?.keyText !== "string") {
+      return { ok: false, reason: "bad-key" };
+    }
+    try {
+      const counts = await importPortableMemory({ srcPath: args.srcPath, keyText: args.keyText });
+      return { ok: true, counts };
+    } catch (err) {
+      if (err instanceof MemoryImportError) return { ok: false, reason: err.code };
+      return { ok: false, reason: "import-failed" };
     }
   });
 

@@ -36,7 +36,9 @@
  * token `pc:vault` vive en dos anclas de la
  * pestaña de seguridad (la tarjeta de estado y la
  * de respaldo), porque las dos hablan de la
- * bóveda. La segunda excepción que la prep de la
+ * bóveda. CPC-3 suma la tercera: la tarjeta de la
+ * memoria portable, que vive en la misma pestaña
+ * y habla de la misma bóveda (2 → 3). La segunda excepción que la prep de la
  * adopción contaba (el espacio `vault` en dos) no
  * existe medida: el token desnudo `vault` vive en
  * una sola ancla (la tarjeta de borrado).
@@ -148,7 +150,7 @@ function coveredOwners(tab: string): Set<string> {
 }
 
 /** Las duplicidades declaradas: token y número de anclas. */
-const DECLARED_DUPLICATES: Record<string, number> = { "pc:vault": 2 };
+const DECLARED_DUPLICATES: Record<string, number> = { "pc:vault": 3 };
 
 describe("RowHomes · el inventario de filas de Ajustes", () => {
   it("(a) todo dueño declarado aparece en al menos un ancla de su pestaña", () => {

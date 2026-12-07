@@ -83,7 +83,7 @@ function call(channel: string, args?: unknown): Promise<Reply> {
   return fn(event, args) as Promise<Reply>;
 }
 
-/** Los 56 canales de gesto o mutación: rearman el bloqueo. */
+/** Los 59 canales de gesto o mutación: rearman el bloqueo. */
 const REARM_CHANNELS = [
   "nido:action-log-clear",
   "nido:action-log-undo",
@@ -124,6 +124,12 @@ const REARM_CHANNELS = [
   "nido:export-write",
   "nido:guide-mark",
   "nido:memory-delete",
+  // CPC-3: la memoria portable (exportar, la previa y el
+  // gesto de importar) es gesto de la persona, como su
+  // familia del respaldo.
+  "nido:memory-export",
+  "nido:memory-import",
+  "nido:memory-import-preview",
   // UI A (UI-4): borrar un modelo instalado es gesto y
   // mutación, como su familia de modelos.
   "nido:model-delete",

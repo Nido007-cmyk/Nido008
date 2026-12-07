@@ -171,7 +171,10 @@ describe("tanda del rojo · paso 3 · el freno selectivo y la segunda letra (CM-
     // actualizaciones (updatesManualLine, ×3, en
     // ac79a34) lo deja en 518; su re-firma quedó
     // pendiente entonces y se cobra ahora.
-    expect(counts[0]).toBe(518);
+    // Nota de sucesión (CPC-3): la familia
+    // vaultMemory* de la memoria portable (37 claves
+    // por local) lo deja en 555.
+    expect(counts[0]).toBe(555);
     expect(counts[1]).toBe(counts[0]);
     expect(counts[2]).toBe(counts[0]);
   });

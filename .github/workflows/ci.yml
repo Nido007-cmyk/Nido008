@@ -34,10 +34,17 @@ jobs:
       - run: npm ci --prefix app
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      # CPC-3 (memoria portable): la herramienta oficial age, para que
+      # src/security/age.test.ts y la prueba reina de memoryExport
+      # comprueben el formato contra ella en los dos sentidos; con
+      # NIDO_REQUIRE_AGE=1 esas pruebas no se pueden saltar aquí (el
+      # mismo arreglo que la CI del móvil).
+      - run: sudo apt-get install -y --no-install-recommends age && age --version
       - run: npm run typecheck
       - run: npm test
         env:
           NIDO_TEST_ALLOW_MISSING_RESOURCES: "1"
+          NIDO_REQUIRE_AGE: "1"
 
   typecheck-and-test-windows:
     # La misma batería en Windows, la plataforma de la app: la de

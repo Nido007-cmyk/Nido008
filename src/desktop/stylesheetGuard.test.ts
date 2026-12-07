@@ -230,6 +230,10 @@ const EXEMPT_CLASSES = new Map<string, string>([
     "gancho semántico: acompaña siempre a .card, que gobierna toda su pintura",
   ],
   [
+    "vault-memory-card",
+    "gancho semántico: acompaña siempre a .card, que gobierna toda su pintura",
+  ],
+  [
     "research-receipt",
     "contenedor cuyas hijas tienen todas su regla (.research-receipt-title, .research-claims, .research-receipt-toggle); no gobierna pintura propia",
   ],

@@ -52,7 +52,7 @@ const onMain = new Set(grab(mainSrc, /ipcMain\.on\("([^"]+)"/g));
 const emitted = new Set(grab(mainSrc, /\.send\("([^"]+)"/g));
 
 describe("IPC channel contract census (tanda 14)", () => {
-  it("the preload surface is the signed one (83 invokes, 2 sends, 8 listeners)", () => {
+  it("the preload surface is the signed one (86 invokes, 2 sends, 8 listeners)", () => {
     // Re-firmado en E4 (paso 6): la superficie del gestor
     // añadió tres canales (model-download, model-download-pause
     // y model-discard); modelsListLight reusa models-list.
@@ -182,7 +182,11 @@ describe("IPC channel contract census (tanda 14)", () => {
     // (conversation-delete), que nada en la interfaz
     // invocaba y saltaba el deshacer; el pendiente y su
     // deshacer son el único borrado (83/83).
-    expect(invoked.size).toBe(83);
+    // Re-firmado en CPC-3: la memoria portable añade
+    // tres canales (memory-export, memory-import-preview
+    // y memory-import) y sus tres miembros del puente
+    // (86/86).
+    expect(invoked.size).toBe(86);
     expect(sent).toEqual(new Set(["nido:confirm-response", "nido:voice-dictation-audio"]));
     // Re-firmado en E8 (paso 6): el clic de la notificación
     // del sistema y las acciones de la bandeja emiten
@@ -333,7 +337,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // 97 → 96 en la auditoría de cableado de la UI
     // (2026-12-05): conversationDelete, el borrado
     // inmediato que ningún gesto usaba, sale del puente.
-    expect(exposed.size).toBe(96);
+    // 96 → 99 en CPC-3: memoryExport,
+    // memoryImportPreview y memoryImport, el puente de
+    // la memoria portable.
+    expect(exposed.size).toBe(99);
     expect([...typed].sort()).toEqual([...exposed].sort());
   });
 
@@ -373,8 +380,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // La auditoría de cableado de la UI (2026-12-05) lo
     // deja en 83: sale conversation-delete, el borrado
     // inmediato sin deshacer que la interfaz no usaba.
-    expect(invoked.size).toBe(83);
-    expect(handled.size).toBe(83);
+    // CPC-3 lo deja en 86: los tres canales de la
+    // memoria portable, invocados y manejados.
+    expect(invoked.size).toBe(86);
+    expect(handled.size).toBe(86);
   });
 
   it("services install before the shell boots (R-2)", () => {
