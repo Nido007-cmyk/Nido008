@@ -12,7 +12,7 @@ hace con lo que ya tienes funciona 100 % sin conexión.</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="Licencia: MIT" src="https://img.shields.io/badge/licencia-MIT-green"></a>
-  <a href="https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.1-alpha"><img alt="Versión: v0.1.1-alpha" src="https://img.shields.io/badge/versión-v0.1.1--alpha-blue"></a>
+  <a href="https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.2-alpha"><img alt="Versión: v0.1.2-alpha" src="https://img.shields.io/badge/versión-v0.1.2--alpha-blue"></a>
   <a href="https://github.com/Nido007-cmyk/Nido008/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Nido007-cmyk/Nido008/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Plataforma: Windows" src="https://img.shields.io/badge/plataforma-Windows-3A563F">
 </p>
@@ -35,8 +35,8 @@ siempre presente.
 
 **El modelo es para conversar. La ayuda no.**
 
-> **Segunda alfa.** La última alfa pública de NIDO PC,
-> [v0.1.1-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.1-alpha),
+> **Tercera alfa.** La última alfa pública de NIDO PC,
+> [v0.1.2-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.2-alpha),
 > está publicada en Releases con su instalador de Windows y su
 > huella de verificación. Es software en alfa temprana: puede
 > fallar, y va a cambiar. Si algo se rompe, repórtalo, por
@@ -104,20 +104,20 @@ en el primer issue de este repo.
 
 ## Instalación
 
-1. Descarga el instalador de Windows, `nido-pc.Windows.0.1.1.x64.exe`,
+1. Descarga el instalador de Windows, `nido-pc.Windows.0.1.2.x64.exe`,
    desde la [release
-   v0.1.1-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.1-alpha),
+   v0.1.2-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.2-alpha),
    junto con su fichero `.sha256`.
 2. Comprueba la descarga antes de abrirla. En una ventana de
    Símbolo del sistema, en la carpeta donde la guardaste:
 
    ```bat
-   certutil -hashfile nido-pc.Windows.0.1.1.x64.exe SHA256
+   certutil -hashfile nido-pc.Windows.0.1.2.x64.exe SHA256
    ```
 
    El valor tiene que coincidir exactamente con el fichero
    `.sha256`. La huella SHA-256 del instalador es
-   `4dc07d7e2a9d496183318feaeff8f4886ce891eac564af12e0dc3271bcd824d4`. Si el valor no coincide, borra la
+   `55a9f6c814467c97fdc4531a2d363ed3fde334853505b8d55f1ee0a94223dbe7`. Si el valor no coincide, borra la
    descarga y bájala otra vez desde la página de la release.
 3. Abre el instalador. Windows enseñará un aviso de
    SmartScreen porque el instalador no lleva certificado
@@ -154,10 +154,10 @@ abajo.
 
 ## Estado
 
-NIDO PC está en desarrollo activo, versión 0.1.1. La última
-alfa pública, v0.1.1-alpha, está publicada en Releases con su
-instalador de Windows; sigue a la primera alfa, v0.1.0-alpha. El código de este repositorio es una
-foto de la rama de desarrollo tomada el 2026-12-05. Hoy
+NIDO PC está en desarrollo activo, versión 0.1.2. La última
+alfa pública, v0.1.2-alpha, está publicada en Releases con su
+instalador de Windows; sigue a la v0.1.1-alpha y a la v0.1.0-alpha. El código de este repositorio es una
+foto de la rama de desarrollo tomada el 2026-12-06. Hoy
 funciona: el chat, el catálogo de modelos con sus descargas
 verificadas, la memoria cifrada, el calendario, los
 contactos y los recordatorios, la importación y exportación

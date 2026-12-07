@@ -1,0 +1,77 @@
+name: Publish alpha
+
+# De un solo uso, a mano. Prueba el instalador del borrador
+# v0.1.2-alpha en una máquina Windows limpia (huella, instalación
+# silenciosa, arranque, desinstalación) y, solo si todo eso pasa,
+# publica la release con sus notas y añade el aviso de
+# actualización a las de v0.1.1-alpha. Se retira en el commit
+# siguiente.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  smoke-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Download the draft assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release download v0.1.2-alpha --repo "$GITHUB_REPOSITORY" --dir dl
+          ls -la dl
+      - name: Verify the hash
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dl
+          want=$(cut -d' ' -f1 nido-pc.Windows.0.1.2.x64.exe.sha256)
+          got=$(sha256sum nido-pc.Windows.0.1.2.x64.exe | cut -d' ' -f1)
+          echo "want=$want got=$got"
+          test "$want" = "$got"
+          test "$got" = "55a9f6c814467c97fdc4531a2d363ed3fde334853505b8d55f1ee0a94223dbe7"
+      - name: Install silently, launch, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $inst = Join-Path $PWD "dl\nido-pc.Windows.0.1.2.x64.exe"
+          $p = Start-Process -FilePath $inst -ArgumentList "/S" -Wait -PassThru
+          "installer exit: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "installer failed" }
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "nido-pc.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "nido-pc.exe not found after install" }
+          "installed: $($exe.FullName)"
+          $dir = $exe.DirectoryName
+          if (-not (Test-Path "$dir\resources\app.asar")) { throw "app.asar missing" }
+          $app = Start-Process -FilePath $exe.FullName -PassThru
+          Start-Sleep -Seconds 30
+          $alive = Get-Process -Id $app.Id -ErrorAction SilentlyContinue
+          if (-not $alive) { throw "the app exited within 30 s (exit code $($app.ExitCode))" }
+          "app alive after 30 s: pid $($app.Id), windows: $((Get-Process nido-pc -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle }).MainWindowTitle)"
+          Get-Process nido-pc -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          $un = Get-ChildItem $dir -Filter "Uninstall*.exe" | Select-Object -First 1
+          if (-not $un) { throw "uninstaller not found" }
+          $u = Start-Process -FilePath $un.FullName -ArgumentList "/S" -Wait -PassThru
+          "uninstaller exit: $($u.ExitCode)"
+          Start-Sleep -Seconds 5
+          if (Test-Path "$dir\nido-pc.exe") { throw "nido-pc.exe still present after uninstall" }
+
+  publish:
+    needs: smoke-windows
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Publish v0.1.2-alpha and update the notes of v0.1.1-alpha
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release edit v0.1.2-alpha --repo "$GITHUB_REPOSITORY" --title "NIDO PC v0.1.2-alpha" --notes-file .github/release-notes/v0.1.2-alpha.md --prerelease --draft=false
+          gh release edit v0.1.1-alpha --repo "$GITHUB_REPOSITORY" --notes-file .github/release-notes/v0.1.1-alpha.md
+          gh release view v0.1.2-alpha --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,url,assets --jq '{tag: .tagName, draft: .isDraft, pre: .isPrerelease, url: .url, assets: [.assets[].name]}'
