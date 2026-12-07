@@ -4,12 +4,13 @@
  * nueva) aparece en el fichero sellado en crudo, hex ni base64.
  */
 
-import { randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
 import { PasswordCustodyProvider, initializeVault, type WrappedBlob } from "./keyVault.js";
 import {
   RotationError,
@@ -20,6 +21,7 @@ import {
   SimulatedCrashError,
   openSecureDatabase,
   rawOpenEncrypted,
+  rekeyDatabaseFile,
   verifyHandle,
 } from "./secureDatabase.js";
 import { hasRotationStaging, readRotationStaging, rotationStagingPath } from "./stagingSeal.js";
@@ -207,5 +209,124 @@ describe("arreglos ATAQUE-4 · pre-vuelo y custodia verificada", () => {
     const otra = await VaultSession.unlock(dir, providers());
     expect(otra.dek.equals(oldDek)).toBe(true);
     otra.lock();
+  });
+});
+
+/** Quita de un fuente la región de compatibilidad v1 delimitada por sus marcas CPC-1. */
+function sinRegionV1(src: string): string {
+  const lines = src.split("\n");
+  const out: string[] = [];
+  let inside = false;
+  for (const line of lines) {
+    if (line.includes("CPC-1 · COMPATIBILIDAD v1")) inside = true;
+    if (!inside) out.push(line);
+    if (line.includes("FIN CPC-1 · COMPATIBILIDAD v1")) inside = false;
+  }
+  return out.join("\n");
+}
+
+/**
+ * Fabrica un fichero de staging v1 EXACTAMENTE como lo sellaba la
+ * versión anterior (payload JSON con las DEK en hex dentro del mismo
+ * sobre AES-256-GCM): es el fixture de la guarda de compatibilidad.
+ */
+async function sellarStagingV1Legado(oldDekHex: string, newDekHex: string, dbPaths: string[]): Promise<void> {
+  const provider = new PasswordCustodyProvider(PASS);
+  const stagingKey = randomBytes(32);
+  try {
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", stagingKey, nonce);
+    const plain = Buffer.from(
+      JSON.stringify({ createdAt: new Date().toISOString(), oldDekHex, newDekHex, dbPaths }),
+      "utf8",
+    );
+    const sealed = Buffer.concat([nonce, cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
+    const file = {
+      format: "nido-pc-rotation-staging",
+      version: 1,
+      createdAt: new Date().toISOString(),
+      wrappedStagingKey: await provider.wrap(stagingKey),
+      sealed: sealed.toString("base64"),
+    };
+    writeFileSync(rotationStagingPath(dir), JSON.stringify(file));
+  } finally {
+    stagingKey.fill(0);
+  }
+}
+
+describe("CPC-1 · el staging v2 lleva las DEK como bytes, no como texto", () => {
+  it("el payload recuperado entrega las DEK como Buffer y el hex queda confinado a la rama lectora v1", { timeout: HEAVY }, async () => {
+    await expect(
+      rotateDatabaseKeys({ dir, dbNames: DBS, session, providers: providers(), faultAt: "duringRekey" }),
+    ).rejects.toThrow(SimulatedCrashError);
+    const payload = await readRotationStaging(dir, providers());
+    expect(payload).not.toBeNull();
+    // Acceso por índice a propósito: antes de la cura estos campos no
+    // existen (el payload trae las DEK en hex) y la batería debe fallar
+    // en la aserción, no en la compilación.
+    const p = payload as unknown as { oldDek?: unknown; newDek?: unknown };
+    expect(Buffer.isBuffer(p.oldDek)).toBe(true);
+    expect(Buffer.isBuffer(p.newDek)).toBe(true);
+    expect((p.oldDek as Buffer).equals(oldDek)).toBe(true);
+    expect(opensWith(DBS[0], p.newDek as Buffer)).toBe(true);
+    // Censo de fuente: keyRotation no nombra la forma hex en absoluto, y
+    // stagingSeal solo la nombra dentro de la región lectora v1.
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const kr = readFileSync(path.join(here, "keyRotation.ts"), "utf8");
+    expect(kr).not.toContain("oldDekHex");
+    expect(kr).not.toContain("newDekHex");
+    const ss = readFileSync(path.join(here, "stagingSeal.ts"), "utf8");
+    expect(sinRegionV1(ss)).not.toContain("oldDekHex");
+    expect(sinRegionV1(ss)).not.toContain("newDekHex");
+  });
+
+  it("el plano descifrado del staging v2 no contiene ninguna DEK como texto (ni hex ni base64) y sí en crudo", { timeout: HEAVY }, async () => {
+    await expect(
+      rotateDatabaseKeys({ dir, dbNames: DBS, session, providers: providers(), faultAt: "duringRekey" }),
+    ).rejects.toThrow(SimulatedCrashError);
+    const file = JSON.parse(readFileSync(rotationStagingPath(dir), "utf8")) as {
+      version: number;
+      sealed: string;
+      wrappedStagingKey: WrappedBlob;
+    };
+    expect(file.version).toBe(2);
+    const provider = new PasswordCustodyProvider(PASS);
+    const stagingKey = await provider.unwrap(file.wrappedStagingKey);
+    try {
+      const raw = Buffer.from(file.sealed, "base64");
+      const decipher = createDecipheriv("aes-256-gcm", stagingKey, raw.subarray(0, 12));
+      decipher.setAuthTag(raw.subarray(raw.length - 16));
+      const plain = Buffer.concat([decipher.update(raw.subarray(12, raw.length - 16)), decipher.final()]);
+      const payload = await readRotationStaging(dir, providers());
+      const newDek = (payload as unknown as { newDek: Buffer }).newDek;
+      for (const dek of [oldDek, newDek]) {
+        expect(plain.indexOf(Buffer.from(dek.toString("hex"), "utf8"))).toBe(-1);
+        expect(plain.indexOf(Buffer.from(dek.toString("base64"), "utf8"))).toBe(-1);
+        expect(plain.indexOf(dek)).toBeGreaterThan(-1);
+      }
+      plain.fill(0);
+    } finally {
+      stagingKey.fill(0);
+    }
+  });
+
+  it("guarda · un staging v1 sellado por la versión anterior se sigue recuperando entero (reversión)", { timeout: HEAVY }, async () => {
+    const newDek = randomBytes(32);
+    try {
+      rekeyDatabaseFile(path.join(dir, DBS[0]), oldDek, newDek);
+      await sellarStagingV1Legado(
+        oldDek.toString("hex"),
+        newDek.toString("hex"),
+        DBS.map((n) => path.join(dir, n)),
+      );
+      expect(hasRotationStaging(dir)).toBe(true);
+      const outcome = await recoverPendingRotation({ dir, providers: providers(), session });
+      expect(outcome).toBe("reverted");
+      expect(hasRotationStaging(dir)).toBe(false);
+      for (const name of DBS) expect(opensWith(name, oldDek)).toBe(true);
+      expect(contentOf(DBS[0], oldDek)).toBe(CANARIO_A);
+    } finally {
+      newDek.fill(0);
+    }
   });
 });
