@@ -7,7 +7,7 @@ package metadata. Each component keeps its own license; the
 full license texts ship inside the packages themselves.
 
 Generated from the production dependencies in the
-`package-lock.json` files of the sealed 0.1.0 candidate
+`package-lock.json` files of the sealed 0.1.2 candidate
 (the core and the desktop shell).
 
 ## (BSD-2-Clause OR MIT OR Apache-2.0)
@@ -73,44 +73,44 @@ Generated from the production dependencies in the
 - `@kwsites/file-exists` 1.1.1
 - `@kwsites/promise-deferred` 1.1.1
 - `@napi-rs/canvas` 0.1.100
-- `@napi-rs/canvas` 1.1.1
+- `@napi-rs/canvas` 1.2.1
 - `@napi-rs/canvas-android-arm64` 0.1.100
-- `@napi-rs/canvas-android-arm64` 1.1.1
+- `@napi-rs/canvas-android-arm64` 1.2.1
 - `@napi-rs/canvas-darwin-arm64` 0.1.100
-- `@napi-rs/canvas-darwin-arm64` 1.1.1
+- `@napi-rs/canvas-darwin-arm64` 1.2.1
 - `@napi-rs/canvas-darwin-x64` 0.1.100
-- `@napi-rs/canvas-darwin-x64` 1.1.1
+- `@napi-rs/canvas-darwin-x64` 1.2.1
 - `@napi-rs/canvas-linux-arm-gnueabihf` 0.1.100
-- `@napi-rs/canvas-linux-arm-gnueabihf` 1.1.1
+- `@napi-rs/canvas-linux-arm-gnueabihf` 1.2.1
 - `@napi-rs/canvas-linux-arm64-gnu` 0.1.100
-- `@napi-rs/canvas-linux-arm64-gnu` 1.1.1
+- `@napi-rs/canvas-linux-arm64-gnu` 1.2.1
 - `@napi-rs/canvas-linux-arm64-musl` 0.1.100
-- `@napi-rs/canvas-linux-arm64-musl` 1.1.1
+- `@napi-rs/canvas-linux-arm64-musl` 1.2.1
 - `@napi-rs/canvas-linux-riscv64-gnu` 0.1.100
-- `@napi-rs/canvas-linux-riscv64-gnu` 1.1.1
+- `@napi-rs/canvas-linux-riscv64-gnu` 1.2.1
 - `@napi-rs/canvas-linux-x64-gnu` 0.1.100
-- `@napi-rs/canvas-linux-x64-gnu` 1.1.1
+- `@napi-rs/canvas-linux-x64-gnu` 1.2.1
 - `@napi-rs/canvas-linux-x64-musl` 0.1.100
-- `@napi-rs/canvas-linux-x64-musl` 1.1.1
+- `@napi-rs/canvas-linux-x64-musl` 1.2.1
 - `@napi-rs/canvas-win32-arm64-msvc` 0.1.100
-- `@napi-rs/canvas-win32-arm64-msvc` 1.1.1
+- `@napi-rs/canvas-win32-arm64-msvc` 1.2.1
 - `@napi-rs/canvas-win32-x64-msvc` 0.1.100
-- `@napi-rs/canvas-win32-x64-msvc` 1.1.1
+- `@napi-rs/canvas-win32-x64-msvc` 1.2.1
 - `@noble/hashes` 2.4.0
-- `@node-llama-cpp/linux-arm64` 3.22.3
-- `@node-llama-cpp/linux-armv7l` 3.22.3
-- `@node-llama-cpp/linux-riscv64` 3.22.3
-- `@node-llama-cpp/linux-x64` 3.22.3
-- `@node-llama-cpp/linux-x64-cuda` 3.22.3
-- `@node-llama-cpp/linux-x64-cuda-ext` 3.22.3
-- `@node-llama-cpp/linux-x64-vulkan` 3.22.3
-- `@node-llama-cpp/mac-arm64-metal` 3.22.3
-- `@node-llama-cpp/mac-x64` 3.22.3
-- `@node-llama-cpp/win-arm64` 3.22.3
-- `@node-llama-cpp/win-x64` 3.22.3
-- `@node-llama-cpp/win-x64-cuda` 3.22.3
-- `@node-llama-cpp/win-x64-cuda-ext` 3.22.3
-- `@node-llama-cpp/win-x64-vulkan` 3.22.3
+- `@node-llama-cpp/linux-arm64` 3.22.4
+- `@node-llama-cpp/linux-armv7l` 3.22.4
+- `@node-llama-cpp/linux-riscv64` 3.22.4
+- `@node-llama-cpp/linux-x64` 3.22.4
+- `@node-llama-cpp/linux-x64-cuda` 3.22.4
+- `@node-llama-cpp/linux-x64-cuda-ext` 3.22.4
+- `@node-llama-cpp/linux-x64-vulkan` 3.22.4
+- `@node-llama-cpp/mac-arm64-metal` 3.22.4
+- `@node-llama-cpp/mac-x64` 3.22.4
+- `@node-llama-cpp/win-arm64` 3.22.4
+- `@node-llama-cpp/win-x64` 3.22.4
+- `@node-llama-cpp/win-x64-cuda` 3.22.4
+- `@node-llama-cpp/win-x64-cuda-ext` 3.22.4
+- `@node-llama-cpp/win-x64-vulkan` 3.22.4
 - `@reflink/reflink` 0.1.19
 - `@reflink/reflink-darwin-arm64` 0.1.19
 - `@reflink/reflink-darwin-x64` 0.1.19
@@ -147,7 +147,7 @@ Generated from the production dependencies in the
 - `color-convert` 2.0.1
 - `color-name` 1.1.4
 - `commander` 10.0.1
-- `cross-spawn` 7.0.6
+- `cross-spawn` 7.1.2
 - `debug` 4.4.3
 - `deep-extend` 0.6.0
 - `electron-updater` 7.0.0-alpha.13
@@ -188,7 +188,7 @@ Generated from the production dependencies in the
 - `node-addon-api` 8.9.2
 - `node-api-headers` 1.9.0
 - `node-fetch` 2.7.0
-- `node-llama-cpp` 3.22.3
+- `node-llama-cpp` 3.22.4
 - `onetime` 7.0.0
 - `opencollective-postinstall` 2.0.3
 - `ora` 9.4.1

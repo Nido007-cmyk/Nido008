@@ -43,8 +43,8 @@ contexts, and the full tool catalog always present.
 ## What it does today
 
 - **Chat with a large local model.** Pick from a catalog of open
-  models sized for your machine, from small and fast to 7B and
-  8B class models on machines with the memory for them. NIDO
+  models sized for your machine, from small and fast to 32B
+  class models on machines with the memory for them. NIDO
   tells you plainly what fits your computer and what does not.
 - **Answers checked against sources.** A grounding judge checks
   what the model claims against the sources at hand, sentence
@@ -149,7 +149,7 @@ reminders, calendar and contact import and export in .ics and
 (dictation and read-aloud), deep research with its saved
 reports and the built-in guide.
 
-At the last verified milestone (the commit this alpha was built from), the test battery passed with no failures, with the same counts on Windows and on Linux: 544 test files passing and 19 skipped; 10889 tests passing, 8 expected failures and 155 skipped (the suites that need the house's own model files declare their skip by name).
+At the last verified milestone (the CI run on the current tip of this repository, run 47726708441 on ae6220e5), the test battery passed with no failures, with the same counts on Windows and on Linux: 550 test files passing and 19 skipped; 10926 tests passing, 8 expected failures and 155 skipped (the suites that need the house's own model files declare their skip by name).
 
 The public CI runs the full battery, on Windows and on Linux,
 on what this repository ships: the suites that need the house's own model files

@@ -47,7 +47,7 @@ siempre presente.
 
 - **Conversar con un modelo local grande.** Eliges en un
   catálogo de modelos abiertos según tu máquina, desde los
-  pequeños y rápidos hasta los de clase 7B y 8B en las
+  pequeños y rápidos hasta los de clase 32B en las
   máquinas con memoria para ellos. NIDO te dice sin rodeos
   qué cabe en tu computadora y qué no.
 - **Respuestas contrastadas con sus fuentes.** Un juez de
@@ -166,7 +166,7 @@ programadas, la biblioteca de documentos, la voz en el
 dispositivo (dictado y lectura en voz alta), la investigación
 profunda con sus informes guardados y la guía integrada.
 
-En el último hito verificado (el commit del que se construyó esta alfa), la batería de pruebas pasó sin ningún fallo, con las mismas cifras en Windows y en Linux: 544 ficheros en verde y 19 saltados; 10889 pruebas en verde, 8 fallos esperados y 155 saltadas (las suites que necesitan los archivos de modelos de la casa declaran su salto por su nombre).
+En el último hito verificado (la corrida de CI sobre la punta actual de este repositorio, corrida 47726708441 sobre ae6220e5), la batería de pruebas pasó sin ningún fallo, con las mismas cifras en Windows y en Linux: 550 ficheros en verde y 19 saltados; 10926 pruebas en verde, 8 fallos esperados y 155 saltadas (las suites que necesitan los archivos de modelos de la casa declaran su salto por su nombre).
 
 La CI pública corre la batería entera, en Windows y en Linux,
 sobre lo que este repositorio publica: las suites que necesitan los archivos

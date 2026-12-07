@@ -75,3 +75,23 @@ tú lo revisas, lo copias y lo pegas en el formulario.
 
 Las vulnerabilidades de seguridad nunca van en un issue público:
 el canal privado está en [SECURITY.es.md](SECURITY.es.md).
+
+## Publicar una versión
+
+Las versiones se publican desde este repositorio, y cada una
+cierra con esta lista antes de crear su etiqueta:
+
+- [ ] `THIRD_PARTY_NOTICES.md` regenerado desde los
+  `package-lock.json` de la candidata a publicar (el núcleo y
+  la carcasa de escritorio), para que las versiones y licencias
+  que declara sean las que la candidata trae de verdad.
+- [ ] Puerta de la ruta de actualización (DEP-5): antes de
+  activar cualquier fuente de actualización (el primer
+  `app-update.yml`), `electron-updater` tiene que estar en una
+  versión estable, o tiene que existir un asiento firmado de
+  por qué se queda la alfa, con su batería de firma ejercida.
+  Hoy está fijado en 7.0.0-alpha.13 y permanece inerte mientras
+  no exista fuente de actualización.
+- [ ] Revisión de `electron-builder` (DEP-5): en cuanto exista
+  una versión 27 estable compatible con esta app, revisar la
+  salida de la cadena del instalador desde 27.0.0-alpha.16.
