@@ -61,7 +61,7 @@ import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import unbzip2Stream from "@balena/unbzip2-stream";
 import { Parser as TarParser } from "tar";
-import type { ReadEntry } from "tar";
+import type { EntryData } from "tar";
 import type { AssetEntry } from "./assetCatalog.js";
 import { assetStepName, assetTempName, isLooseAsset } from "./assetCatalog.js";
 import type { CatalogEntry } from "./catalog.js";
@@ -609,27 +609,43 @@ async function extractAssetArchive(
   const rootName = assetArchiveRootName(entry);
   const manifest = new Map(entry.files.map((f) => [f.path, f.bytes]));
   const seen = new Set<string>();
-  const writes: Promise<void>[] = [];
   const writeStreams: ReturnType<typeof createWriteStream>[] = [];
   let failure: LoadRefusal | null = null;
 
   const source = createReadStream(archivePath);
   const decompressor = unbzip2Stream();
-  const parser = new TarParser();
-  // El asentamiento del flujo, asignado al coser la cadena:
-  // los rechazos de validación lo asientan directamente,
-  // porque desmontar la cadena puede no producir ni «end»
-  // ni «error» en el parser.
-  let settleFlow: (err: Error | null) => void = () => {};
-  // Ante cualquier fallo se desmonta la cadena entera: ni el
-  // lector sigue trayendo bytes ni una escritura a medias sigue
-  // abierta (el directorio de paso se descarta fuera, entero).
+  // tar 8 ya no es un stream: su Parser es de tirar — se le
+  // empuja cada trozo que entrega el descompresor y se drenan
+  // sus eventos con next() hasta que pide más. La ruta de alto
+  // nivel (entries()) NO sirve aquí: salta en silencio toda
+  // entrada con entry.ignore, y un typeflag desconocido nace
+  // ignorado, así que un paquete con un tipo no regular se
+  // instalaría sin que la validación lo viera (medido sobre
+  // 8.1.2); el Parser crudo sí entrega el evento «entry» de
+  // esas entradas y la validación las rechaza por tipo, como
+  // con tar 7. Con strict, un paquete dudoso LANZA
+  // (TAR_BAD_ARCHIVE y familia) en vez de avisar por onwarn:
+  // la casa necesita rechazo, no advertencia. El tope de
+  // meta-entradas (pax y nombres largos GNU) se fija expreso
+  // en 1 MiB, el mismo que tar trae por defecto declarado.
+  const parser = new TarParser({ strict: true, maxMetaEntrySize: 1024 * 1024 });
+
+  const fail = (message: string) => {
+    if (!failure) {
+      failure = new LoadRefusal(
+        `extraction refused for ${entry.id}: ${message}`,
+      );
+    }
+  };
+  // Ante cualquier fallo se desmonta lo que sigue siendo
+  // stream de la casa: el lector, el descompresor y las
+  // escrituras abiertas (el directorio de paso se descarta
+  // fuera, entero). El parser no es un stream: no hay nada
+  // suyo que destruir, basta dejar de empujarle bytes. (En
+  // tar 7.5.23 el desmonte perseguía también al parser, un
+  // Minipass sin destroy medido entonces; esa pieza ya no
+  // existe y el asentamiento ya no cuelga de su «end».)
   const teardown = () => {
-    // Cada destroy por su lado y sin lanzar: que uno falle no
-    // puede dejar la cadena medio desmontada ni matar el
-    // asentamiento del flujo (medido en la sonda del paso: un
-    // destroy que lanzaba dentro de fail() colgaba la cadena
-    // entera, porque el asentamiento nunca se llamaba).
     for (const stream of [source, decompressor, ...writeStreams]) {
       try {
         stream.destroy();
@@ -637,39 +653,93 @@ async function extractAssetArchive(
         // Ya cerrado: no hay nada que desmontar.
       }
     }
-    // El parser (el Minipass de tar 7.5.23) NO tiene destroy,
-    // ni en el tipo ni en el objeto (medido): se le corta la
-    // entrada destruyendo lo que lo alimenta, y el flujo se
-    // asienta por settleFlow, no por su «end».
-    try {
-      source.unpipe(decompressor);
-    } catch {
-      // Sin tubería que cortar.
+  };
+
+  // La escritura vigente: su stream, lo escrito y lo
+  // declarado. El cuerpo llega en eventos «body» del parser
+  // y va DIRECTO al stream, contando byte a byte: el contador
+  // es el corte en vuelo — un cuerpo que supera lo declarado
+  // en el manifiesto aborta la extracción en el acto, sin
+  // esperar a la verificación posterior. Nada de consumir el
+  // cuerpo entero en memoria (bytes() y familia): los
+  // paquetes reales traen ficheros de decenas de MB.
+  let current: {
+    out: ReturnType<typeof createWriteStream>;
+    stripped: string;
+    declared: number;
+    written: number;
+    done: Promise<void>;
+    settleDone: (err: Error | null) => void;
+  } | null = null;
+
+  const openWrite = (stripped: string, declared: number) => {
+    const target = path.join(stepDir, ...stripped.split("/"));
+    mkdirSync(path.dirname(target), { recursive: true, mode: 0o755 });
+    const out = createWriteStream(target, { mode: 0o644 });
+    writeStreams.push(out);
+    let settleDone: (err: Error | null) => void = () => {};
+    const done = new Promise<void>((resolveDone, rejectDone) => {
+      let settled = false;
+      settleDone = (err: Error | null) => {
+        if (settled) return;
+        settled = true;
+        if (err) rejectDone(err);
+        else resolveDone();
+      };
+      out.on("finish", () => settleDone(null));
+      out.on("error", (err) => settleDone(err));
+      out.on("close", () =>
+        settleDone(
+          new Error(`the write of ${stripped} closed before finishing`),
+        ),
+      );
+    });
+    // El error de escritura se cobra al cerrar la entrada;
+    // mientras tanto la promesa no puede quedar sin observador.
+    done.catch(() => {});
+    current = { out, stripped, declared, written: 0, done, settleDone };
+  };
+
+  const writeBody = async (data: Uint8Array): Promise<void> => {
+    const c = current;
+    if (!c) {
+      fail("a body arrived with no file open to receive it");
+      return;
+    }
+    c.written += data.length;
+    if (c.written > c.declared) {
+      fail(
+        `the body of ${c.stripped} exceeds the ${c.declared} bytes of the manifest`,
+      );
+      return;
+    }
+    if (!c.out.write(data)) {
+      // Contrapresión: sin «drain» no se sigue empujando, y un
+      // error del stream durante la espera no puede colgarla.
+      await new Promise<void>((resolveWait) => {
+        const cleanup = () => {
+          c.out.off("drain", onDrain);
+          c.out.off("error", onError);
+        };
+        const onDrain = () => {
+          cleanup();
+          resolveWait();
+        };
+        const onError = (err: Error) => {
+          cleanup();
+          fail(`writing ${c.stripped} failed: ${err.message}`);
+          resolveWait();
+        };
+        c.out.once("drain", onDrain);
+        c.out.once("error", onError);
+      });
     }
   };
 
-  // Las entradas se cobran por el EVENTO «entry»: la opción
-  // `onentry` del constructor no dispara en tar 7.5.23 (medido
-  // en la sonda del paso: cero entradas y el flujo colgado; con
-  // el evento, el mismo paquete entero). Y la cadena se cose
-  // con pipe a mano, no con pipeline(): el descompresor de
-  // @balena (un through2 de readable-stream) entrega los bytes
-  // pero nunca cierra a ojos de pipeline, y la promesa no se
-  // asienta jamás (medido también). Con pipe y el «end» del
-  // parser, la misma cadena termina.
-  parser.on("entry", (e: ReadEntry) => {
-    if (failure) {
-      e.resume();
-      return;
-    }
-    const fail = (message: string) => {
-      failure = new LoadRefusal(`extraction refused for ${entry.id}: ${message}`);
-      // Primero se asienta el flujo; el desmonte va después y
-      // ya no puede colgar nada.
-      settleFlow(failure);
-      teardown();
-      e.resume();
-    };
+  // La validación de cada entrada, línea a línea la de tar 7:
+  // solo cambia quién la llama (el drenado de eventos en vez
+  // del evento «entry» de un stream que ya no existe).
+  const onEntry = (e: EntryData) => {
     // La ruta efectiva: el parser ya aplicó la extensión pax y
     // el nombre largo GNU (VA-03). Un directorio puede traer la
     // barra final: se retira para comparar.
@@ -694,9 +764,7 @@ async function extractAssetArchive(
         !entry.files.some((f) => f.path.startsWith(`${stripped}/`))
       ) {
         fail(`a directory that no manifest path needs: ${e.path}`);
-        return;
       }
-      e.resume();
       return;
     }
     if (e.type !== "File" && e.type !== "OldFile") {
@@ -723,72 +791,95 @@ async function extractAssetArchive(
       return;
     }
     seen.add(stripped);
-    const target = path.join(stepDir, ...stripped.split("/"));
-    mkdirSync(path.dirname(target), { recursive: true, mode: 0o755 });
-    const out = createWriteStream(target, { mode: 0o644 });
-    writeStreams.push(out);
-    writes.push(
-      new Promise<void>((resolveWrite, rejectWrite) => {
-        let settled = false;
-        out.on("finish", () => {
-          settled = true;
-          resolveWrite();
-        });
-        out.on("error", (err) => {
-          if (!failure) {
-            failure = new LoadRefusal(
-              `extraction refused for ${entry.id}: writing ${stripped} failed: ${err.message}`,
-            );
-          }
-          settleFlow(failure);
-          teardown();
-          if (!settled) {
-            settled = true;
-            rejectWrite(err);
-          }
-        });
-        out.on("close", () => {
-          if (!settled) {
-            settled = true;
-            rejectWrite(
-              new Error(`the write of ${stripped} closed before finishing`),
-            );
-          }
-        });
-      }),
-    );
-    e.pipe(out);
-  });
+    openWrite(stripped, declaredBytes);
+  };
 
-  const flowError = await new Promise<Error | null>((resolveFlow) => {
-    let settled = false;
-    settleFlow = (err: Error | null) => {
-      if (!settled) {
-        settled = true;
-        resolveFlow(err);
+  let archiveEnded = false;
+  // Drena los eventos del parser hasta que pide más entrada.
+  // Una excepción de next() (strict / TAR_BAD_ARCHIVE) sube al
+  // flujo y se traduce abajo a «the package could not be read».
+  const drain = async (): Promise<void> => {
+    for (;;) {
+      if (failure || archiveEnded) return;
+      const ev = parser.next();
+      if (ev === undefined) return;
+      if (ev.type === "entry") {
+        onEntry(ev.entry);
+      } else if (ev.type === "body") {
+        await writeBody(ev.data);
+      } else if (ev.type === "entryEnd") {
+        const c = current;
+        current = null;
+        if (c) {
+          c.out.end();
+          await c.done.catch((err: Error) =>
+            fail(`writing ${c.stripped} failed: ${err.message}`),
+          );
+          if (!failure && c.written !== c.declared) {
+            fail(
+              `the body of ${c.stripped} has ${c.written} bytes, not the ${c.declared} of the manifest`,
+            );
+          }
+        }
+      } else if (ev.type === "end") {
+        archiveEnded = true;
+        return;
       }
-    };
-    source.on("error", (err) => {
-      teardown();
-      settleFlow(err);
-    });
-    decompressor.on("error", (err) => {
-      teardown();
-      settleFlow(err);
-    });
-    parser.on("error", (err) => {
-      teardown();
-      settleFlow(err);
-    });
-    parser.on("end", () => settleFlow(null));
-    parser.on("close", () =>
-      settleFlow(
-        failure ?? new Error("the parser closed before the package ended"),
-      ),
-    );
-    source.pipe(decompressor).pipe(parser);
-  });
-  await Promise.allSettled(writes);
+    }
+  };
+
+  // La cadena se cose a mano, no con pipeline(): el
+  // descompresor de @balena (un through2 de readable-stream)
+  // entrega los bytes pero nunca cierra a ojos de pipeline
+  // (medido en su día, y el descompresor no cambia con tar 8).
+  let flowError: Error | null = null;
+  let pushedBytes = 0;
+  try {
+    for await (const chunk of source.pipe(decompressor)) {
+      if (failure) break;
+      const bytes = chunk as Buffer;
+      if (archiveEnded) {
+        // Tras el «end» del tar solo puede venir el relleno de
+        // ceros del formato: un byte no cero es basura tras el
+        // fin y el paquete entero se rechaza.
+        if (bytes.some((b) => b !== 0)) {
+          fail("there is garbage after the end of the package");
+          break;
+        }
+        continue;
+      }
+      const before = pushedBytes;
+      pushedBytes += bytes.length;
+      parser.push(bytes);
+      await drain();
+      if (archiveEnded) {
+        // El resto del trozo que trajo el «end» queda fuera del
+        // parser (lo descarta): se cobra aquí con su offset.
+        const rest = bytes.subarray(Math.max(0, parser.offset - before));
+        if (rest.some((b) => b !== 0)) {
+          fail("there is garbage after the end of the package");
+          break;
+        }
+      }
+    }
+  } catch (err) {
+    flowError = err instanceof Error ? err : new Error(String(err));
+  }
+  if (!failure && !flowError && !archiveEnded) {
+    // El flujo se acabó sin «end»: se cierra el parser a mano
+    // y se drena lo que quede; si ni así llega el fin del
+    // archivo, el paquete está truncado.
+    try {
+      parser.end();
+      await drain();
+    } catch (err) {
+      flowError = err instanceof Error ? err : new Error(String(err));
+    }
+    if (!failure && !flowError && !archiveEnded) {
+      flowError = new Error("the package ended before its end mark");
+    }
+  }
+  if (failure || flowError) teardown();
   if (failure) throw failure;
   if (flowError) {
     throw new LoadRefusal(
