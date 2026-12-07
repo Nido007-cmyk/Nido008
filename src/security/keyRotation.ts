@@ -156,8 +156,8 @@ export async function rotateDatabaseKeys(opts: RotateOptions): Promise<{ rotated
       dir,
       {
         createdAt: new Date().toISOString(),
-        oldDekHex: currentDek.toString("hex"),
-        newDekHex: newDek.toString("hex"),
+        oldDek: currentDek,
+        newDek,
         dbPaths,
       },
       providers,
@@ -218,8 +218,10 @@ export async function recoverPendingRotation(opts: {
   const { dir, providers, session } = opts;
   const payload = await readRotationStaging(dir, providers);
   if (!payload) return "none";
-  const oldDek = Buffer.from(payload.oldDekHex, "hex");
-  const newDek = Buffer.from(payload.newDekHex, "hex");
+  // Las DEK llegan como copias en Buffer de las que esta función es
+  // dueña (CPC-1): se ponen a ceros en el finally, como hasta ahora.
+  const oldDek = payload.oldDek;
+  const newDek = payload.newDek;
   try {
     let vaultDek: Buffer;
     try {
