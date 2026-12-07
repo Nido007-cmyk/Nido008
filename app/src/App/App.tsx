@@ -859,6 +859,31 @@ interface NidoBridge {
     message?: string;
     entries?: string[];
   }>;
+  // CPC-3: la memoria portable (nido-memory v1). Exportar
+  // devuelve la identidad de esta exportación (se enseña
+  // una vez y no se guarda); la previa de importar enseña
+  // los conteos y la cabecera sin fusionar nada; el gesto
+  // devuelve los conteos de la fusión, con los saltados.
+  memoryExport(args: { destPath: string }): Promise<{
+    ok: boolean;
+    reason?: string;
+    message?: string;
+    fileName?: string;
+    counts?: PortableMemoryCounts;
+    identity?: string;
+  }>;
+  memoryImportPreview(args: { srcPath: string; keyText: string }): Promise<{
+    ok: boolean;
+    reason?: string;
+    counts?: PortableMemoryCounts;
+    exportedAt?: string;
+    appVersion?: string;
+  }>;
+  memoryImport(args: { srcPath: string; keyText: string }): Promise<{
+    ok: boolean;
+    reason?: string;
+    counts?: PortableMemoryCounts & { skipped: number };
+  }>;
   vaultRotateRequest(args: { password: string }): Promise<{ ok: boolean; reason?: string }>;
   // Superficies de bóveda (S-1 + PAQ-2): la vuelta del
   // respaldo (vista previa y gesto) y el borrado total.
@@ -7854,6 +7879,284 @@ function VoiceSection({ boot, refresh }: { boot: Boot; refresh: () => Promise<vo
 // abierta).
 // ---------------------------------------------------------------------
 
+/** La forma de los conteos de la memoria portable, la del
+ * núcleo (memoryExport.pure: memoryExportCounts) y, con
+ * `skipped`, la de la fusión al importar. */
+interface PortableMemoryCounts {
+  facts: number;
+  people: number;
+  notes: number;
+  reminders: number;
+  preferences: number;
+  dailyLog: number;
+}
+
+/** Memoria portable (CPC-3): la tarjeta hermana de la del
+ * respaldo, en la misma pestaña y bajo la misma condición
+ * (la sesión abierta). Exporta la memoria del agente (hechos,
+ * personas, notas, recordatorios pendientes, preferencias y
+ * diario) como un fichero age con una clave nueva por
+ * exportación, e importa ficheros del mismo formato, también
+ * los del móvil. No es el respaldo entero: no incluye
+ * contactos ni calendario, y hay que decirlo en la tarjeta
+ * (I-3 del diseño). La clave de una exportación se enseña
+ * una vez en el panel del gesto y no se guarda en ningún
+ * sitio: al cerrar el panel, la clave y los conteos salen
+ * del estado del render. Importar es elegir el fichero,
+ * pegar la clave, ver la previa con sus conteos y confirmar;
+ * la fusión nunca borra ni sustituye. */
+function VaultMemoryCard({ P }: { P: (k: string) => string }) {
+  const [busy, setBusy] = useState<"export" | "preview" | "import" | null>(null);
+  const [exported, setExported] = useState<{
+    fileName: string;
+    identity: string;
+    counts: PortableMemoryCounts;
+  } | null>(null);
+  const [exportNote, setExportNote] = useState<string | null>(null);
+  const [keyCopied, setKeyCopied] = useState(false);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
+  const [importPath, setImportPath] = useState<string | null>(null);
+  const [keyText, setKeyText] = useState("");
+  const [preview, setPreview] = useState<{
+    counts: PortableMemoryCounts;
+    exportedAt: string;
+    appVersion: string;
+  } | null>(null);
+  const [imported, setImported] = useState<(PortableMemoryCounts & { skipped: number }) | null>(null);
+  const [importNote, setImportNote] = useState<string | null>(null);
+
+  // El mapa de razones de los tres canales: cada código
+  // tipado de la pieza tiene su letra, como en la tarjeta
+  // del respaldo.
+  const failNote = (reason?: string): string => {
+    switch (reason) {
+      case "locked":
+        return P("vaultMemoryLocked");
+      case "no-dest":
+        return P("vaultMemoryNoDest");
+      case "export-failed":
+        return P("vaultMemoryExportFailed");
+      case "read-failed":
+        return P("vaultMemoryReadFailed");
+      case "bad-key":
+        return P("vaultMemoryBadKey");
+      case "wrong-key":
+        return P("vaultMemoryWrongKey");
+      case "damaged":
+        return P("vaultMemoryDamaged");
+      case "not-json":
+        return P("vaultMemoryNotJson");
+      case "wrong-format":
+        return P("vaultMemoryWrongFormat");
+      case "unsupported-version":
+        return P("vaultMemoryUnsupportedVersion");
+      case "invalid":
+        return P("vaultMemoryInvalid");
+      case "too-large":
+        return P("vaultMemoryTooLarge");
+      case "import-failed":
+      default:
+        return P("vaultMemoryImportFailed");
+    }
+  };
+
+  const countsLine = (c: PortableMemoryCounts): string => fill(P("vaultMemoryCounts"), { ...c });
+
+  const doExport = async () => {
+    setBusy("export");
+    setExportNote(null);
+    setExported(null);
+    setKeyCopied(false);
+    try {
+      // El nombre por defecto del formato (núcleo:
+      // memoryExportFileName, la fecha local de quien exporta).
+      const now = new Date();
+      const name = `nido-memory-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}.json.age`;
+      const d = await window.nido.exportSaveDialog({ defaultName: name });
+      if (!d.ok || !d.path) return; // cancelado: no se escribe nada
+      const r = await window.nido.memoryExport({ destPath: d.path });
+      if (r.ok && r.identity && r.counts) {
+        setExported({ fileName: r.fileName ?? name, identity: r.identity, counts: r.counts });
+      } else {
+        setExportNote(failNote(r.reason));
+      }
+    } catch {
+      setExportNote(failNote("export-failed"));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const closeExportPanel = () => {
+    // Al cerrar, la clave sale del estado del render: la
+    // tarjeta no la guarda, como la capa del móvil sale de
+    // la pantalla.
+    setExported(null);
+    setKeyCopied(false);
+  };
+
+  const onImportFile = (f: File | null) => {
+    if (!f) return;
+    setImportNote(null);
+    setPreview(null);
+    setImported(null);
+    const p = window.nido.docFilePath(f);
+    if (!p) {
+      setImportPath(null);
+      setImportNote(failNote("read-failed"));
+      return;
+    }
+    setImportPath(p);
+  };
+
+  const doPreview = async () => {
+    if (!importPath) return;
+    setBusy("preview");
+    setImportNote(null);
+    setImported(null);
+    try {
+      const r = await window.nido.memoryImportPreview({ srcPath: importPath, keyText });
+      if (r.ok && r.counts) {
+        setPreview({
+          counts: r.counts,
+          exportedAt: r.exportedAt ?? "",
+          appVersion: r.appVersion ?? "",
+        });
+      } else {
+        setPreview(null);
+        setImportNote(failNote(r.reason));
+      }
+    } catch {
+      setPreview(null);
+      setImportNote(failNote("import-failed"));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const doImport = async () => {
+    if (!importPath || !preview) return;
+    setBusy("import");
+    setImportNote(null);
+    try {
+      // El gesto vuelve a descifrar y validar el fichero
+      // entero en el principal: lo que se fusiona es lo
+      // revalidado en este gesto, no la previa.
+      const r = await window.nido.memoryImport({ srcPath: importPath, keyText });
+      if (r.ok && r.counts) {
+        setImported(r.counts);
+        setPreview(null);
+        setKeyText("");
+      } else {
+        setImportNote(failNote(r.reason));
+      }
+    } catch {
+      setImportNote(failNote("import-failed"));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="card vault-memory-card" data-search-anchor="pc:vault">
+      <h3>{P("vaultMemoryTitle")}</h3>
+      <p>{P("vaultMemoryBody")}</p>
+      <p>{P("vaultMemoryScope")}</p>
+      <h3>{P("vaultMemoryExportTitle")}</h3>
+      <p>{P("vaultMemoryExportBody")}</p>
+      <button className="btn" disabled={busy != null} onClick={() => void doExport()}>
+        {busy === "export" ? P("vaultMemoryExporting") : P("vaultMemoryExport")}
+      </button>
+      {exportNote && <p>{exportNote}</p>}
+      {exported && (
+        <>
+          <p>{fill(P("vaultMemoryExported"), { name: exported.fileName })}</p>
+          <p>{countsLine(exported.counts)}</p>
+          <p>{P("vaultMemoryKeyOnce")}</p>
+          <div className="field">
+            <label htmlFor="vault-memory-key">{P("vaultMemoryKeyLabel")}</label>
+            <input id="vault-memory-key" type="text" readOnly value={exported.identity} autoComplete="off" />
+          </div>
+          <button
+            className="btn"
+            onClick={() => {
+              void window.nido.copyText(exported.identity).then(() => setKeyCopied(true));
+            }}
+          >
+            {P("vaultMemoryCopyKey")}
+          </button>
+          {keyCopied && <p>{P("vaultMemoryKeyCopied")}</p>}
+          <button className="btn" onClick={closeExportPanel}>
+            {P("vaultMemoryCloseKey")}
+          </button>
+        </>
+      )}
+      <h3>{P("vaultMemoryImportTitle")}</h3>
+      <p>{P("vaultMemoryImportBody")}</p>
+      <input
+        ref={importFileRef}
+        type="file"
+        accept=".age"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const f = e.target.files?.[0] ?? null;
+          e.target.value = "";
+          onImportFile(f);
+        }}
+      />
+      <button className="btn" disabled={busy != null} onClick={() => importFileRef.current?.click()}>
+        {P("vaultMemoryPick")}
+      </button>
+      {importPath && (
+        <>
+          <p>
+            {fill(P("vaultMemoryFile"), {
+              name: importPath.split(/[\\/]/).pop() ?? importPath,
+            })}
+          </p>
+          <div className="field">
+            <label htmlFor="vault-memory-import-key">{P("vaultMemoryKeyLabel")}</label>
+            <input
+              id="vault-memory-import-key"
+              type="text"
+              value={keyText}
+              onChange={(e) => setKeyText(e.target.value)}
+              autoComplete="off"
+            />
+          </div>
+          <button
+            className="btn"
+            disabled={busy != null || keyText.trim().length === 0}
+            onClick={() => void doPreview()}
+          >
+            {busy === "preview" ? P("vaultMemoryChecking") : P("vaultMemoryPreview")}
+          </button>
+        </>
+      )}
+      {preview && (
+        <>
+          <p>
+            {fill(P("vaultMemoryPreviewFile"), {
+              date: preview.exportedAt,
+              version: preview.appVersion,
+            })}
+          </p>
+          <p>{countsLine(preview.counts)}</p>
+          <button className="btn" disabled={busy != null} onClick={() => void doImport()}>
+            {busy === "import" ? P("vaultMemoryImporting") : P("vaultMemoryImport")}
+          </button>
+        </>
+      )}
+      {imported && (
+        <p>
+          {countsLine(imported)} {fill(P("vaultMemoryImported"), { skipped: imported.skipped })}
+        </p>
+      )}
+      {importNote && <p>{importNote}</p>}
+    </div>
+  );
+}
+
 function VaultBackupCard({
   P,
   rotationOutcome,
@@ -8629,6 +8932,7 @@ function SettingsView({
                   boot.surgeryOutcome?.gesture === "restore" ? boot.surgeryOutcome : null
                 }
               />
+              <VaultMemoryCard P={P} />
               <VaultWipeCard
                 P={P}
                 surgeryOutcome={boot.surgeryOutcome?.gesture === "wipe" ? boot.surgeryOutcome : null}

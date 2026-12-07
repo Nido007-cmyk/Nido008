@@ -127,6 +127,13 @@ contextBridge.exposeInMainWorld("nido", {
     conversationSearch: (args: unknown) =>
       ipcRenderer.invoke("nido:conversation-search", args),
     backupExport: (args: unknown) => ipcRenderer.invoke("nido:backup-export", args),
+    // CPC-3: la memoria portable (exportar, la vista previa
+    // de importar y el gesto de importar), al lado del
+    // respaldo entero.
+    memoryExport: (args: unknown) => ipcRenderer.invoke("nido:memory-export", args),
+    memoryImportPreview: (args: unknown) =>
+      ipcRenderer.invoke("nido:memory-import-preview", args),
+    memoryImport: (args: unknown) => ipcRenderer.invoke("nido:memory-import", args),
     vaultRotateRequest: (args: unknown) =>
       ipcRenderer.invoke("nido:vault-rotate-request", args),
     // Superficies de bóveda (S-1 + PAQ-2): la vuelta del
