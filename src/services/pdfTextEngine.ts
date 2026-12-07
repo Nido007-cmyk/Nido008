@@ -6,13 +6,14 @@
 
 /**
  * pdfTextEngine.ts — el motor de extracción de PDF de PC
- * (E6, paso 3): pdfjs-dist 4.10.38 fijado exacto, empaquetado
+ * (E6, paso 3): pdfjs-dist 6.5.438 fijado exacto, empaquetado
  * con su worker y sus recursos (cmaps y fuentes estándar) como
  * ficheros locales del paquete. Nada sale a la red: el documento
- * se pasa entero en memoria, la evaluación de scripts del PDF
- * está apagada (isEvalSupported: false) y los recursos se
- * resuelven contra el directorio del paquete instalado, nunca
- * contra una URL.
+ * se pasa entero en memoria y los recursos se resuelven
+ * contra el directorio del paquete instalado, nunca contra
+ * una URL. La 6 ya no evalúa scripts del PDF en absoluto
+ * (isEvalSupported desapareció del motor), así que la postura
+ * de apagado se conserva por construcción.
  *
  * Cumple el contrato de `pdfText.ts` (la forma del nativo del
  * móvil): la extracción se para en cuanto el texto pasa de
@@ -38,13 +39,19 @@ function coded(code: string, message: string): CodedError {
 }
 
 interface PdfjsModule {
-  getDocument: (params: Record<string, unknown>) => { promise: Promise<PdfDoc> };
+  getDocument: (params: Record<string, unknown>) => PdfLoadingTask;
   GlobalWorkerOptions: { workerSrc: string };
+}
+// La 6 retiró PDFDocumentProxy.destroy(): el desmonte vive en
+// la tarea de carga que devuelve getDocument, y hay que
+// quedarse la tarea para destruirla al cerrar.
+interface PdfLoadingTask {
+  promise: Promise<PdfDoc>;
+  destroy: () => Promise<void>;
 }
 interface PdfDoc {
   numPages: number;
   getPage: (n: number) => Promise<PdfPage>;
-  destroy: () => Promise<void>;
 }
 interface PdfPage {
   getTextContent: () => Promise<{ items: Array<{ str?: string; hasEOL?: boolean }> }>;
@@ -66,7 +73,7 @@ function loadPdfjs(): Promise<{ pdfjs: PdfjsModule; pkgDir: string }> {
   return pdfjsPromise;
 }
 
-async function openDocument(uri: string): Promise<{ doc: PdfDoc; pkgDir: string }> {
+async function openDocument(uri: string): Promise<{ doc: PdfDoc; task: PdfLoadingTask; pkgDir: string }> {
   const { pdfjs, pkgDir } = await loadPdfjs();
   let bytes: Uint8Array;
   try {
@@ -75,7 +82,7 @@ async function openDocument(uri: string): Promise<{ doc: PdfDoc; pkgDir: string 
     throw coded("PDF_LOAD_ERROR", e instanceof Error ? e.message : String(e));
   }
   try {
-    const doc = await pdfjs.getDocument({
+    const task = pdfjs.getDocument({
       data: bytes,
       // Rutas del sistema de ficheros, NO URLs file://: el
       // worker de pdfjs en Node lee los recursos por fs, y un
@@ -87,11 +94,11 @@ async function openDocument(uri: string): Promise<{ doc: PdfDoc; pkgDir: string 
       cMapUrl: join(pkgDir, "cmaps") + "/",
       cMapPacked: true,
       standardFontDataUrl: join(pkgDir, "standard_fonts") + "/",
-      isEvalSupported: false,
       useSystemFonts: false,
       verbosity: 0,
-    }).promise;
-    return { doc, pkgDir };
+    });
+    const doc = await task.promise;
+    return { doc, task, pkgDir };
   } catch (e) {
     const name = (e as { name?: unknown })?.name;
     if (name === "PasswordException") {
@@ -120,7 +127,7 @@ async function pageText(page: PdfPage): Promise<string> {
 }
 
 async function extractText(uri: string, maxChars: number, maxPages: number): Promise<string> {
-  const { doc } = await openDocument(uri);
+  const { doc, task } = await openDocument(uri);
   try {
     checkPages(doc, maxPages);
     const parts: string[] = [];
@@ -142,7 +149,7 @@ async function extractText(uri: string, maxChars: number, maxPages: number): Pro
     }
     return parts.join("\n\n");
   } finally {
-    await doc.destroy().catch(() => {});
+    await task.destroy().catch(() => {});
   }
 }
 
@@ -151,7 +158,7 @@ async function extractPages(
   maxPages: number,
   maxChars?: number,
 ): Promise<PaginaTexto[]> {
-  const { doc } = await openDocument(uri);
+  const { doc, task } = await openDocument(uri);
   try {
     checkPages(doc, maxPages);
     const pages: PaginaTexto[] = [];
@@ -174,7 +181,7 @@ async function extractPages(
     }
     return pages;
   } finally {
-    await doc.destroy().catch(() => {});
+    await task.destroy().catch(() => {});
   }
 }
 
