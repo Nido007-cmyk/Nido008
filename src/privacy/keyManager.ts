@@ -22,12 +22,13 @@
  * falta SecureStore: leer devuelve `undefined` y escribir devuelve
  * `false`, y quien llama decide.
  *
- * Cierre R1: `getDatabaseKeyHex` entrega la clave de la base de la app
- * (`security/databaseManager`). En el móvil sale de SecureStore, envuelta
- * o no por la bóveda de hardware; en PC es la DEK de la bóveda de E2 que
- * entrega el proveedor del almacén de la app. Falla cerrada: sin
- * proveedor o sin clave lanza, y nunca devuelve null en producción, como
- * el móvil sin SecureStore en producción.
+ * Cierre R1: `getDatabaseKey` entrega la clave de la base de la app
+ * (`security/databaseManager`) como Buffer, nunca como texto (CPC-1).
+ * En el móvil sale de SecureStore, envuelta o no por la bóveda de
+ * hardware; en PC es la DEK de la bóveda de E2 que entrega el proveedor
+ * del almacén de la app. Falla cerrada: sin proveedor o sin clave
+ * lanza, y nunca devuelve null en producción, como el móvil sin
+ * SecureStore en producción.
  *
  * Lo demás del keyManager del móvil (claves P2P, bóveda de hardware,
  * pérdida de clave) no entra: ninguna pieza adoptada lo usa, y la
@@ -120,11 +121,18 @@ export async function writePrivateSetting(key: string, value: string | null): Pr
 }
 
 /**
- * La clave de la base de la app en hex (64 caracteres). Fail-closed: si no
- * hay DEK, lanza (`AppStoreLockedError`) y la base no se abre.
+ * La clave de la base de la app como Buffer (32 bytes): una COPIA de la
+ * DEK del proveedor. Quien la recibe es dueño de la copia y puede
+ * ponerla a ceros al terminar; la DEK de la sesión (la del proveedor)
+ * no se toca desde aquí. Fail-closed: si no hay DEK, lanza
+ * (`AppStoreLockedError`) y la base no se abre.
+ *
+ * CPC-1: la forma anterior degradaba la DEK a una cadena hex inmutable
+ * que nadie podía borrar, para que el único consumidor la volviera a
+ * convertir a Buffer al instante. El proveedor ya entrega Buffer y el
+ * motor ya lo acepta (cierre B-5): el texto no compraba nada.
  */
-export async function getDatabaseKeyHex(): Promise<string> {
-  const dek = await appStoreDek();
-  return dek.toString("hex");
+export async function getDatabaseKey(): Promise<Buffer> {
+  return Buffer.from(await appStoreDek());
 }
 
