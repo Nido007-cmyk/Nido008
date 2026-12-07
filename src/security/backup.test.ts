@@ -21,7 +21,6 @@ import {
   backupHeaderContext,
   type BackupManifest,
   createBackup,
-  exportDatabaseKey,
   legacyBackupWarningText,
   normalizeBackupKey,
   readBackupContainer,
@@ -40,6 +39,18 @@ import {
 import { formatMarkerPath } from "./formatMarker.js";
 import { openSecureDatabase } from "./secureDatabase.js";
 import { VaultSession } from "./vaultSession.js";
+
+
+/**
+ * CPC-1 (sitio 3): el hex de la DEK para fabricar contenedores v1 de
+ * prueba vive aquí, en la batería. La función de producción que lo
+ * exportaba se retiró: no tenía ningún llamador vivo (la lectura v1
+ * usa normalizeBackupKey, no esta forma).
+ */
+function dekHexDePrueba(dek: Buffer): string {
+  if (dek.length !== 32) throw new Error("la DEK de prueba debe ser de 32 bytes");
+  return dek.toString("hex");
+}
 
 const HEAVY = { timeout: 180_000 };
 const HEAVY_MS = 180_000; // Los hooks toman el timeout como número.
@@ -94,8 +105,8 @@ describe("puerta de bóveda y clave del respaldo", () => {
     expect(existsSync(backupPath)).toBe(false);
   });
 
-  it("la vía legada (formato 1): exportDatabaseKey da el hex en minúsculas y normalizeBackupKey lo acepta con espacios, guiones y mayúsculas", () => {
-    const hex = exportDatabaseKey(dekA);
+  it("la vía legada (formato 1): el hex en minúsculas del contenedor v1 y normalizeBackupKey lo acepta con espacios, guiones y mayúsculas", () => {
+    const hex = dekHexDePrueba(dekA);
     expect(hex).toMatch(/^[0-9a-f]{64}$/);
     const conRuido = ` ${hex.toUpperCase().match(/.{1,8}/g)?.join("-")} `;
     expect(normalizeBackupKey(conRuido).equals(dekA)).toBe(true);
@@ -258,7 +269,7 @@ describe("arreglos ATAQUE-4 · duplicados, lista blanca, rollback con sidecars, 
     const victim = await makeVictim(["dato-victima-d3"]);
     const dbBytes = readFileSync(path.join(dirA, DB));
     const dup = path.join(victim.dir, "duplicado.nidobak");
-    buildContainer(dup, exportDatabaseKey(dekA), [
+    buildContainer(dup, dekHexDePrueba(dekA), [
       { path: DB, data: dbBytes },
       { path: DB, data: dbBytes },
     ]);
@@ -274,7 +285,7 @@ describe("arreglos ATAQUE-4 · duplicados, lista blanca, rollback con sidecars, 
     const victim = await makeVictim(["dato-victima-d7"]);
     const dbBytes = readFileSync(path.join(dirA, DB));
     const forged = path.join(victim.dir, "con-staging.nidobak");
-    buildContainer(forged, exportDatabaseKey(dekA), [
+    buildContainer(forged, dekHexDePrueba(dekA), [
       { path: DB, data: dbBytes },
       { path: `${DB}.format.json`, data: readFileSync(formatMarkerPath(path.join(dirA, DB))) },
       { path: "nido-rotation-staging.json", data: dbBytes }, // Carga de base válida, nombre prohibido.
@@ -579,7 +590,7 @@ describe("A-3 · formato 2 (keyWrap) y M-3 · bases huérfanas en el destino", (
 
   it("A-3 · el legado v1 restaura desde su cabecera y el resultado declara legacyCleartextKey true", HEAVY, async () => {
     const legado = path.join(dirO, "respaldo-v1.nidobak");
-    buildContainerV1(legado, exportDatabaseKey(dekO), [
+    buildContainerV1(legado, dekHexDePrueba(dekO), [
       { path: DB, data: readFileSync(path.join(dirO, DB)) },
       { path: `${DB}.format.json`, data: readFileSync(formatMarkerPath(path.join(dirO, DB))) },
     ]);
@@ -1106,7 +1117,7 @@ describe("Forma A · núcleo del respaldo: la pareja sobre la base (userData)", 
     const scratch = await mkdtemp(path.join(os.tmpdir(), "nido-casa-mal-"));
     extraDirs.push(scratch);
     const c = path.join(scratch, "doble.nidbackup");
-    buildContainerV1(c, exportDatabaseKey(randomBytes(32)), [{ path: "../../etc/passwd", data: Buffer.from("x") }]);
+    buildContainerV1(c, dekHexDePrueba(randomBytes(32)), [{ path: "../../etc/passwd", data: Buffer.from("x") }]);
     expect(() => readBackupContainer(c)).toThrow(/ruta insegura/);
   });
 
@@ -1114,14 +1125,14 @@ describe("Forma A · núcleo del respaldo: la pareja sobre la base (userData)", 
     const scratch = await mkdtemp(path.join(os.tmpdir(), "nido-casa-mal-"));
     extraDirs.push(scratch);
     const c = path.join(scratch, "interior.nidbackup");
-    buildContainerV1(c, exportDatabaseKey(randomBytes(32)), [{ path: "store/../../etc/passwd", data: Buffer.from("x") }]);
+    buildContainerV1(c, dekHexDePrueba(randomBytes(32)), [{ path: "store/../../etc/passwd", data: Buffer.from("x") }]);
     expect(() => readBackupContainer(c)).toThrow(/ruta insegura/);
   });
 
   it("la absoluta sigue muerta en sus dos grafías: /etc/passwd y C:\\Windows\\evil.db", async () => {
     const scratch = await mkdtemp(path.join(os.tmpdir(), "nido-casa-mal-"));
     extraDirs.push(scratch);
-    const keyHex = exportDatabaseKey(randomBytes(32));
+    const keyHex = dekHexDePrueba(randomBytes(32));
     const c1 = path.join(scratch, "abs-posix.nidbackup");
     buildContainerV1(c1, keyHex, [{ path: "/etc/passwd", data: Buffer.from("x") }]);
     expect(() => readBackupContainer(c1)).toThrow(/ruta insegura/);
@@ -1135,7 +1146,7 @@ describe("Forma A · núcleo del respaldo: la pareja sobre la base (userData)", 
     extraDirs.push(scratch);
     const c = path.join(scratch, "dup-efectivo.nidbackup");
     const data = Buffer.from("carga-cualquiera");
-    buildContainerV1(c, exportDatabaseKey(randomBytes(32)), [
+    buildContainerV1(c, dekHexDePrueba(randomBytes(32)), [
       { path: "store/x.db", data },
       { path: "../store/x.db", data },
     ]);
@@ -1158,7 +1169,7 @@ describe("Forma A · núcleo del respaldo: la pareja sobre la base (userData)", 
     extraDirs.push(scratch);
     const c = path.join(scratch, "dup-canonico.nidbackup");
     const data = Buffer.from("carga-cualquiera");
-    buildContainerV1(c, exportDatabaseKey(randomBytes(32)), [
+    buildContainerV1(c, dekHexDePrueba(randomBytes(32)), [
       { path: "store\\x.db", data },
       { path: "store/x.db", data },
     ]);
@@ -1168,7 +1179,7 @@ describe("Forma A · núcleo del respaldo: la pareja sobre la base (userData)", 
   it("la lista blanca manda también con carpetas: un .json con carpeta muere por la lista y un marcador sin su base también", HEAVY, async () => {
     const scratch = await mkdtemp(path.join(os.tmpdir(), "nido-casa-mal-"));
     extraDirs.push(scratch);
-    const keyHex = exportDatabaseKey(randomBytes(32));
+    const keyHex = dekHexDePrueba(randomBytes(32));
     const destino = await makeCasa(PASS_D, [{ name: MEM, canario: "dato-propio-del-destino-casa" }]);
     const c1 = path.join(scratch, "lista.nidbackup");
     buildContainerV1(c1, keyHex, [{ path: "store/evil.json", data: Buffer.from("{}") }]);

@@ -143,16 +143,6 @@ export function legacyBackupWarningText(): string {
 }
 
 /**
- * La clave del respaldo LEGADO (formato 1): la DEK en hex minúsculas
- * (espejo de exportDatabaseKey del móvil). Solo la usa la vía legada
- * de lectura; el formato 2 no lleva la DEK en claro en ninguna forma.
- */
-export function exportDatabaseKey(dek: Buffer): string {
-  if (dek.length !== 32) throw new BackupError("la DEK debe ser de 32 bytes");
-  return dek.toString("hex");
-}
-
-/**
  * Normaliza la clave de un respaldo LEGADO (formato 1), leída de su
  * cabecera o escrita a mano: quita espacios y guiones, pasa a
  * minúsculas y exige exactamente 64 hex. Lo demás se rechaza sin
