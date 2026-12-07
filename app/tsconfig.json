@@ -33,7 +33,16 @@
         "noImplicitAny": true,
         "noImplicitReturns": true,
         "noImplicitThis": true,
-        "noImplicitOverride": true
+        "noImplicitOverride": true,
+
+        // T11 (la subida a TypeScript 7): la 7 deja de
+        // autocargar los @types cuando `types` no se
+        // declara (su defecto pasa a la lista vacía). Se
+        // declara lo que la autocarga daba a este
+        // programa: los globales de Node (process, Buffer,
+        // que usan el proceso principal y el árbol
+        // heredado) y los globales de React y ReactDOM.
+        "types": ["node", "react", "react-dom"]
     },
     "include": [
         "./src",

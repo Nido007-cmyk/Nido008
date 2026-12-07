@@ -23,7 +23,12 @@
         "noImplicitAny": true,
         "noImplicitReturns": true,
         "noImplicitThis": true,
-        "noImplicitOverride": true
+        "noImplicitOverride": true,
+
+        // T11 (la subida a TypeScript 7): sin `types` la 7
+        // no autocarga ningún @types; vite.config.ts es
+        // contexto de Node y cobra sus globales de aquí.
+        "types": ["node"]
     },
     "include": [
         "vite.config.ts"
