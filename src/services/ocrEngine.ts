@@ -451,9 +451,16 @@ async function recognize(uri: string, spec: string): Promise<string> {
 // ---------------------------------------------------------------------------
 
 interface PdfjsModule {
-  getDocument: (params: Record<string, unknown>) => { promise: Promise<PdfDoc> };
+  getDocument: (params: Record<string, unknown>) => PdfLoadingTask;
   GlobalWorkerOptions: { workerSrc: string };
   OPS: Record<string, number>;
+}
+// La 6 retiró PDFDocumentProxy.destroy(): el desmonte vive en
+// la tarea de carga que devuelve getDocument, y hay que
+// quedarse la tarea para destruirla al cerrar.
+interface PdfLoadingTask {
+  promise: Promise<PdfDoc>;
+  destroy: () => Promise<void>;
 }
 interface PdfDecodedImage {
   width: number;
@@ -465,7 +472,6 @@ interface PdfDecodedImage {
 interface PdfDoc {
   numPages: number;
   getPage: (n: number) => Promise<PdfPage>;
-  destroy: () => Promise<void>;
 }
 interface PdfPage {
   getViewport: (params: { scale: number }) => {
@@ -499,7 +505,7 @@ function loadPdfjs(): Promise<{ pdfjs: PdfjsModule; pkgDir: string }> {
   return pdfjsPromise;
 }
 
-async function openPdf(uri: string): Promise<{ pdfjs: PdfjsModule; doc: PdfDoc; pkgDir: string }> {
+async function openPdf(uri: string): Promise<{ pdfjs: PdfjsModule; doc: PdfDoc; task: PdfLoadingTask; pkgDir: string }> {
   const { pdfjs, pkgDir } = await loadPdfjs();
   let bytes: Uint8Array;
   try {
@@ -508,16 +514,16 @@ async function openPdf(uri: string): Promise<{ pdfjs: PdfjsModule; doc: PdfDoc; 
     throw coded("OCR_FAILED", e instanceof Error ? e.message : String(e));
   }
   try {
-    const doc = await pdfjs.getDocument({
+    const task = pdfjs.getDocument({
       data: bytes,
       cMapUrl: join(pkgDir, "cmaps") + "/",
       cMapPacked: true,
       standardFontDataUrl: join(pkgDir, "standard_fonts") + "/",
-      isEvalSupported: false,
       useSystemFonts: false,
       verbosity: 0,
-    }).promise;
-    return { pdfjs, doc, pkgDir };
+    });
+    const doc = await task.promise;
+    return { pdfjs, doc, task, pkgDir };
   } catch (e) {
     const name = (e as { name?: unknown })?.name;
     if (name === "PasswordException") throw coded("PASSWORD_REQUIRED", "The PDF is password-protected.");
@@ -533,7 +539,7 @@ function renderScale(viewport: { width: number; height: number }): number {
 
 async function recognizePdfPageText(uri: string, pageIndex: number, spec: string): Promise<string> {
   const canvasPkg = await import("@napi-rs/canvas");
-  const { pdfjs, doc } = await openPdf(uri);
+  const { pdfjs, doc, task } = await openPdf(uri);
   try {
     if (pageIndex < 0 || pageIndex >= doc.numPages) {
       throw coded("OCR_FAILED", `Page ${pageIndex + 1} is out of range.`);
@@ -550,7 +556,7 @@ async function recognizePdfPageText(uri: string, pageIndex: number, spec: string
     const png = canvas.toBuffer("image/png");
     return await recognizeWithSpec(spec, png);
   } finally {
-    await doc.destroy().catch(() => {});
+    await task.destroy().catch(() => {});
   }
 }
 
