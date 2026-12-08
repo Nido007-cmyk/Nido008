@@ -38,9 +38,18 @@
  * de datos (src/models/dataDir.ts), así que
  * `importedPacksRegistryUri()` devuelve la RUTA del fichero, no
  * una URI de expo-file-system.
+ *
+ * Escritura atómica (cura de la cola de PC, espejo del #473 del
+ * móvil): el registro se escribe con `writeFileDurable`
+ * (temporal, fsync, renombrado, fsync del directorio), nunca
+ * directo. Un corte a mitad de la escritura directa dejaba el
+ * JSON roto, y la lectura de arriba lo lee como vacío: TODOS
+ * los paquetes importados dejaban de contar a la vez, que es
+ * exactamente el fallo que el móvil curó en su registro gemelo.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { writeFileDurable } from "../security/durableFs.js";
 import { getPacksDataDir } from "./dataDir.js";
 import type { PackOrigin } from "./packImport.js";
 
@@ -79,5 +88,5 @@ export async function readImportedPacks(): Promise<Record<string, ImportedPackRe
 export async function writeImportedPacks(packs: Record<string, ImportedPackRecord>): Promise<void> {
   const uri = importedPacksRegistryUri();
   mkdirSync(dirname(uri), { recursive: true });
-  writeFileSync(uri, JSON.stringify({ version: 1, packs }));
+  writeFileDurable(uri, JSON.stringify({ version: 1, packs }));
 }

@@ -97,9 +97,9 @@ const alt = (forms: string[]) =>
     .map((w) => w.replace(/\s+/g, "\\s+"))
     .join("|");
 /** separador · forma · cola de signos. */
-const TRAILING_WORD_RE = new RegExp(`(^|[\\s,;]+)(${alt([...REQUEST_FORMS, ...THANKS_FORMS])})[\\s.!?,;]*$`, "iu");
+const TRAILING_WORD_RE = new RegExp(`(^|(?<![\\s,;])[\\s,;]+)(${alt([...REQUEST_FORMS, ...THANKS_FORMS])})[\\s.!?,;]*$`, "iu");
 const THANKS_RE = new RegExp(`^(?:${alt(THANKS_FORMS)})$`, "iu");
-const TRAILING_EMOJI_RE = new RegExp(`\\s*(?:${EMOJI_FORMS.join("|")})(?:\\uFE0F)?[\\s.!?,;]*$`, "u");
+const TRAILING_EMOJI_RE = new RegExp(`(?<!\\s)\\s*(?:${EMOJI_FORMS.join("|")})(?:\\uFE0F)?[\\s.!?,;]*$`, "u");
 
 /**
  * Porte de la 0.1.130 del móvil (H-3 de su auditoría sobre la 0.1.129): las palabras
@@ -219,7 +219,7 @@ function peelOnce(text: string): string | null {
   // encadenada, y se pela como las demás; la guarda solo frena la
   // desnuda, donde la forma anterior va pegada con un espacio y
   // nada más.
-  const prevChunk = before.replace(/[\s,;.!?]+$/, "").toLowerCase();
+  const prevChunk = before.replace(/(?<![\s,;.!?])[\s,;.!?]+$/, "").toLowerCase();
   const formNorm = form.toLowerCase().replace(/\s+/g, " ");
   if (prevChunk.endsWith(formNorm)) {
     const prevHead = prevChunk.slice(0, prevChunk.length - formNorm.length).trimEnd();
@@ -242,7 +242,7 @@ function peelOnce(text: string): string | null {
     !(sentenceBreak && !before.includes(":"))
   )
     return null;
-  const out = (sentenceBreak ? before.replace(/[\s,;:!.?]+$/, "") : before.replace(/[\s,;:]+$/, "")).trimEnd();
+  const out = (sentenceBreak ? before.replace(/(?<![\s,;:!.?])[\s,;:!.?]+$/, "") : before.replace(/(?<![\s,;:])[\s,;:]+$/, "")).trimEnd();
   return out.length > 0 ? out : null;
 }
 
@@ -290,7 +290,7 @@ export function isPureCourtesy(text: string): boolean {
  * La misma lista que gobierna la abstención de la pela.
  */
 export function isContentIntroducerTail(head: string): boolean {
-  const prevWord = (head.replace(/[\s,;.!?]+$/, "").match(/([\p{L}\p{N}]+)$/u)?.[1] ?? "").toLowerCase();
+  const prevWord = (head.replace(/(?<![\s,;.!?])[\s,;.!?]+$/, "").match(/([\p{L}\p{N}]+)$/u)?.[1] ?? "").toLowerCase();
   return CONTENT_INTRODUCERS.has(prevWord);
 }
 

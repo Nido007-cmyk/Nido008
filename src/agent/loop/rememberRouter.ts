@@ -219,7 +219,7 @@ function stripTrailingInstructions(content: string): string {
     result = result.slice(0, cut).trim();
   }
   // «…es el 15 de marzo y que le gustan…»: el «que» repetido sobra.
-  result = result.replace(/\by que\b/gi, "y").replace(/[.!;]+$/, "").trim();
+  result = result.replace(/\by que\b/gi, "y").replace(/(?<![.!;])[.!;]+$/, "").trim();
   return result;
 }
 
@@ -541,8 +541,8 @@ export function extractPeople(userText: string): PersonExtraction[] {
   ).exec(trimmed);
   if (mp) {
     const relBase = mp[1].toLowerCase().replace(/s$/, "");
-    for (const raw of mp[2].split(/\s*,\s*|\s+y\s+/)) {
-      push(mp.index, raw.trim().replace(/[.!]+$/, ""), relBase, trimmed);
+    for (const raw of mp[2].split(/(?<!\s)\s*,\s*|,\s*|(?<!\s)\s+y\s+/)) {
+      push(mp.index, raw.trim().replace(/(?<![.!])[.!]+$/, ""), relBase, trimmed);
     }
   }
 
@@ -552,7 +552,7 @@ export function extractPeople(userText: string): PersonExtraction[] {
   // hermano se llama Laura» no casa, porque «mi hermano» no abre
   // segmento.
   const lead =
-    "(?:^|[,.;]\\s*|\\s+(?:y|e|and)\\s+|(?:hola|buenas|oye|olá|ola|oi|recuerda(?:te)?(?:\\s+que)?|lembr[ae](?:-se)?(?:\\s+de)?\\s+que)[,.\\s]+)";
+    "(?:^|[,.;]\\s*|(?<!\\s)\\s+(?:y|e|and)\\s+|(?:hola|buenas|oye|olá|ola|oi|recuerda(?:te)?(?:\\s+que)?|lembr[ae](?:-se)?(?:\\s+de)?\\s+que)[,.\\s]+)";
   const sweep: Array<{
     re: RegExp;
     nameGroup: number;
@@ -700,19 +700,19 @@ export function extractPeople(userText: string): PersonExtraction[] {
       "[A-ZÁÉÍÓÚÑÜÀÂÊÔÃÕÇ][A-Za-zÁÉÍÓÚÑÜÀÂÊÔÃÕÇáéíóúñüàâêôãõç]+(?: [A-ZÁÉÍÓÚÑÜÀÂÊÔÃÕÇ][A-Za-zÁÉÍÓÚÑÜÀÂÊÔÃÕÇáéíóúñüàâêôãõç]+){0,2}";
     const cont: Array<{ re: RegExp; rel: (m: RegExpExecArray) => string }> = [
       {
-        re: new RegExp(`\\s+(?:y|e)\\s+mi (${ES_REL}) (${NAME_UPPER_SRC})`, "gi"),
+        re: new RegExp(`(?<!\\s)\\s+(?:y|e)\\s+mi (${ES_REL}) (${NAME_UPPER_SRC})`, "gi"),
         rel: (m) => canonRel(m[1]),
       },
       {
         re: new RegExp(
-          `\\s+e\\s+(?:[ao]\\s+)?(?:meu|minha) (${PT_REL}) (${NAME_UPPER_SRC})`,
+          `(?<!\\s)\\s+e\\s+(?:[ao]\\s+)?(?:meu|minha) (${PT_REL}) (${NAME_UPPER_SRC})`,
           "gi"
         ),
         rel: (m) => canonRel(m[1]),
       },
       {
         re: new RegExp(
-          `\\s+and\\s+my (mom|dad|mother|father|brother|sister|son|daughter) (${NAME_UPPER_SRC})`,
+          `(?<!\\s)\\s+and\\s+my (mom|dad|mother|father|brother|sister|son|daughter) (${NAME_UPPER_SRC})`,
           "gi"
         ),
         rel: (m) => m[1].toLowerCase(),
@@ -751,7 +751,7 @@ export function extractSelfName(userText: string): string | null {
   if (looksLikeQuestion(userText.trim())) return null;
   const t = userText
     .trim()
-    .replace(/[.!]+$/, "")
+    .replace(/(?<![.!])[.!]+$/, "")
     // "you": el autocorrector de un teclado en inglés convierte «yo» en
     // «you» — le pasó al usuario en la tablet («You me llamo Ruben»).
     .replace(/^(hola|buenas|hi|hello|olá|ola|you)[,.\s]+/i, "");
@@ -835,7 +835,7 @@ export function extractImplicitFact(userText: string): RememberExtraction | null
 function extractImplicitFactCore(userText: string): RememberExtraction | null {
   const t = userText
     .trim()
-    .replace(/[.!]+$/, "")
+    .replace(/(?<![.!])[.!]+$/, "")
     .replace(IMPLICIT_LEAD_RE, "")
     .trim();
   if (!t || t.length > 200 || looksLikeQuestion(t) || isMemoryQuery(t)) return null;

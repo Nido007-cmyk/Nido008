@@ -44,6 +44,7 @@ import { startListening, stopListening } from "../../../src/voice/voiceInput.js"
 import { speakText, stopSpeaking } from "../../../src/voice/tts.js";
 import { CPR_GUIDE } from "../../../src/cpr/cprCoach.js";
 import { defaultLangForLocale } from "../../../src/i18n/defaultLang.js";
+import { summarizeProvenance, type SentenceProvenance } from "../../../src/rag/provenance.js";
 import { isEmergencyText } from "../../../src/routing/emergencyGate.js";
 import { resolveShortcut, shortcutSheetRows } from "../../../src/desktop/atajos.js";
 import {
@@ -400,6 +401,10 @@ interface StoredTurn {
   at: string;
   /** Editar respuestas: la marca de la edición a mano. */
   editedAt?: string;
+  /** CM-1 (espejo del móvil): la procedencia por frase guardada. */
+  provenance?: SentenceProvenance[];
+  /** La marca persistida de «Reportar» de esta respuesta. */
+  reportedAt?: string;
 }
 
 interface Conv {
@@ -481,6 +486,8 @@ interface Boot {
   conversations: Conv[];
   guideVisited?: string[];
   disabledTools?: string[];
+  /** Espejo de H-10: el estado de los permisos del agente en la foto. */
+  disabledToolsState?: "pending" | "loaded" | "unreadable";
   personality?: string | null;
   customSystemPrompt?: string;
   // AJ-1: la foto de la sección Emergencia (null sin sesión):
@@ -719,6 +726,10 @@ interface NidoBridge {
     turnIndex: number;
     text: string;
   }): Promise<{ ok: boolean; reason?: string }>;
+  conversationReportAnswer(args: {
+    conversationId: string;
+    turnIndex: number;
+  }): Promise<{ ok: boolean; reason?: string; alreadyReported?: boolean; reported?: boolean }>;
   modelsList(): Promise<{ ok: boolean; models: ModelInfo[]; recommendation: Boot["recommendation"] }>;
   modelsListLight(): Promise<{ ok: boolean; models: ModelInfo[]; recommendation: Boot["recommendation"] }>;
   modelLoad(id: string): Promise<{ ok: boolean; reason?: string; error?: string; errorKind?: string | null; models?: ModelInfo[] }>;
@@ -3476,6 +3487,8 @@ const TurnRow = React.memo(function TurnRow({
   onStartEdit,
   onSaveEdit,
   onCancelEdit,
+  provLang,
+  onReportAnswer,
 }: {
   t: StoredTurn;
   i: number;
@@ -3501,6 +3514,10 @@ const TurnRow = React.memo(function TurnRow({
   onStartEdit: (turnIndex: number) => void;
   onSaveEdit: (turnIndex: number, text: string) => void;
   onCancelEdit: () => void;
+  /** CM-1: el idioma de la interfaz, para el resumen de procedencia. */
+  provLang: "es" | "en" | "pt";
+  /** Reportar respuestas: el gesto de la fila. */
+  onReportAnswer: (turnIndex: number) => void;
 }) {
   if (t.role === "user") {
     return (
@@ -3514,6 +3531,7 @@ const TurnRow = React.memo(function TurnRow({
     );
   }
   const readId = `turn:${currentId}:${i}`;
+  const provSummary = t.provenance ? summarizeProvenance(t.provenance, provLang) : "";
   return (
     <div className={`turn-assistant${marked ? " find-hit" : ""}`} data-turn={i}>
       {t.evidence && (
@@ -3541,6 +3559,7 @@ const TurnRow = React.memo(function TurnRow({
             (t.warnings ?? []).includes("context-overflow") ||
             t.stopped === true)) && <div className="bubble">{styleText ?? t.text}</div>
       )}
+      {!editing && provSummary !== "" && <div className="provenance-line">{provSummary}</div>}
       <div className="meta-row">
         {speechAvailable && t.text.trim() !== "" && (
           <button
@@ -3554,6 +3573,17 @@ const TurnRow = React.memo(function TurnRow({
           </button>
         )}
         {t.editedAt && <span>{P("answerEdited")}</span>}
+        {t.reportedAt ? (
+          <span>{P("reportAnswerDone")}</span>
+        ) : (
+          !editing &&
+          !t.failed &&
+          t.text.trim() !== "" && (
+            <button className="read-btn" onClick={() => onReportAnswer(i)} title={P("reportAnswerHint")}>
+              {P("reportAnswer")}
+            </button>
+          )
+        )}
         {canEdit &&
           !editing &&
           !t.failed &&
@@ -3706,6 +3736,21 @@ function ChatView({
   // recentMonths baja a las filas del turno por prop.
   const months = useMemo(() => P("recentMonths").split(","), [P]);
   const conv = boot.conversations.find((c) => c.id === currentId) ?? null;
+  const notify = useContext(ToastContext);
+  const provLang: "es" | "en" | "pt" = boot.prefs.lang === "es" ? "es" : boot.prefs.lang === "pt" ? "pt" : "en";
+  const reportAnswer = async (turnIndex: number) => {
+    if (!currentId) return;
+    const r = await window.nido.conversationReportAnswer({
+      conversationId: currentId,
+      turnIndex,
+    });
+    if (r.ok) {
+      void refresh();
+    } else if (r.reason === "no-mail") {
+      notify(P("reportAnswerNoMail"));
+      void refresh();
+    }
+  };
   // Editar respuestas: la fila en edición y su línea
   // de fallo. El editor abierto muere con la vista y
   // con el envío, como el resto del chat al bloquear.
@@ -4046,7 +4091,7 @@ function ChatView({
     try {
       const text = await startListening();
       if (text) {
-        setDraft((d) => (d.trim() ? `${d.replace(/\s+$/, "")} ${text}` : text));
+        setDraft((d) => (d.trim() ? `${d.replace(/(?<!\s)\s+$/, "")} ${text}` : text));
         composerRef.current?.focus();
       }
     } finally {
@@ -4668,6 +4713,8 @@ function ChatView({
                   setEditingTurn(null);
                   setEditNote(null);
                 }}
+                provLang={provLang}
+                onReportAnswer={(idx) => void reportAnswer(idx)}
               />
             ))}
             {sending && streamed && activeTurnConv.current === currentId && (
@@ -8855,6 +8902,9 @@ function SettingsView({
   // hacia una pestaña que solo trae la palabra
   // dentro de otra. La lista lateral no cambia:
   // sigue enseñando toda pestaña que casa.
+  // Espejo de H-10: el estado de los permisos del agente que la
+  // foto sirve; sin estado en la foto, nada cuenta como leído.
+  const permState = boot.disabledToolsState ?? "pending";
   const shownTab =
     query.trim() !== "" && !visible.includes(tab as (typeof SETTINGS_TABS)[number]) && visible.length > 0
       ? (visible.find((t) => settingsSearchWholeWordMatches(searchIndex, t, query)) ?? visible[0])
@@ -9037,9 +9087,48 @@ function SettingsView({
               <AgentHistory s={s} />
               <h3>{lookup(s, "agentPermissions", "toolsTitle")}</h3>
               <p>{lookup(s, "agentPermissions", "toolsBody")}</p>
+              {/* Espejo de H-10 del móvil (PR #470 y #474): si la
+                  lista no se leyó (pending) o no se pudo leer
+                  (unreadable), los interruptores quedan bloqueados
+                  — guardar una lista parcial pisaría la guardada —
+                  y todas las herramientas cuentan como apagadas.
+                  Con la lista ilegible, la salida: empezar con
+                  todas apagadas guarda primero la lista completa
+                  por el canal de ajustes (que la confirma y quita
+                  la marca de «sin confirmar») y solo entonces la
+                  foto nueva desbloquea los interruptores; si el
+                  guardado falla, la foto sigue ilegible y todo
+                  sigue apagado. */}
+              {permState !== "loaded" && (
+                <div>
+                  <p>
+                    {lookup(
+                      s,
+                      "agentPermissions",
+                      permState === "unreadable" ? "permsUnreadable" : "permsPending",
+                    )}
+                  </p>
+                  {permState === "unreadable" && (
+                    <>
+                      <p>{lookup(s, "agentPermissions", "permsStartAllOffHint")}</p>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          void window.nido
+                            .settingsSet({ disabledTools: LOCAL_TOOLS.map((t) => t.name) })
+                            .then(() => refresh());
+                        }}
+                      >
+                        {lookup(s, "agentPermissions", "permsStartAllOff")}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
               {LOCAL_TOOLS.map((tool) => {
                 const current = boot.disabledTools ?? [];
-                const enabled = !current.includes(tool.name);
+                const enabled = permState === "loaded" && !current.includes(tool.name);
                 return (
                   <div key={tool.name} className="row-line">
                     <span>
@@ -9051,6 +9140,7 @@ function SettingsView({
                     <input
                       type="checkbox"
                       checked={enabled}
+                      disabled={permState !== "loaded"}
                       aria-label={fill(lookup(s, "agentPermissions", "toggleLabel"), { tool: tool.name })}
                       onChange={() => {
                         const next = enabled

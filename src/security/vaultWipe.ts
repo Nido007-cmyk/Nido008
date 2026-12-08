@@ -28,7 +28,13 @@
  * sidecars y restos, el índice de búsqueda, las
  * conversaciones selladas con sus cuarentenas y los
  * paquetes añadidos); knowledge/ (la base de
- * conocimiento); nido-prefs.json; models/ y assets/
+ * conocimiento); nido-prefs.json; el estado de la
+ * ventana y su temporal (window-state.json y
+ * window-state.json.tmp, en la base: la cura de
+ * escritura atómica lo escribe por renombrado con un
+ * temporal de nombre fijo, y ese nombre entra en el
+ * censo como hizo el móvil con los suyos en su
+ * appReset); models/ y assets/
  * (descargas: no son datos personales, pero la letra de
  * la superficie los nombra parte del borrado y se
  * vuelven a descargar); export-tmp/ y paste-tmp/
@@ -72,6 +78,8 @@ export const WIPE_CENSUS: readonly string[] = [
   "store",
   "knowledge",
   "nido-prefs.json",
+  "window-state.json",
+  "window-state.json.tmp",
   "models",
   "assets",
   "export-tmp",

@@ -257,7 +257,7 @@ function clean(text: string): string {
   return text
     .trim()
     .replace(/^[¡¿]+/, "")
-    .replace(/[?!.¡¿]+$/, "")
+    .replace(/(?<![?!.¡¿])[?!.¡¿]+$/, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -275,7 +275,7 @@ function clean(text: string): string {
  * sin partir en la primera línea.
  */
 const TRAILING_POLITE_RE =
-  /(?:^|[\s,]+)(?:por favor|porfavor|porfa|thank you|thanks|se faz favor|faz favor|por gentileza|please|pls|plz|gracias|pfv)(?:\s*\p{Extended_Pictographic}\uFE0F?)?\s*$/iu;
+  /(?:^|(?<![\s,])[\s,]+)(?:por favor|porfavor|porfa|thank you|thanks|se faz favor|faz favor|por gentileza|please|pls|plz|gracias|pfv)(?:\s*\p{Extended_Pictographic}\uFE0F?)?\s*$/iu;
 /**
  * Curas cruzadas (§B-162, X-3): el pictográfico DESNUDO al cerrar,
  * solo del conjunto cerrado del módulo de la casa (`courtesy.ts`:
@@ -286,7 +286,7 @@ const TRAILING_POLITE_RE =
  * tras forma verbal de #115, que no se toca: fuera del conjunto
  * («crea una nota 👍») se sigue guardando, como en las dos casas.
  */
-const TRAILING_NAKED_EMOJI_RE = /\s*(?:🙏|😊|🙂)(?:\uFE0F)?\s*$/u;
+const TRAILING_NAKED_EMOJI_RE = /(?<!\s)\s*(?:🙏|😊|🙂)(?:\uFE0F)?\s*$/u;
 function peelTrailingPoliteness(t: string): string {
   let out = t;
   // Curas #115 (H-3): tras cada pasada, la puntuación que la pela
@@ -296,7 +296,7 @@ function peelTrailingPoliteness(t: string): string {
   // cruda de la doble pasada de H-2, que no pasa por este bucle).
   for (;;) {
     if (TRAILING_POLITE_RE.test(out)) {
-      out = out.replace(TRAILING_POLITE_RE, "").replace(/[\s.,;:]+$/, "").trim();
+      out = out.replace(TRAILING_POLITE_RE, "").replace(/(?<![\s.,;:])[\s.,;:]+$/, "").trim();
       continue;
     }
     const e = TRAILING_NAKED_EMOJI_RE.exec(out);
@@ -306,7 +306,7 @@ function peelTrailingPoliteness(t: string): string {
       // sigue guardando), y pelar a cadena vacía («🙏» a secas) no
       // clasifica nada: la cabeza ya rehúsa el vacío.
       if (before.length > 0 && !before.endsWith(":")) {
-        out = before.replace(/[\s.,;:]+$/, "").trim();
+        out = before.replace(/(?<![\s.,;:])[\s.,;:]+$/, "").trim();
         continue;
       }
     }
@@ -474,7 +474,7 @@ const ASK_NOT_CONTENT_RE =
 function pendingFillAction(t: string, now: Date, peek = false): ToolAction | null {
   const p = pendingAsk;
   if (!p || followupExpired(p.at, p.turn, now)) return null;
-  const s = t.trim().replace(/[.!]+$/, "");
+  const s = t.trim().replace(/(?<![.!])[.!]+$/, "");
   if (ASK_CANCEL_RE.test(s)) {
     // Curas de la auditoría de #116 (V-4): la anulación se
     // consume donde se ejecuta, no donde se clasifica: en
@@ -585,7 +585,7 @@ function starterAction(t: string): ToolAction | null {
 function starterFillAction(t: string, now: Date, peek = false): ToolAction | null {
   const p = pendingStarter;
   if (!p || followupExpired(p.at, p.turn, now)) return null;
-  const s = t.trim().replace(/[.!]+$/, "");
+  const s = t.trim().replace(/(?<![.!])[.!]+$/, "");
   if (ASK_CANCEL_RE.test(s)) {
     // Curas de la auditoría de #116 (V-4): como en
     // pendingFillAction, ojeando no se consume la anulación.
@@ -610,7 +610,7 @@ function starterFillAction(t: string, now: Date, peek = false): ToolAction | nul
 
 /** Fecha (00:00 local) de un día con nombre (Navidad, Año Nuevo…), o null. */
 export function namedDayTarget(raw: string, now: Date, lang: RouterLang): { target: Date; label: string } | null {
-  const t = raw.trim().replace(/[?.!]+$/, "");
+  const t = raw.trim().replace(/(?<![?.!])[?.!]+$/, "");
   for (const n of NAMED_DAYS) {
     if (!n.re.test(t)) continue;
     const d = new Date(now.getFullYear(), n.month, n.day);
@@ -623,7 +623,7 @@ export function namedDayTarget(raw: string, now: Date, lang: RouterLang): { targ
 
 /** Fecha (00:00 local) de lo nombrado, o null si no se entiende. */
 export function countdownTarget(raw: string, now: Date, lang: RouterLang): { target: Date; label: string } | null {
-  const t = raw.trim().replace(/[?.!]+$/, "");
+  const t = raw.trim().replace(/(?<![?.!])[?.!]+$/, "");
   {
     const named = namedDayTarget(t, now, lang);
     if (named) return named;
@@ -751,7 +751,7 @@ function stripAccents(w: string): string {
 
 /** «qué día cae el 25 de diciembre» → { year, month, day } o null. */
 export function weekdayAction(t: string, now: Date): ToolAction | null {
-  const q = t.replace(/^[¿\s]+|[?\s.]+$/g, "");
+  const q = t.replace(/^[¿\s]+/, "").replace(/(?<![?\s.])[?\s.]+$/, "");
   for (const { re, lang, order } of WEEKDAY_RULES) {
     const m = re.exec(q);
     if (!m) continue;
@@ -885,7 +885,7 @@ export function splitTitledNote(body: string): { title: string; body: string } |
 /** Título corto a partir del texto de la nota: primeras palabras, sin puntuación final. */
 export function noteTitleFrom(body: string): string {
   const words = body.replace(/[\r\n]+/g, " ").trim().split(/\s+/).slice(0, 6).join(" ");
-  const t = words.replace(/[.,;:!?¡¿]+$/, "");
+  const t = words.replace(/(?<![.,;:!?¡¿])[.,;:!?¡¿]+$/, "");
   return t.length > 50 ? `${t.slice(0, 47)}…` : t;
 }
 
@@ -1171,7 +1171,7 @@ const PICK_FILE_RE: Array<{ re: RegExp; lang: RouterLang }> = [
  * El alcance solo se busca al final y solo con hoy/mañana (+ de/para/for).
  */
 export function splitReminderScope(t: string): { text: string; range: "today" | "tomorrow" | null } {
-  const m = /\s+(?:(?:de|para|for)\s+)?(hoy|ma[ñn]ana|hoje|amanh[ãa]|today|tomorrow)$/i.exec(t);
+  const m = /(?<!\s)\s+(?:(?:de|para|for)\s+)?(hoy|ma[ñn]ana|hoje|amanh[ãa]|today|tomorrow)$/i.exec(t);
   if (!m) return { text: t, range: null };
   const range = /ma[ñn]ana|amanh|tomorrow/i.test(m[1]) ? "tomorrow" : "today";
   return { text: t.slice(0, m.index).trim(), range };
@@ -1508,7 +1508,7 @@ function classifyToolAction(t: string, now: Date, opts?: { fills?: boolean; peek
       if (/:\s*$/.test(head)) {
         if (/\p{L}/u.test(body)) return null;
       } else if (!isContentIntroducerTail(head)) {
-        const candidate = head.replace(/[\s,;:]+$/, "").trim();
+        const candidate = head.replace(/(?<![\s,;:])[\s,;:]+$/, "").trim();
         const b = candidate ? classifyToolAction(candidate, now) : null;
         return b?.kind === "noteSave" ? null : b;
       }
@@ -1649,7 +1649,7 @@ function classifyToolAction(t: string, now: Date, opts?: { fills?: boolean; peek
     const to = m[1]
       .trim()
       .replace(/^(?:a|para|to)\s+/i, "")
-      .replace(/\s+(?:por|con|en|v[ií]a|on|via|through|by|pelo|no)\s+(?:nido|la app)$/i, "");
+      .replace(/(?<!\s)\s+(?:por|con|en|v[ií]a|on|via|through|by|pelo|no)\s+(?:nido|la app)$/i, "");
     if (!to || to.split(/\s+/).length > 5) return null;
     // 0.1.32: «tell me that…», «diz pra mim que…», «dime que…» hablan
     // CONMIGO: no son un mensaje a un contacto llamado «me».
@@ -2244,11 +2244,11 @@ const VAGUE_FORGET_RE = /^(?:(?:todo|todos|tudo|all|everything)(?:\s.*)?|(?:lo|o
 export function forgetQueryOf(t: string): string {
   return t
     .trim()
-    .replace(/[.!?]+$/, "")
+    .replace(/(?<![.!?])[.!?]+$/, "")
     .replace(/^(?:por\s+favor[,\s]+|please[,\s]+)/i, "")
     .replace(/^(?:olv[ií]date\s+de|olvida|borra|elimina|quita|apaga|forget(?:\s+about)?|delete|erase|remove|esque[cç]a|esquece|apague|apaga|exclui|exclua|deleta|remove)\s+/i, "")
     .replace(/^(?:de|from|da)\s+(?:la\s+|tu\s+|mi\s+|your\s+|the\s+|sua\s+)?(?:memoria|memory|mem[oó]ria)\s+/i, "")
-    .replace(/\s+(?:de|from|da)\s+(?:la\s+|tu\s+|mi\s+|your\s+|the\s+|sua\s+)?(?:memoria|memory|mem[oó]ria)$/i, "")
+    .replace(/(?<!\s)\s+(?:de|from|da)\s+(?:la\s+|tu\s+|mi\s+|your\s+|the\s+|sua\s+)?(?:memoria|memory|mem[oó]ria)$/i, "")
     .replace(/^(?:el|ese|este)\s+(?:hecho|dato)\s+(?:de\s+(?:que\s+)?)?/i, "")
     .replace(/^(?:que|that|about)\s+/i, "")
     .trim();

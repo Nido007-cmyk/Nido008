@@ -35,9 +35,10 @@
  * custodia de la DEK en PC es de E2 (keyVault, vaultSession).
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { appStoreDek, appStoreDir, appStoreHasDekProvider, seal, unseal } from "../security/appStore.js";
+import { writeFileDurable } from "../security/durableFs.js";
 
 export interface SecureBackend {
   getItemAsync(key: string): Promise<string | null>;
@@ -83,7 +84,12 @@ const sealedBackend: SecureBackend = {
     const p = itemPath(key);
     const dek = await appStoreDek();
     mkdirSync(join(appStoreDir(), "secure-store"), { recursive: true });
-    writeFileSync(p, seal(dek, Buffer.from(value, "utf8")));
+    // Durable, nunca directo (cura de la cola de PC, espejo
+    // del #473 del móvil): un corte a mitad dejaba el fichero
+    // sellado a medias y el desellado de la siguiente lectura
+    // fallaba — la clave se leía como ausente y el ajuste
+    // privado guardado se perdía en silencio.
+    writeFileDurable(p, seal(dek, Buffer.from(value, "utf8")));
   },
   async deleteItemAsync(key: string): Promise<void> {
     rmSync(itemPath(key), { force: true });

@@ -13,8 +13,11 @@
 // apagada (un ajuste con peso de seguridad), el
 // settings.json dañado en disco con la bóveda bloqueada,
 // y redesbloqueo: la lectura degrada a defectos, el
-// marcador nace, la siguiente escritura del almacén sana
-// el fichero (el módulo reescribe entero: así queda
+// marcador nace, y la lista apagada queda «sin confirmar»
+// (espejo de H-10 del móvil: getDisabledToolNames falla y
+// la compuerta apaga todo, no vuelve a encenderlo como
+// antes de la cura). La siguiente escritura del almacén
+// sana el fichero (el módulo reescribe entero: así queda
 // definida la «una sola vez») y la foto sirve la fecha
 // una vez y solo una.
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
@@ -62,10 +65,12 @@ vi.mock("./shell.ts", async () => {
 
 import { installServices } from "./services.ts";
 import {
+  DisabledToolsUnconfirmedError,
   getDisabledToolNames,
   setDisabledToolNames,
   takeSettingsRecoveryNotice,
 } from "../../src/models/settings.js";
+import { isToolDisabled } from "../../src/agent/tools/toolPermissions.js";
 
 const PASSWORD = "sonda-aj2-recuperacion";
 
@@ -115,9 +120,16 @@ describe("AJ-2 · el aviso de ajustes restablecidos servido por la foto", () => 
     writeFileSync(settingsFile, "esto ya no es un fichero sellado");
     const unlocked = await call("nido:vault-unlock", { password: PASSWORD });
     expect(unlocked.ok).toBe(true);
-    // La lectura degradó: la herramienta apagada volvió a
-    // su defecto (encendida) sin que nadie lo pidiera.
-    expect(await getDisabledToolNames()).toEqual([]);
+    // La lectura degradó y la lista quedó sin confirmar:
+    // el lector falla con su error dedicado y la compuerta
+    // apaga todo (espejo de H-10: falla cerrado). Antes de
+    // la cura esta misma escena servía la lista vacía y la
+    // herramienta apagada volvía encendida sin que nadie lo
+    // pidiera: ese era el defecto.
+    await expect(getDisabledToolNames()).rejects.toBeInstanceOf(
+      DisabledToolsUnconfirmedError,
+    );
+    expect(isToolDisabled("device_time")).toBe(true);
     // La siguiente escritura del almacén sana el fichero
     // (el módulo reescribe entero al escribir): a partir
     // de aquí ningún lector vuelve a degradar, y la «una

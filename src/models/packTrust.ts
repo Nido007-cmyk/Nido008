@@ -37,8 +37,9 @@
  * src/core/loadPath.ts y no se duplica.
  */
 import { createHash } from "node:crypto";
-import { createReadStream, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { writeFileDurable } from "../security/durableFs.js";
 import { getPacksDataDir, packsDataPath } from "./dataDir.js";
 import type { CatalogModel } from "./manifest.js";
 
@@ -102,7 +103,12 @@ function seatProvenMtime(id: string, mtimeMs: number): void {
     const rec = parsed?.[id];
     if (!rec) return;
     rec.mtimeMs = mtimeMs;
-    writeFileSync(path, JSON.stringify(parsed, null, 2));
+    // Durable, nunca directo (cura de la cola de PC, espejo
+    // del #473 del móvil): este asiento reescribe el diario
+    // entero, y un corte a mitad lo dejaba roto para todos
+    // los paquetes a la vez. El try/catch de arriba sigue
+    // mandando: un fallo del asiento no cambia el veredicto.
+    writeFileDurable(path, JSON.stringify(parsed, null, 2));
   } catch {
     // Sin asiento: la adopción se pierde, el veredicto no.
   }

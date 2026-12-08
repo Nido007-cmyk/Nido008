@@ -35,12 +35,13 @@
  */
 
 import { createWriteStream } from "node:fs";
-import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { readFile, rename, rm, stat } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { LoadRefusal, sha256OfFile } from "../core/loadPath.js";
+import { writeFileDurable } from "../security/durableFs.js";
 import { DownloadPaused } from "../core/download.js";
 import { networkAudit, sanitizeEndpoint } from "../privacy/networkAudit.js";
 import { packsDataPath } from "../models/dataDir.js";
@@ -226,7 +227,11 @@ async function recordInstall(entry: PackCatalogEntry, finalPath: string): Promis
     filename: entry.filename,
   };
   mkdirSync(dirname(recordsPath), { recursive: true });
-  await writeFile(recordsPath, JSON.stringify(records, null, 2));
+  // Durable, nunca directo (cura de la cola de PC, espejo del
+  // #473 del móvil): el diario es un registro, y un corte a
+  // mitad de su escritura lo dejaba roto para todos los
+  // paquetes a la vez.
+  writeFileDurable(recordsPath, JSON.stringify(records, null, 2));
 }
 
 /** El espejo de recordInstall: retira el asiento de una entrada del diario. */
@@ -241,7 +246,7 @@ async function clearInstallRecord(entry: PackCatalogEntry): Promise<void> {
   }
   if (!(entry.id in records)) return;
   delete records[entry.id];
-  await writeFile(recordsPath, JSON.stringify(records, null, 2));
+  writeFileDurable(recordsPath, JSON.stringify(records, null, 2));
 }
 
 /**

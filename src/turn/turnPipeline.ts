@@ -143,6 +143,8 @@ import { embeddingEngine } from "../rag/embed.js";
 import { buildEvidenceCard, servedSourceIndex, type EvidenceCardData } from "../rag/evidenceCard.js";
 import { verifyGroundedAnswer, type GroundingChunk, type GroundingResult } from "../rag/grounding.js";
 import { answerFromGuide, answerFromGuideKey, coherenceSubstitute, type GuideAnswer } from "../rag/guideAnswerRun.js";
+import { guideAnswerProvenance } from "../rag/guideAnswer.js";
+import type { SentenceProvenance } from "../rag/provenance.js";
 import {
   composeFactsAnswer,
   composeFactsAnswerForRegion,
@@ -159,6 +161,7 @@ import { semanticDanger } from "../services/semanticDanger.js";
 import { verifiedImportedPacks } from "../services/packImporter.js";
 import {
   gatePreemptsDeepResearch,
+  healthSafeProvenance,
   healthSafeText,
   isEmergencySituation,
   isHealthQuestion,
@@ -389,6 +392,18 @@ export interface TurnResult {
   judgeMode?: "lexical" | "full";
   /** El estado del juez servido («grounded», «partial», …). */
   judgeStatus?: GroundingResult["status"];
+  /**
+   * CM-1 (espejo del móvil): la procedencia por frase del texto
+   * servido, para que el almacén la guarde con el turno y la
+   * línea «de dónde sale cada frase» vuelva al reabrir la
+   * conversación. Solo viaja cuando describe el texto servido
+   * byte a byte: las frases del juez cuando el texto servido es
+   * el que el juez dejó, la de la guía cuando se sirve una guía
+   * compuesta, o la del texto fijo cuando se sirve el texto
+   * seguro. Sin procedencia conocida, el campo queda ausente:
+   * sin insignia, nunca una insignia inventada.
+   */
+  provenance?: SentenceProvenance[];
   /** ¿El modelo de generación quedó residente al cerrar el turno? */
   generationModelResident: boolean;
   /** ¿El turno cargó el modelo de generación (no residía al abrir)? */
@@ -853,6 +868,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         route: "guide-forced",
         sources: forced.chunks,
         evidence: buildEvidenceCard(forced.chunks, query),
+        provenance: guideAnswerProvenance(forced.text),
       });
     }
   }
@@ -1108,6 +1124,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       sources: guide.answer.chunks,
       evidence: buildEvidenceCard(guide.answer.chunks, query),
       researchPreempted,
+      provenance: guideAnswerProvenance(guide.answer.text),
     });
   }
   // Cura 8 de la ronda 2 (H-4): si la recuperación es
@@ -1129,7 +1146,8 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       danger = await deps.semanticDanger(query).catch(() => false);
     }
     if (noSourcesOutcome({ isHealth: danger, isEmergency: isEmergencySituation(query) }) === "safe-text") {
-      return finish({ text: healthSafeText(lang), route: "safe-text", researchPreempted });
+      const safeText = healthSafeText(lang);
+      return finish({ text: safeText, route: "safe-text", researchPreempted, provenance: healthSafeProvenance(safeText) });
     }
     preGated = true;
   }
@@ -1429,6 +1447,18 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       ? buildEvidenceCard(sources, query, null, { servedFixedText: true })
       : buildEvidenceCard(sources, query, servedSourceIndex(judge?.sentences, sources), { lang });
 
+  // CM-1: la procedencia del texto SERVIDO, solo cuando lo
+  // describe byte a byte. Si la guarda creativa restauró el
+  // texto del ejecutor, las frases del juez podrían describir
+  // otro texto y no se cuelgan de lo servido.
+  const servedProvenance = coherence
+    ? guideAnswerProvenance(coherence.text)
+    : substituted
+      ? healthSafeProvenance(servedText)
+      : judge && judge.text === servedText
+        ? judge.sentences
+        : undefined;
+
   return finish({
     text: coherence ? coherence.text : servedText,
     route: coherence ? "guide-coherence" : substituted ? "model-safe-substituted" : "model",
@@ -1436,6 +1466,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     evidence,
     judgeMode: judge?.judgeMode,
     judgeStatus: judge?.status,
+    provenance: servedProvenance,
     researchPreempted,
     contextNote: servedContextNote,
     // H-3: las señales del ejecutor viajan en el resultado; un

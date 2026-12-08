@@ -322,8 +322,8 @@ function extractWithShape(text: string, shape: LangShape): PlacesAction | null {
   }
   // El origen es lo que sigue al marcador, limpio de cierre.
   let originText = text.slice(markerAt + shape.nearMarker.length).trim();
-  originText = originText.replace(/[?.!…]+\s*$/, "").trim();
-  originText = originText.replace(/\s+(por favor|please|por gentileza)$/i, "").trim();
+  originText = originText.replace(/(?<![?.!…])[?.!…]+\s*$/, "").trim();
+  originText = originText.replace(/(?<!\s)\s+(por favor|please|por gentileza)$/i, "").trim();
   if (!originText) return null;
   const foldedOrigin = fold(originText);
   if (shape.meWords.some((w) => foldedOrigin === fold(w))) {

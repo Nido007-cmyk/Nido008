@@ -174,7 +174,12 @@ describe("tanda del rojo · paso 3 · el freno selectivo y la segunda letra (CM-
     // Nota de sucesión (CPC-3): la familia
     // vaultMemory* de la memoria portable (37 claves
     // por local) lo deja en 555.
-    expect(counts[0]).toBe(555);
+    // Nota de sucesión (2026-12-07, cura PC n.º 4 ·
+    // CM-1 y marca de reporte): las cuatro claves
+    // del reporte de respuestas (reportAnswer,
+    // reportAnswerDone, reportAnswerHint,
+    // reportAnswerNoMail, ×3) lo dejan en 559.
+    expect(counts[0]).toBe(559);
     expect(counts[1]).toBe(counts[0]);
     expect(counts[2]).toBe(counts[0]);
   });
