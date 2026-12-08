@@ -99,7 +99,12 @@ const execInfo = (re: RegExp, s: string): ExecInfo => {
 const allInfo = (re: RegExp, s: string) =>
   [...s.matchAll(re)].map((m) => ({ index: m.index, whole: m[0], groups: m.slice(1) }));
 
-describe("equivalencia de la cura: cada forma guardada da lo mismo que la vieja", () => {
+// Plazo propio: cada caso ejecuta también la forma VIEJA (cuadrática a
+// propósito) sobre los hostiles de 1.500 caracteres. En un runner de CI
+// cargado eso pasó de los 5 s por defecto (PR #61, «replace … » a 5000
+// ms) sin que la forma guardada tuviera nada que ver: el presupuesto de
+// coste de la forma NUEVA lo cobra el bloque de abajo, no este plazo.
+describe("equivalencia de la cura: cada forma guardada da lo mismo que la vieja", { timeout: 30_000 }, () => {
   // Pares de replace con «» (podas de cola y alcances): la misma
   // clase con su guarda. Cada par cubre todos los sitios del repo
   // con esa forma exacta (censo en el checkpoint de la cura).
