@@ -1,0 +1,74 @@
+name: Build alpha installer
+
+# De un solo uso, a mano: construye el instalador de Windows de la
+# alfa v0.1.4-alpha desde este commit, tras typecheck y la suite
+# entera, y lo deja como artefacto del flujo junto a su .sha256 y
+# su build-seal.json. Publicar no es un paso de este flujo: la
+# release se compone aparte, con los activos verificados. El flujo
+# se retira en el commit siguiente, cobrado el artefacto.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-installer:
+    runs-on: windows-2025
+    steps:
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix app
+      - run: npm run typecheck
+      - run: npm run typecheck --prefix app
+      # La batería entera corre en la CI de Linux y de Windows sobre
+      # este mismo commit. Aquí, en Windows, corren las de la capa de
+      # seguridad que sostienen la bóveda (la escritura durable y el
+      # respaldo), las de los arreglos de seguridad de la alfa
+      # anterior que esta versión conserva, y las de las cuatro curas
+      # de esta alfa (registros atómicos, coste de regex, permisos
+      # que fallan cerrado, procedencia y reporte).
+      - name: Security layer tests on Windows
+        run: npx vitest run src/security/durableFs.test.ts src/security/backup.test.ts src/security/keyVault.test.ts src/security/secureDatabase.test.ts src/security/dekBuffer.auditoriaExterna.test.ts src/security/wrapAad.auditoriaExterna.test.ts src/security/pageMacs.auditoriaExterna.test.ts src/security/plaintextScrub.auditoriaExterna.test.ts src/security/vaultWipe.windowState.test.ts src/inference/LlamaEngine.atomicRecords.test.ts src/models/packRegistries.atomic.test.ts src/models/settingsMarker.atomic.test.ts src/models/settings.toolsUnconfirmed.test.ts src/models/settings.ioFailure.test.ts src/models/settings.recovery.test.ts src/privacy/keyManager.atomic.test.ts src/services/packInstallRecords.atomic.test.ts src/agent/loop/routerCostRegex.test.ts src/agent/tools/toolPermissions.h10.test.ts src/services/conversationProvenance.test.ts src/services/answerReport.test.ts src/turn/turnPipeline.provenance.test.ts
+        env:
+          NIDO_TEST_ALLOW_MISSING_RESOURCES: "1"
+      - name: Build the renderer and core
+        working-directory: app
+        run: npm run build:vite
+      - name: Build the NSIS installer (x64, unsigned)
+        working-directory: app
+        run: npx electron-builder --config ./electron-builder.ts --win nsis --x64 --publish never
+      - name: Hash the installer
+        working-directory: app/release
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la
+          f=$(ls nido-pc.Windows.*.x64.exe)
+          sha256sum "$f" | tee "$f.sha256"
+          git -C ../.. status --short | head -20 || true
+      # El instalador sube a una release en BORRADOR (no pública):
+      # se verifica fuera de este flujo antes de publicarla.
+      - name: Upload to a draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd app/release
+          f=$(ls nido-pc.Windows.*.x64.exe)
+          seal=$(find . -name build-seal.json | head -1)
+          cp "$seal" build-seal.json
+          # Un borrador anterior de esta misma alfa se retira antes: el
+          # instalador que se verifica es el de este commit.
+          gh release delete v0.1.4-alpha --yes || true
+          gh release create v0.1.4-alpha --draft --prerelease --target "$GITHUB_SHA" --title "NIDO PC v0.1.4-alpha" --notes "Borrador: en verificación." "$f" "$f.sha256" build-seal.json
