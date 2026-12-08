@@ -6,7 +6,8 @@
 
 /**
  * Configuración principal de vitest. Añade a los valores por defecto
- * el arnés de Windows (src/test/windowsFsSetup.ts), que en cualquier
+ * el arnés de Windows (src/test/windowsFsSetup.ts) y el arnés de
+ * permisos del agente (src/test/toolPermissionsSetup.ts), que en cualquier
  * otra plataforma no hace nada, y, solo en Windows, más margen de
  * tiempo por prueba y por gancho: el sistema de archivos de Windows y
  * sus ejecutores de CI son varias veces más lentos al abrir bases y
@@ -20,7 +21,7 @@ const isWindows = process.platform === "win32";
 
 export default defineConfig({
   test: {
-    setupFiles: ["./src/test/windowsFsSetup.ts"],
+    setupFiles: ["./src/test/windowsFsSetup.ts", "./src/test/toolPermissionsSetup.ts"],
     ...(isWindows ? { testTimeout: 30_000, hookTimeout: 60_000 } : {}),
   },
 });

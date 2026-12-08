@@ -82,6 +82,7 @@ import {autoUpdater} from "electron-updater";
 import {APP_PAGE_URL, APP_SCHEME, isAppUrl as isAppUrlPure} from "./appUrl";
 import {pushCapped} from "./shellLog";
 import {mediaRequestAllowed} from "./permissionPolicy";
+import {writeFileDurable} from "../../src/security/durableFs.js";
 
 export {APP_PAGE_URL, APP_SCHEME};
 
@@ -704,7 +705,14 @@ function saveWindowState(win: BrowserWindow): void {
             height: bounds.height,
             maximized: win.isMaximized()
         };
-        fs.writeFileSync(windowStatePath(), JSON.stringify(state), "utf8");
+        // Durable, nunca directo (cura de la cola de PC,
+        // espejo del #473 del móvil): temporal con nombre
+        // propio y renombrado, para que un corte al cerrar no
+        // deje el JSON a medias. El temporal fijo
+        // (window-state.json.tmp) está en el censo del borrado
+        // total, como el propio fichero.
+        const statePath = windowStatePath();
+        writeFileDurable(statePath, JSON.stringify(state), { tmpPath: `${statePath}.tmp` });
     } catch {
         // El estado de la ventana es una comodidad, no un dato: si
         // no se puede guardar, la próxima ventana nace por defecto.

@@ -109,10 +109,11 @@
  * donde la fuente mueve su copia de caché del selector.
  */
 import { statSync } from "node:fs";
-import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { sha256OfFile } from "../core/loadPath.js";
+import { writeFileDurable } from "../security/durableFs.js";
 import { CORPUS_CATALOG, ISSUED_CORPUS_PINS, type PackCatalogEntry } from "../models/packCatalog.js";
 import { getPacksDataDir, packsDataPath } from "../models/dataDir.js";
 import {
@@ -244,8 +245,21 @@ async function readInstallRecords(): Promise<Record<string, PackInstallRecord>> 
 
 async function writeInstallRecords(records: Record<string, PackInstallRecord>): Promise<void> {
   const path = installRecordsPath();
-  mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(records, null, 2));
+  // Esperado, no flotante: con la escritura directa el await
+  // del writeFile le daba aire al mkdir y su promesa se
+  // resolvía antes de cualquier limpieza; la escritura
+  // durable es síncrona y la promesa flotante podía rechazar
+  // (ENOENT) contra el árbol ya retirado por la batería —
+  // rechazo sin dueño que la CI cobra. Esperado, el
+  // directorio existe antes de escribir, que es su contrato.
+  await mkdir(dirname(path), { recursive: true });
+  // Durable, nunca directo (cura de la cola de PC, espejo del
+  // #473 del móvil): un corte a mitad dejaba el diario roto y
+  // su lectura como {} — todas las pruebas de instalación se
+  // perdían a la vez. Los cuatro escritores del diario (esta
+  // puerta, el descargador en sus dos asientos y el asiento de
+  // mtime de packTrust) escriben por la misma pieza.
+  writeFileDurable(path, JSON.stringify(records, null, 2));
 }
 
 /** El asiento del diario tras una promoción verificada, con su mtime. */

@@ -50,14 +50,14 @@ export function cleanCitations(text: string, sourceCount: number | undefined): s
 
   // Paso 2: el marcador literal «[n]» (o «[N]») cae con
   // los espacios o tabuladores que lo preceden.
-  out = out.replace(/[ \t]*\[n\]/gi, "");
+  out = out.replace(/(?<![ \t])[ \t]*\[n\]/gi, "");
 
   // Paso 3: con conteo conocido, todo numerado fuera de
   // 1..sourceCount cae igual; el que está dentro se
   // conserva EXACTO, con sus espacios, porque es la cita
   // que la pantalla resuelve contra la lista de fuentes.
   if (sourceCount !== undefined) {
-    out = out.replace(/[ \t]*\[(\d+)\]/g, (whole, digits: string) => {
+    out = out.replace(/(?<![ \t])[ \t]*\[(\d+)\]/g, (whole, digits: string) => {
       const n = Number(digits);
       return n >= 1 && n <= sourceCount ? whole : "";
     });
@@ -69,7 +69,7 @@ export function cleanCitations(text: string, sourceCount: number | undefined): s
   // de comas o punto y coma se reduce al primer signo;
   // los espacios múltiples se reducen a uno; y se
   // recortan los extremos.
-  out = out.replace(/[ \t]+([.,;:!?])/g, "$1");
+  out = out.replace(/(?<![ \t])[ \t]+([.,;:!?])/g, "$1");
   out = out.replace(/([,;])(\s*[,;])+/g, "$1");
   out = out.replace(/[ \t]{2,}/g, " ");
   return out.trim();

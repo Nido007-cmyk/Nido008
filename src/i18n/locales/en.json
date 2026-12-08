@@ -224,7 +224,7 @@
   "voiceInputAlert": {},
   "settings": {
     "recoveredTitle": "Settings reset",
-    "recoveredNotice": "Your settings were damaged and went back to the factory defaults. Please review your settings, including any tools you had turned off: they may be on again."
+    "recoveredNotice": "Your settings were damaged and went back to the factory defaults. For safety, the agent's tools stay off until you review them in Settings, in the agent permissions."
   },
   "networkLog": {
     "title": "NETWORK LOG",
@@ -251,6 +251,10 @@
     "toolsTitle": "Agent permissions",
     "toolsBody": "Turn off any tool you do not want the agent to use. Actions that change something keep asking you first; that cannot be turned off.",
     "toggleLabel": "Allow the agent to use {{tool}}",
+    "permsUnreadable": "The agent permissions could not be read. For safety, every tool stays off until they are read: there is no way to know which ones you turned off.",
+    "permsPending": "Loading the agent permissions. Until then, every tool is off.",
+    "permsStartAllOffHint": "If your settings were damaged, the list of tools you turned off was lost. You can start with every tool off and then turn on the ones you want.",
+    "permsStartAllOff": "Start with every tool off",
     "outcome": {
       "executed": "Done",
       "blocked": "Blocked by security policy",
@@ -942,6 +946,10 @@
     "editAnswerSave": "Save",
     "editAnswerCancel": "Cancel",
     "answerEdited": "Edited",
+    "reportAnswer": "Report",
+    "reportAnswerDone": "Reported",
+    "reportAnswerHint": "Opens your email with a draft you review and send. NIDO sends nothing on its own.",
+    "reportAnswerNoMail": "No email app found. Write to arsrs91@gmail.com to report it.",
     "editAnswerEmpty": "The answer can't be left empty.",
     "editAnswerFailed": "The edit couldn't be saved. The answer stays as it was.",
     "exportYou": "You",

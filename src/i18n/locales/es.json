@@ -224,7 +224,7 @@
   "voiceInputAlert": {},
   "settings": {
     "recoveredTitle": "Ajustes restablecidos",
-    "recoveredNotice": "Tus ajustes estaban dañados y volvieron a los valores de fábrica. Revisa tus ajustes, incluidas las herramientas que hubieras apagado: pudieron volver a encenderse."
+    "recoveredNotice": "Tus ajustes estaban dañados y volvieron a los valores de fábrica. Por seguridad, las herramientas del agente quedan apagadas hasta que las revises en Ajustes, en los permisos del agente."
   },
   "networkLog": {
     "title": "REGISTRO DE RED",
@@ -251,6 +251,10 @@
     "toolsTitle": "Permisos del agente",
     "toolsBody": "Apaga cualquier herramienta que no quieras que el agente use. Las acciones que cambian algo te siguen preguntando primero; eso no se puede apagar.",
     "toggleLabel": "Permitir que el agente use {{tool}}",
+    "permsUnreadable": "No se pudieron leer los permisos del agente. Por seguridad, todas las herramientas están apagadas hasta que se lean: no se sabe cuáles apagaste tú.",
+    "permsPending": "Cargando los permisos del agente. Mientras tanto, todas las herramientas están apagadas.",
+    "permsStartAllOffHint": "Si tus ajustes se dañaron, la lista de herramientas que apagaste se perdió. Puedes empezar con todas apagadas y encender después las que quieras.",
+    "permsStartAllOff": "Empezar con todas apagadas",
     "outcome": {
       "executed": "Hecho",
       "blocked": "Bloqueado por la política de seguridad",
@@ -942,6 +946,10 @@
     "editAnswerSave": "Guardar",
     "editAnswerCancel": "Cancelar",
     "answerEdited": "Editada",
+    "reportAnswer": "Reportar",
+    "reportAnswerDone": "Reportada",
+    "reportAnswerHint": "Abre tu correo con un borrador que revisas y envías. NIDO no envía nada por sí solo.",
+    "reportAnswerNoMail": "No hay app de correo. Escribe a arsrs91@gmail.com para reportarlo.",
     "editAnswerEmpty": "La respuesta no puede quedar vacía.",
     "editAnswerFailed": "No se pudo guardar la edición. La respuesta sigue como estaba.",
     "exportYou": "Tú",

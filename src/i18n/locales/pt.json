@@ -224,7 +224,7 @@
   "voiceInputAlert": {},
   "settings": {
     "recoveredTitle": "Configurações redefinidas",
-    "recoveredNotice": "Suas configurações estavam danificadas e voltaram aos padrões de fábrica. Revise suas configurações, incluindo as ferramentas que você tinha desativado: elas podem ter sido ativadas de novo."
+    "recoveredNotice": "Suas configurações estavam danificadas e voltaram aos padrões de fábrica. Por segurança, as ferramentas do agente ficam desligadas até que você as revise nos Ajustes, nas permissões do agente."
   },
   "networkLog": {
     "title": "REGISTRO DE REDE",
@@ -251,6 +251,10 @@
     "toolsTitle": "Permissões do agente",
     "toolsBody": "Desligue qualquer ferramenta que você não queira que o agente use. Ações que mudam algo continuam perguntando antes; isso não pode ser desligado.",
     "toggleLabel": "Permitir que o agente use {{tool}}",
+    "permsUnreadable": "Não foi possível ler as permissões do agente. Por segurança, todas as ferramentas ficam desligadas até que sejam lidas: não há como saber quais você desligou.",
+    "permsPending": "Carregando as permissões do agente. Enquanto isso, todas as ferramentas estão desligadas.",
+    "permsStartAllOffHint": "Se suas configurações foram danificadas, a lista de ferramentas que você desligou se perdeu. Você pode começar com todas desligadas e depois ligar as que quiser.",
+    "permsStartAllOff": "Começar com todas desligadas",
     "outcome": {
       "executed": "Feito",
       "blocked": "Bloqueado pela política de segurança",
@@ -942,6 +946,10 @@
     "editAnswerSave": "Salvar",
     "editAnswerCancel": "Cancelar",
     "answerEdited": "Editada",
+    "reportAnswer": "Denunciar",
+    "reportAnswerDone": "Denunciada",
+    "reportAnswerHint": "Abre seu e-mail com um rascunho que você revisa e envia. O NIDO não envia nada sozinho.",
+    "reportAnswerNoMail": "Nenhum app de e-mail encontrado. Escreva para arsrs91@gmail.com para denunciar.",
     "editAnswerEmpty": "A resposta não pode ficar vazia.",
     "editAnswerFailed": "Não deu para salvar a edição. A resposta fica como estava.",
     "exportYou": "Você",

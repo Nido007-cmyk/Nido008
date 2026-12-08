@@ -73,7 +73,7 @@
  * retiene el suyo.
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { freemem, totalmem } from "node:os";
 import { join } from "node:path";
 import { getLlama, LlamaChatSession, LlamaCompletion } from "node-llama-cpp";
@@ -97,6 +97,7 @@ import {
   type NativeSessionRecord,
 } from "../diagnostics/nativeSession.js";
 import { lastReembedProgress } from "../rag/reembed.js";
+import { writeFileDurable } from "../security/durableFs.js";
 import { nativeGateBegin, nativeGateEnd } from "./nativeGate.js";
 import {
   confirmCrashGuardRecord,
@@ -416,6 +417,17 @@ class LlamaEngineFacade {
   }
 
   // ------------------------------------------------------ El registro (ronda 9)
+  //
+  // Los dos registros se escriben DURABLES (writeFileDurable:
+  // temporal, fsync, renombrado, fsync del directorio), nunca
+  // directos — cura de la cola de PC, espejo del #473 del móvil.
+  // Se escriben justo antes de cargar un modelo, el momento de
+  // más riesgo: un corte a mitad de la escritura directa dejaba
+  // el JSON roto y el parse de la siguiente lectura caía al
+  // registro vacío (la cuenta de cierres perdida, la muerte
+  // generando sin contar). La escritura sigue siendo de mejor
+  // esfuerzo: el try/catch de cada una manda, y sin el fichero
+  // el motor sigue como antes.
 
   private crashGuardPath(): string {
     return join(modelsDir ?? "", CRASH_GUARD_FILENAME);
@@ -443,7 +455,7 @@ class LlamaEngineFacade {
     this.crashGuardCache = record;
     if (!modelsDir) return;
     try {
-      writeFileSync(this.crashGuardPath(), JSON.stringify(record), "utf8");
+      writeFileDurable(this.crashGuardPath(), JSON.stringify(record));
     } catch {
       // Mejor esfuerzo: sin el fichero, el motor sigue como antes.
     }
@@ -466,7 +478,7 @@ class LlamaEngineFacade {
     this.nativeSessionCache = record;
     if (!modelsDir) return;
     try {
-      writeFileSync(this.nativeSessionPath(), JSON.stringify(record), "utf8");
+      writeFileDurable(this.nativeSessionPath(), JSON.stringify(record));
     } catch {
       // Mejor esfuerzo, como el registro del CrashGuard.
     }

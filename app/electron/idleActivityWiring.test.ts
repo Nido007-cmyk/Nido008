@@ -83,7 +83,7 @@ function call(channel: string, args?: unknown): Promise<Reply> {
   return fn(event, args) as Promise<Reply>;
 }
 
-/** Los 59 canales de gesto o mutación: rearman el bloqueo. */
+/** Los 60 canales de gesto o mutación: rearman el bloqueo. */
 const REARM_CHANNELS = [
   "nido:action-log-clear",
   "nido:action-log-undo",
@@ -109,6 +109,10 @@ const REARM_CHANNELS = [
   // Editar respuestas: guardar la edición es gesto y
   // mutación, como el borrado de su familia.
   "nido:conversation-edit-answer",
+  // Cura PC n.º 4 (CM-1 y marca de reporte): reportar
+  // una respuesta marca y guarda, gesto y mutación
+  // como la edición de su familia.
+  "nido:conversation-report-answer",
   "nido:conversation-search",
   "nido:copy",
   "nido:documents-delete",

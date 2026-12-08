@@ -120,6 +120,16 @@ import {
 } from "../../src/services/conversationSearch.js";
 import { editAnswerText } from "../../src/services/answerEdit.js";
 import {
+  provenanceForStorage,
+  validateSentenceProvenance,
+} from "../../src/services/conversationProvenance.js";
+import {
+  buildAnswerReportMailto,
+  markAnswerReported,
+  questionBefore,
+} from "../../src/services/answerReport.js";
+import type { SentenceProvenance } from "../../src/rag/provenance.js";
+import {
   exportVaultBackup,
   inspectVaultBackup,
   previewRestoreOrphans,
@@ -275,7 +285,14 @@ import {
   setVoiceInputEnabled,
   setVoiceSystemReserveEnabled,
 } from "../../src/models/settings.js";
-import { setDisabledTools } from "../../src/agent/tools/toolPermissions.js";
+import {
+  getDisabledTools,
+  getToolPermissionsState,
+  markToolPermissionsPending,
+  markToolPermissionsUnreadable,
+  setDisabledTools,
+} from "../../src/agent/tools/toolPermissions.js";
+import { loadDisabledToolsWithDiagnostic } from "../../src/services/toolPermissionsLoad.js";
 import { PERSONALITIES } from "../../src/constants/personalities.js";
 import en from "../../src/i18n/locales/en.json" with { type: "json" };
 import es from "../../src/i18n/locales/es.json" with { type: "json" };
@@ -375,6 +392,15 @@ interface StoredTurn {
    * de esta respuesta (ISO). La tarjeta (sources y
    * evidence) no se toca al editar: la guarda #119. */
   editedAt?: string;
+  /** CM-1 (espejo del móvil): la procedencia por frase de
+   * esta respuesta, validada al guardar y al cargar; la
+   * superficie pinta su línea al servir la conversación,
+   * también tras reabrirla. */
+  provenance?: SentenceProvenance[];
+  /** La marca de «Reportar» de esta respuesta (ISO): vive
+   * dentro del turno, como editedAt; borrar el turno o la
+   * conversación la borra con ellos. */
+  reportedAt?: string;
 }
 
 interface Conversation {
@@ -829,10 +855,20 @@ async function onUnlocked(sess: VaultSession): Promise<void> {
   // bucle consultan se hidrata de la clave persistida en cada
   // desbloqueo, espejo de App.tsx:321-322 del móvil (allí al
   // arrancar; aquí la silla es el desbloqueo, el camino único
-  // de la sesión). Si la lectura falla, el conjunto queda
-  // vacío: la dirección segura de este ajuste en su forma de
-  // arranque, la misma del bootstrap.
-  setDisabledTools(await getDisabledToolNames().catch(() => []));
+  // de la sesión). Espejo de H-10 del móvil (PR #470 y #474),
+  // decisión del dueño: falla cerrado. La carga reintenta una
+  // vez y, si la lista no se puede leer (incluida la marca de
+  // «sin confirmar» que deja una degradación de ajustes), el
+  // estado queda ilegible y TODAS las herramientas cuentan
+  // como apagadas en esta sesión: no se sabe cuáles apagó la
+  // persona, y encenderlas todas sería saltarse su decisión.
+  // Antes este cable volvía con la lista vacía ante cualquier
+  // fallo (`.catch(() => [])`): la dirección contraria.
+  await loadDisabledToolsWithDiagnostic(
+    getDisabledToolNames,
+    setDisabledTools,
+    markToolPermissionsUnreadable,
+  );
   // H-3: la re-sincronía del espejo público de la región
   // de emergencias. Con la sesión viva la elección sellada
   // se puede leer, y el espejo se re-escribe si difiere:
@@ -1074,13 +1110,14 @@ async function onLocked(): Promise<void> {
   // marcada está de vuelta.
   clearPendingDeletes();
   currentAbort?.abort();
-  // Los permisos del agente: sin sesión, conjunto vacío. El
-  // móvil no tiene bloqueo de bóveda y PC sí; la limpieza deja
-  // el invariante verdad siempre y el siguiente desbloqueo
-  // rehidrata desde la clave persistida. Sin sesión ningún
-  // turno corre, así que no cambia conducta: deja el estado
-  // honesto.
-  setDisabledTools([]);
+  // Los permisos del agente: sin sesión, nada cuenta como
+  // leído. El móvil no tiene bloqueo de bóveda y PC sí; el
+  // estado vuelve a «pending» (conjunto vacío, ninguna lista
+  // por válida) y el siguiente desbloqueo rehidrata desde la
+  // clave persistida o falla cerrado. Sin sesión ningún turno
+  // corre, así que no cambia conducta: deja el estado honesto,
+  // el mismo con el que nace el proceso.
+  markToolPermissionsPending();
   // La cura del bloqueo a mitad de descarga (la observación de la
   // sonda (b) de la auditoría de ataque de E4): el bloqueo también
   // detiene las transferencias de modelos en vuelo, por el mismo
@@ -1540,6 +1577,27 @@ async function loadConversations(): Promise<void> {
   try {
     const plain = unseal(session.dek, raw);
     conversations = JSON.parse(plain.toString("utf8")) as Conversation[];
+    // CM-1: la procedencia guardada se valida al cargar, como
+    // el móvil valida al leer: lo que no tiene la forma de
+    // SentenceProvenance cae a «sin insignia» y la marca de
+    // reporte solo vale como cadena; el resto del blob sellado
+    // no se toca.
+    if (Array.isArray(conversations)) {
+      for (const conv of conversations) {
+        if (!conv || !Array.isArray(conv.turns)) continue;
+        for (const turn of conv.turns) {
+          if (!turn) continue;
+          if (turn.provenance !== undefined) {
+            const valid = validateSentenceProvenance(turn.provenance);
+            if (valid) turn.provenance = valid;
+            else delete turn.provenance;
+          }
+          if (turn.reportedAt !== undefined && typeof turn.reportedAt !== "string") {
+            delete turn.reportedAt;
+          }
+        }
+      }
+    }
   } catch {
     // Existe pero no abre (auditoría del ciclo de
     // conversaciones): no es lo mismo que «no existe». El blob
@@ -2340,6 +2398,7 @@ async function runOneTurn(
       route: result.route,
       judgeMode: result.judgeMode,
       judgeStatus: result.judgeStatus,
+      provenance: provenanceForStorage(result.provenance),
       sources: panelSources,
       evidence: result.evidence,
       warnings: result.warnings,
@@ -3524,7 +3583,13 @@ export async function installServices(): Promise<void> {
     restoreUndoneAtBoot,
     personality: session ? await getPersonalityId().catch(() => null) : null,
     guideVisited: session ? await getGuideVisited().catch(() => []) : [],
-    disabledTools: session ? await getDisabledToolNames().catch(() => []) : [],
+    // Espejo de H-10: la foto sirve el conjunto en memoria (el
+    // que la compuerta obedece de verdad) y su estado: con la
+    // lista ilegible la foto dice «unreadable» y la tarjeta de
+    // permisos enseña su salida, no una lista vacía que se
+    // leería como «todo encendido».
+    disabledTools: session ? getDisabledTools() : [],
+    disabledToolsState: session ? getToolPermissionsState() : "pending",
     customSystemPrompt: session ? await getCustomSystemPrompt().catch(() => "") : "",
     // AJ-breve (AJ-2/AJ-3/AJ-4): el aviso de ajustes
     // restablecidos, el tope de tokens y la bandera del
@@ -4543,6 +4608,40 @@ export async function installServices(): Promise<void> {
       searchCounts.delete(conv.id);
     }
     await saveConversations();
+    return { ok: true };
+  });
+
+  // Reportar una respuesta (espejo del móvil, tanda 2 de su
+  // cierre Play): la marca persistida y el borrador de correo.
+  // La pieza pura valida y compone el array nuevo; el canal
+  // guarda primero — como el móvil, que pone la marca antes
+  // de intentar abrir el correo — y abre el borrador desde
+  // el principal (el canal de enlaces externos del
+  // renderizador tiene una lista cerrada https y un mailto:
+  // no pasaría). La app no envía nada: la persona revisa el
+  // borrador en su correo y decide.
+  handle("nido:conversation-report-answer", async (_e, args: { conversationId: string; turnIndex: number }) => {
+    if (!session) return { ok: false, reason: "locked" };
+    if (inFlightTurn) return { ok: false, reason: "turn-in-flight" };
+    const conv = conversations.find((c) => c.id === args?.conversationId);
+    if (!conv) return { ok: false, reason: "not-found" };
+    const marked = markAnswerReported(conv, args?.turnIndex, new Date().toISOString());
+    if (!marked.ok) return { ok: false, reason: marked.reason };
+    if (marked.alreadyReported) return { ok: true, alreadyReported: true };
+    conv.turns = marked.turns;
+    await saveConversations();
+    const turn = conv.turns[args.turnIndex];
+    const mailto = buildAnswerReportMailto({
+      question: questionBefore(conv.turns, args.turnIndex),
+      answer: turn.text,
+      lang: prefs.lang,
+      version: app.getVersion(),
+    });
+    try {
+      await shell.openExternal(mailto);
+    } catch {
+      return { ok: false, reason: "no-mail", reported: true };
+    }
     return { ok: true };
   });
 

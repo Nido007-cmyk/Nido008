@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld("nido", {
     conversationDeletePending: (id: string) => ipcRenderer.invoke("nido:conversation-delete-pending", {id}),
     conversationDeleteUndo: (id: string) => ipcRenderer.invoke("nido:conversation-delete-undo", {id}),
     conversationEditAnswer: (args: {conversationId: string, turnIndex: number, text: string}) => ipcRenderer.invoke("nido:conversation-edit-answer", args),
+    conversationReportAnswer: (args: {conversationId: string, turnIndex: number}) => ipcRenderer.invoke("nido:conversation-report-answer", args),
     modelsList: () => ipcRenderer.invoke("nido:models-list"),
     modelsListLight: () => ipcRenderer.invoke("nido:models-list", {light: true}),
     modelLoad: (id: string) => ipcRenderer.invoke("nido:model-load", {id}),

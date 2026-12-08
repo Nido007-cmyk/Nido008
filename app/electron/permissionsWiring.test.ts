@@ -33,16 +33,18 @@
  *    en rojo en sustancia: sin la pieza el manejador ignora
  *    el campo y devuelve `ok: true` sin escribir nada; el
  *    caso cobra el efecto, no la respuesta.
- * 3. El bloqueo deja el conjunto vacío. Tras bloquear,
- *    `isToolDisabled` responde falso para las herramientas
- *    de los casos 1 y 2, y una escritura con la bóveda
- *    bloqueada vuelve `{ ok: false, reason: "locked" }` sin
- *    poblar ni el almacén ni el conjunto (el almacén se
- *    relee tras redesbloquear: la escritura rechazada no
- *    dejó rastro). Nace como regresión verde: la mitad del
- *    `locked` ya es verde sin la pieza (la guarda de sesión
- *    precede a los campos) y el invariante nuevo se asienta
- *    verde en las dos puntas.
+ * 3. El bloqueo devuelve el estado a no leído (espejo de
+ *    H-10 del móvil: falla cerrado). Tras bloquear, el
+ *    conjunto está vacío y el estado es «pending»: ninguna
+ *    herramienta cuenta como leída y `isToolDisabled`
+ *    responde cierto para todas (mientras la bóveda está
+ *    bloqueada ningún turno corre; el invariante es que nada
+ *    cuenta como encendido por defecto). Una escritura con
+ *    la bóveda bloqueada vuelve
+ *    `{ ok: false, reason: "locked" }` sin poblar ni el
+ *    almacén ni el conjunto (el almacén se relee tras
+ *    redesbloquear: la escritura rechazada no dejó rastro, y
+ *    la lista cargada es la de antes del bloqueo).
  * 4. La foto del bootstrap trae la lista, y la marca con
  *    ella. Tras la escritura del caso 2, `nido:bootstrap`
  *    devuelve `disabledTools` con los nombres escritos: es
@@ -94,7 +96,11 @@ vi.mock("./shell.ts", async () => {
 
 import { installServices } from "./services.ts";
 import { getDisabledToolNames, setDisabledToolNames } from "../../src/models/settings.js";
-import { isToolDisabled } from "../../src/agent/tools/toolPermissions.js";
+import {
+  getDisabledTools,
+  getToolPermissionsState,
+  isToolDisabled,
+} from "../../src/agent/tools/toolPermissions.js";
 import { dispatchToolCallDetailed } from "../../src/agent/tools/dispatcher.js";
 
 const PASSWORD = "sonda-cableado1-permisos";
@@ -188,7 +194,7 @@ describe("permisos del agente: la hidratación, el escritor y la foto", () => {
   );
 
   it(
-    "el bloqueo deja el conjunto vacío y la escritura bloqueada no puebla ni el almacén ni el conjunto",
+    "el bloqueo devuelve el estado a no leído y la escritura bloqueada no puebla ni el almacén ni el conjunto",
     async () => {
       // La foto del almacén antes del bloqueo: la escritura
       // rechazada no debe moverla ni en un nombre.
@@ -197,23 +203,32 @@ describe("permisos del agente: la hidratación, el escritor y la foto", () => {
       const locked = await call("nido:vault-lock");
       expect(locked.ok).toBe(true);
 
-      // Sin sesión, conjunto vacío: el invariante nuevo.
-      expect(isToolDisabled("device_time")).toBe(false);
-      expect(isToolDisabled("list_notes")).toBe(false);
+      // Sin sesión, nada cuenta como leído: el estado es
+      // «pending» y todo cuenta como apagado (falla cerrado,
+      // espejo de H-10). El conjunto en sí está vacío: lo que
+      // apaga no es una lista, es la ausencia de lista válida.
+      expect(getDisabledTools()).toEqual([]);
+      expect(getToolPermissionsState()).toBe("pending");
+      expect(isToolDisabled("device_time")).toBe(true);
+      expect(isToolDisabled("list_notes")).toBe(true);
 
       // La escritura con la bóveda bloqueada vuelve locked…
       const r = await call("nido:settings-set", { disabledTools: ["calculate"] });
       expect(r.ok).toBe(false);
       expect(r.reason).toBe("locked");
-      // …y no puebla el conjunto.
-      expect(isToolDisabled("calculate")).toBe(false);
+      // …y no puebla el conjunto: el estado sigue sin leer.
+      expect(getToolPermissionsState()).toBe("pending");
+      expect(getDisabledTools()).toEqual([]);
 
-      // Ni el almacén: tras redesbloquear, la lista es la misma
-      // de antes del bloqueo, sin rastro de la escritura
-      // rechazada.
+      // Ni el almacén: tras redesbloquear, la lista cargada es
+      // la misma de antes del bloqueo, sin rastro de la
+      // escritura rechazada (calculate no está en ella).
       const unlocked = await call("nido:vault-unlock", { password: PASSWORD });
       expect(unlocked.ok).toBe(true);
       expect(await getDisabledToolNames()).toEqual(before);
+      expect(getToolPermissionsState()).toBe("loaded");
+      expect(isToolDisabled("calculate")).toBe(false);
+      expect(isToolDisabled("device_time")).toBe(true);
     },
     120_000,
   );
