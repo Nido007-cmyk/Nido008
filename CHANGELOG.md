@@ -10,7 +10,10 @@ The fifth public alpha of NIDO PC for Windows. It is the
 reliability release: four defects found and fixed first in the
 phone app were checked for in PC, found here too, and fixed,
 together with the end of the dependency cleanup the last
-alpha announced.
+alpha announced. A fifth defect of the same family, found in
+the phone app's next audit round, was checked for, found and
+cured the same way before this alpha closed; it is the second
+entry below.
 
 - **Settings that cannot be read now fail closed** (mobile
   H-10, owner's decision): if the list of agent tools you
@@ -20,6 +23,21 @@ alpha announced.
   button that confirms the list only once the save has
   landed. The warning texts were corrected in English,
   Spanish and Portuguese.
+- **A passing read failure can no longer erase your
+  settings** (mobile H-1, with the H-3 distinction): settings
+  reads now tell a transient I/O failure apart from real
+  damage. A transient failure leaves no recovery marker and
+  refuses every save until the file reads again, so the next
+  change can never write factory defaults over the user's
+  real settings; only real damage takes the reset path, and
+  the permissions card says so plainly in English, Spanish
+  and Portuguese, noting that locking and unlocking does not
+  fix it because the same damaged file is read again. On PC
+  the damage arrives through the unseal step rather than as
+  broken text, so the classification reads the error's shape
+  (locked vault and errno failures are transient; a seal
+  rejection is damage), which is the one deliberate divergence
+  from the phone app's form, proven by its own battery.
 - **The message router can no longer stall on one long,
   strange message**: a family of costly text patterns was
   censused at 59 places in 16 files, each now carrying the
@@ -42,11 +60,14 @@ alpha announced.
   itself sends nothing.
 - **The dependency cleanup is closed**: the nested tar copy
   that stayed on 7.5.24 under node-gyp is gone from both
-  lock files; what remains open in Dependabot (16 alerts in
+  lock files; what remains open in Dependabot (18 alerts in
   this repository, all in the development scope, all the
-  same tar line) is the copy the build tools themselves
-  carry, which never enters the installer. The root
-  manifests are at zero and the tar that ships is 8.1.2.
+  same tar line; the count was 16 when the cleanup was first
+  reported and two more advisories were published against
+  those same build-tool copies afterwards) is the copy the
+  build tools themselves carry, which never enters the
+  installer. The root manifests are at zero and the tar that
+  ships is 8.1.2.
 - The README's Android link now names the current mobile
   release (v0.1.141-alpha) and its verified CI milestone is
   recomposed with the run on this release's tree.
