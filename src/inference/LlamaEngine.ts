@@ -106,6 +106,7 @@ import {
   type CrashGuardRecord,
 } from "./memoryLadder.js";
 import { recordInferenceEvent, type TelemetryStopReason } from "./telemetry.js";
+import { findRepetitionLoop, trimRepetitionLoop } from "./repetitionGuard.js";
 
 export type { ChatMessageInput, SamplingPresetName };
 
@@ -715,10 +716,30 @@ class LlamaEngineFacade {
     // concatenación. Sin él, la fachada perdía el parcial en
     // sus dos vías y un turno parado asentaba 0 caracteres.
     let streamed = "";
+    // Paridad con el móvil (repetitionGuard, m-26/m-78/M4): cada 8
+    // trozos se busca un bucle de repetición en el parcial. Al
+    // encontrarlo se deja de reenviar texto, la parada se programa
+    // para el siguiente macrotask (nunca desde dentro del callback
+    // de la librería) y el texto asentado se recorta a la primera
+    // aparición — solo en prosa: la salida con gramática/JSON se
+    // corta pero no se recorta, para no romper lo que se va a
+    // parsear. Un modelo pequeño en bucle quemaba la generación
+    // entera hasta el plazo, repitiendo la misma frase en pantalla.
+    const guardLoops = args.responseFormat === undefined;
+    let loopCut = false;
+    let chunkCount = 0;
+    let generationSettled = false;
     const onToken = (chunk: string) => {
       if (firstTokenAt === null) firstTokenAt = Date.now();
       streamed += chunk;
-      args.onToken?.(chunk);
+      chunkCount += 1;
+      if (!loopCut && chunkCount % 8 === 0 && findRepetitionLoop(streamed)) {
+        loopCut = true;
+        setTimeout(() => {
+          if (!generationSettled) controller.abort();
+        }, 0);
+      }
+      if (!loopCut) args.onToken?.(chunk);
     };
     let settled = "";
     try {
@@ -757,15 +778,20 @@ class LlamaEngineFacade {
       // de aborto que se escape hasta aquí resuelve con el
       // mismo parcial acumulado, nunca a un turno caído por una
       // parada pedida ni a una burbuja en 0 caracteres.
-      if (controller.signal.aborted && (timedOut || args.signal?.aborted)) {
+      if (controller.signal.aborted && (timedOut || loopCut || args.signal?.aborted)) {
         settled = streamed;
       } else {
         stopReason = "error";
         throw err;
       }
     } finally {
+      generationSettled = true;
       if (timer) clearTimeout(timer);
       if (args.signal) args.signal.removeEventListener("abort", onExternalAbort);
+      // El recorte del bucle, solo si la guarda lo marcó en ESTA
+      // generación (m-78 del móvil: un texto que termina solo y
+      // «parece» repetido no se toca).
+      if (loopCut && guardLoops && settled.length > 0) settled = trimRepetitionLoop(settled);
       if (this.inFlight === controller) this.inFlight = null;
       // El asiento, en la forma del móvil: el stopReason se
       // resuelve antes de asentar (el plazo si el
@@ -774,7 +800,7 @@ class LlamaEngineFacade {
       // parcial; ambos rebajan un «completed»).
       if (stopReason === "completed") {
         if (timedOut) stopReason = "timeout";
-        else if (args.signal?.aborted) stopReason = "stopped";
+        else if (args.signal?.aborted || loopCut) stopReason = "stopped";
       }
       const totalMs = Date.now() - tStart;
       const ttftMs = firstTokenAt === null ? null : firstTokenAt - tStart;
