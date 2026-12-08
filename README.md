@@ -149,7 +149,7 @@ reminders, calendar and contact import and export in .ics and
 (dictation and read-aloud), deep research with its saved
 reports and the built-in guide.
 
-At the last verified milestone (the CI run on the current tip of this repository, run 47726708441 on ae6220e5), the test battery passed with no failures, with the same counts on Windows and on Linux: 550 test files passing and 19 skipped; 10926 tests passing, 8 expected failures and 155 skipped (the suites that need the house's own model files declare their skip by name).
+At the last verified milestone (the CI run on the current tip of this repository, run 47989044363 on e7baddb7), the test battery passed with no failures, on Windows and on Linux: 569 test files passing and 19 skipped; 11195 tests passing on Linux and 11190 on Windows, 8 expected failures and 155 (Linux) to 160 (Windows) skipped (the suites that need the house's own model files declare their skip by name).
 
 The public CI runs the full battery, on Windows and on Linux,
 on what this repository ships: the suites that need the house's own model files
@@ -165,7 +165,7 @@ better.
 NIDO also lives on Android, with the same promise: fully
 offline, private, no accounts. Get the current Android
 release,
-[v0.1.140-alpha](https://github.com/Nido007-cmyk/Nido/releases/tag/v0.1.140-alpha),
+[v0.1.141-alpha](https://github.com/Nido007-cmyk/Nido/releases/tag/v0.1.141-alpha),
 from the mobile repository.
 
 ## Build from source
