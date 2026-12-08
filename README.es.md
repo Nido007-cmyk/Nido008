@@ -166,7 +166,7 @@ programadas, la biblioteca de documentos, la voz en el
 dispositivo (dictado y lectura en voz alta), la investigación
 profunda con sus informes guardados y la guía integrada.
 
-En el último hito verificado (la corrida de CI sobre la punta actual de este repositorio, corrida 47726708441 sobre ae6220e5), la batería de pruebas pasó sin ningún fallo, con las mismas cifras en Windows y en Linux: 550 ficheros en verde y 19 saltados; 10926 pruebas en verde, 8 fallos esperados y 155 saltadas (las suites que necesitan los archivos de modelos de la casa declaran su salto por su nombre).
+En el último hito verificado (la corrida de CI sobre la punta actual de este repositorio, corrida 47989044363 sobre e7baddb7), la batería de pruebas pasó sin ningún fallo, en Windows y en Linux: 569 ficheros en verde y 19 saltados; 11195 pruebas en verde en Linux y 11190 en Windows, 8 fallos esperados y 155 (Linux) a 160 (Windows) saltadas (las suites que necesitan los archivos de modelos de la casa declaran su salto por su nombre).
 
 La CI pública corre la batería entera, en Windows y en Linux,
 sobre lo que este repositorio publica: las suites que necesitan los archivos
@@ -183,7 +183,7 @@ mejoró.
 NIDO también vive en Android, con la misma promesa: todo
 fuera de línea, privado, sin cuentas. Consigue la release
 actual de Android,
-[v0.1.140-alpha](https://github.com/Nido007-cmyk/Nido/releases/tag/v0.1.140-alpha),
+[v0.1.141-alpha](https://github.com/Nido007-cmyk/Nido/releases/tag/v0.1.141-alpha),
 en el repositorio móvil.
 
 ## Compilar desde la fuente

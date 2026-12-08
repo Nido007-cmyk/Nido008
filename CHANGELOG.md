@@ -4,6 +4,53 @@ All notable changes to NIDO PC are recorded here. Versions are
 early alphas while the app matures; each one promises fewer
 failures than the one before it.
 
+## 0.1.4-alpha (2026-12-07)
+
+The fifth public alpha of NIDO PC for Windows. It is the
+reliability release: four defects found and fixed first in the
+phone app were checked for in PC, found here too, and fixed,
+together with the end of the dependency cleanup the last
+alpha announced.
+
+- **Settings that cannot be read now fail closed** (mobile
+  H-10, owner's decision): if the list of agent tools you
+  turned off cannot be read at unlock, the tools stay off,
+  the settings carry an unconfirmed mark that survives other
+  saves, and Settings offers a "Start with everything off"
+  button that confirms the list only once the save has
+  landed. The warning texts were corrected in English,
+  Spanish and Portuguese.
+- **The message router can no longer stall on one long,
+  strange message**: a family of costly text patterns was
+  censused at 59 places in 16 files, each now carrying the
+  phone app's guard, proven equivalent to the old patterns
+  on 5,670 cases with zero differences, with a permanent
+  regression battery.
+- **Writers that matter now write atomically**: a census of
+  46 write sites found 7 that could leave a file half-written
+  (the imported-pack registry, CrashGuard, the native
+  session, the install diary, the sealed key files, the
+  settings-reset marker and the window state); all of them
+  now write to a temporary file and rename, each proven with
+  a simulated death mid-write.
+- **Answers now remember where they came from**: the
+  provenance of every answer is saved with its message and
+  the badge is repainted when a conversation reopens, and
+  every answer carries the Report button the phone app
+  gained, with its mark saved on this computer. The report
+  opens a pre-addressed draft in your mail app; the app
+  itself sends nothing.
+- **The dependency cleanup is closed**: the nested tar copy
+  that stayed on 7.5.24 under node-gyp is gone from both
+  lock files; what remains open in Dependabot (16 alerts in
+  this repository, all in the development scope, all the
+  same tar line) is the copy the build tools themselves
+  carry, which never enters the installer. The root
+  manifests are at zero and the tar that ships is 8.1.2.
+- The README's Android link now names the current mobile
+  release (v0.1.141-alpha) and its verified CI milestone is
+  recomposed with the run on this release's tree.
+
 ## 0.1.3-alpha (2026-12-06)
 
 The fourth public alpha of NIDO PC for Windows. It is the
