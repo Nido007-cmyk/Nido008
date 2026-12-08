@@ -252,6 +252,7 @@
     "toolsBody": "Turn off any tool you do not want the agent to use. Actions that change something keep asking you first; that cannot be turned off.",
     "toggleLabel": "Allow the agent to use {{tool}}",
     "permsUnreadable": "The agent permissions could not be read. For safety, every tool stays off until they are read: there is no way to know which ones you turned off.",
+    "permsDamaged": "Your settings are damaged: locking and unlocking the vault will not fix it, because the same damaged file is read again. Start with every tool off, and turn the ones you want back on afterwards.",
     "permsPending": "Loading the agent permissions. Until then, every tool is off.",
     "permsStartAllOffHint": "If your settings were damaged, the list of tools you turned off was lost. You can start with every tool off and then turn on the ones you want.",
     "permsStartAllOff": "Start with every tool off",

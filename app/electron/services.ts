@@ -288,6 +288,7 @@ import {
 import {
   getDisabledTools,
   getToolPermissionsState,
+  getToolPermissionsUnreadableKind,
   markToolPermissionsPending,
   markToolPermissionsUnreadable,
   setDisabledTools,
@@ -3590,6 +3591,11 @@ export async function installServices(): Promise<void> {
     // leería como «todo encendido».
     disabledTools: session ? getDisabledTools() : [],
     disabledToolsState: session ? getToolPermissionsState() : "pending",
+    // Espejo de H-3 del móvil: el tipo del bloqueo cuando la
+    // lista es ilegible («damaged» / «transient»), para que la
+    // tarjeta de permisos enseñe el texto que toca: con daño,
+    // bloquear y desbloquear no lo arregla y el texto lo dice.
+    disabledToolsUnreadableKind: session ? getToolPermissionsUnreadableKind() : null,
     customSystemPrompt: session ? await getCustomSystemPrompt().catch(() => "") : "",
     // AJ-breve (AJ-2/AJ-3/AJ-4): el aviso de ajustes
     // restablecidos, el tope de tokens y la bandera del
