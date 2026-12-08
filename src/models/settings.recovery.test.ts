@@ -129,14 +129,23 @@ describe("G-6 · las degradaciones silenciosas dejan su marcador (curas de la au
   });
 
   it("G-6b: si la comprobación de existencia muere con el fichero presente, no se lee como fresco", async () => {
+    // Sucesión de H-1 (espejo de la cura del móvil, su PR #485):
+    // esta prueba fijaba antes el marcador también en este caso.
+    // El razonamiento de G-6 era que pasar por fresco dejaría que
+    // una mutación posterior sobrescribiera el fichero real con
+    // defaults sin rastro, y el marcador era el rastro. La cura de
+    // H-1 cierra ese peligro de forma más fuerte: con la lectura
+    // muerta por E/S (salud «io», el contenido no se juzgó) la
+    // mutación aborta sin escribir, así que el fichero no se puede
+    // pisar y el marcador sobra — y mentiría: afirmaría un daño que
+    // no se sabe si existe. Lo servido no cambia: defaults
+    // degradados, falla cerrado, nunca «fresco». La batería de
+    // H-1 (settings.ioFailure.test.ts) fija el aborto de la
+    // mutación.
     fx.files.set(SETTINGS, JSON.stringify({ activeModelId: { llm: "m1" } }));
     fx.knobs.failInfo = true;
-    // Sirve los defaults (no pudo comprobar el fichero),
-    // pero con su marcador: pasar por fresco dejaría que
-    // una mutación posterior sobrescribiera el fichero
-    // real con defaults sin dejar rastro.
     expect(await getActiveModelId("llm")).toBeNull();
     fx.knobs.failInfo = false;
-    expect(fx.files.has(MARKER)).toBe(true);
+    expect(fx.files.has(MARKER)).toBe(false);
   });
 });

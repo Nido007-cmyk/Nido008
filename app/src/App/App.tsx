@@ -488,6 +488,8 @@ interface Boot {
   disabledTools?: string[];
   /** Espejo de H-10: el estado de los permisos del agente en la foto. */
   disabledToolsState?: "pending" | "loaded" | "unreadable";
+  /** Espejo de H-3: el tipo del bloqueo si la lista es ilegible. */
+  disabledToolsUnreadableKind?: "damaged" | "transient" | null;
   personality?: string | null;
   customSystemPrompt?: string;
   // AJ-1: la foto de la sección Emergencia (null sin sesión):
@@ -9110,7 +9112,21 @@ function SettingsView({
                   </p>
                   {permState === "unreadable" && (
                     <>
-                      <p>{lookup(s, "agentPermissions", "permsStartAllOffHint")}</p>
+                      {/* Espejo de H-3 del móvil: con el bloqueo
+                          por daño, el texto dice que bloquear y
+                          desbloquear no lo arregla (se vuelve a
+                          leer el mismo fichero) y apunta a la
+                          salida; con el pasajero se conserva la
+                          pista de siempre. */}
+                      <p>
+                        {lookup(
+                          s,
+                          "agentPermissions",
+                          boot.disabledToolsUnreadableKind === "damaged"
+                            ? "permsDamaged"
+                            : "permsStartAllOffHint",
+                        )}
+                      </p>
                       <button
                         type="button"
                         className="btn"

@@ -252,6 +252,7 @@
     "toolsBody": "Desligue qualquer ferramenta que você não queira que o agente use. Ações que mudam algo continuam perguntando antes; isso não pode ser desligado.",
     "toggleLabel": "Permitir que o agente use {{tool}}",
     "permsUnreadable": "Não foi possível ler as permissões do agente. Por segurança, todas as ferramentas ficam desligadas até que sejam lidas: não há como saber quais você desligou.",
+    "permsDamaged": "Suas configurações estão danificadas: bloquear e desbloquear o cofre não resolve, porque ele volta a ler o mesmo arquivo danificado. Comece com todas as ferramentas desligadas e ligue depois as que você quiser.",
     "permsPending": "Carregando as permissões do agente. Enquanto isso, todas as ferramentas estão desligadas.",
     "permsStartAllOffHint": "Se suas configurações foram danificadas, a lista de ferramentas que você desligou se perdeu. Você pode começar com todas desligadas e depois ligar as que quiser.",
     "permsStartAllOff": "Começar com todas desligadas",

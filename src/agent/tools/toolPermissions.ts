@@ -28,8 +28,23 @@ export type ToolPermissionsState = "pending" | "loaded" | "unreadable";
 /** Por qué una herramienta cuenta como apagada (para el texto que se muestra). */
 export type ToolOffReason = "user" | "pending" | "unreadable";
 
+/**
+ * Espejo de H-3 del móvil (su PR #485): el tipo de bloqueo cuando
+ * la lista no se pudo leer. «damaged»: los ajustes están dañados
+ * o la marca de «sin confirmar» quedó escrita en el fichero;
+ * bloquear y desbloquear lee lo mismo, así que los textos no
+ * ofrecen ese reintento y apuntan a la única salida (empezar con
+ * todas apagadas). «transient»: la lectura murió por un fallo
+ * pasajero de E/S sin juzgar el fichero; un nuevo desbloqueo sí
+ * puede salir del bloqueo. Lo anota getDisabledToolNames
+ * (settings) en la lectura que falla, y este módulo lo recoge
+ * cuando la lista se marca ilegible.
+ */
+export type ToolPermissionsUnreadableKind = "damaged" | "transient";
+
 let disabled = new Set<string>();
 let state: ToolPermissionsState = "pending";
+let unreadableKind: ToolPermissionsUnreadableKind | null = null;
 const listeners = new Set<() => void>();
 
 function notify(): void {
@@ -84,6 +99,19 @@ export function markToolPermissionsUnreadable(): void {
 }
 
 /**
+ * Anota el tipo de bloqueo de la última lectura fallida de la lista
+ * (lo llama getDisabledToolNames, en settings, justo antes de fallar).
+ */
+export function noteToolPermissionsBlockKind(kind: ToolPermissionsUnreadableKind): void {
+  unreadableKind = kind;
+}
+
+/** El tipo de bloqueo vigente, o null si la lista se leyó o no se sabe. */
+export function getToolPermissionsUnreadableKind(): ToolPermissionsUnreadableKind | null {
+  return state === "unreadable" ? unreadableKind : null;
+}
+
+/**
  * Adaptación de PC (el móvil no tiene bloqueo de bóveda y PC sí): al
  * bloquear, el conjunto se vacía y el estado vuelve a «pending» — nada
  * cuenta como leído en la sesión que viene, y la siguiente hidratación
@@ -101,6 +129,7 @@ export function markToolPermissionsPending(): void {
 export function resetToolPermissionsForTests(): void {
   disabled = new Set();
   state = "pending";
+  unreadableKind = null;
   listeners.clear();
 }
 
