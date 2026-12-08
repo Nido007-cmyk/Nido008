@@ -107,6 +107,7 @@ import {
 } from "./memoryLadder.js";
 import { recordInferenceEvent, type TelemetryStopReason } from "./telemetry.js";
 import { findRepetitionLoop, trimRepetitionLoop } from "./repetitionGuard.js";
+import { trimToCompleteSentences } from "./completeSentences.js";
 
 export type { ChatMessageInput, SamplingPresetName };
 
@@ -221,6 +222,17 @@ class LlamaEngineFacade {
   private nativeSessionCrossed = false;
   /** Generaciones llamadas y aún no asentadas (la marca de sesión cierra con la última). */
   private generationsInLine = 0;
+
+  /**
+   * Paridad con el móvil (lastCut, 0.1.92): ¿la última generación
+   * se detuvo por el TOPE de tokens? El hecho lo da la librería
+   * (stopReason «maxTokens»); la cuenta del tokenizador sobre el
+   * texto asentado es solo el respaldo. Para la nota de la pantalla.
+   */
+  private lastHitLimit = false;
+  get lastCut(): boolean {
+    return this.lastHitLimit;
+  }
 
   /** El prompt de la última generación, o null si aún no hubo ninguna. */
   get lastPromptSent(): string | null {
@@ -742,6 +754,13 @@ class LlamaEngineFacade {
       if (!loopCut) args.onToken?.(chunk);
     };
     let settled = "";
+    // El veredicto de parada de la librería (promptWithMeta /
+    // generateCompletionWithMeta), o null si la vía no lo dio.
+    let libStopReason: string | null = null;
+    const onStop = (reason: string) => {
+      libStopReason = reason;
+    };
+    this.lastHitLimit = false;
     try {
       const grammar = await this.grammarFor(args.responseFormat);
       const sequence = this.context.getSequence();
@@ -754,6 +773,7 @@ class LlamaEngineFacade {
             grammar,
             signal: controller.signal,
             onToken,
+            onStop,
             streamed: () => streamed,
           });
         } else if (args.prompt !== undefined) {
@@ -764,6 +784,7 @@ class LlamaEngineFacade {
             grammar,
             signal: controller.signal,
             onToken,
+            onStop,
             streamed: () => streamed,
           });
         } else {
@@ -792,6 +813,28 @@ class LlamaEngineFacade {
       // generación (m-78 del móvil: un texto que termina solo y
       // «parece» repetido no se toca).
       if (loopCut && guardLoops && settled.length > 0) settled = trimRepetitionLoop(settled);
+      // Nunca enseñar una frase cortada (completeSentences del
+      // móvil, tanda 8 + M-39): si la generación se cortó — tope de
+      // tokens, plazo, parada del usuario o bucle — y el texto no
+      // cierra frase, se asienta hasta la última frase completa.
+      // Sin corte no se toca nada; la salida estructurada, nunca.
+      if (stopReason !== "error" && settled.length > 0) {
+        let hitLimit: boolean;
+        if (libStopReason !== null) {
+          hitLimit = libStopReason === "maxTokens";
+        } else {
+          let n = 0;
+          try {
+            n = this.countTokens(settled);
+          } catch {
+            n = 0;
+          }
+          hitLimit = args.nPredict !== undefined && args.nPredict > 0 && n >= args.nPredict;
+        }
+        this.lastHitLimit = hitLimit;
+        const wasCut = hitLimit || timedOut || loopCut || args.signal?.aborted === true;
+        if (guardLoops) settled = trimToCompleteSentences(settled, wasCut);
+      }
       if (this.inFlight === controller) this.inFlight = null;
       // El asiento, en la forma del móvil: el stopReason se
       // resuelve antes de asentar (el plazo si el
@@ -880,6 +923,7 @@ class LlamaEngineFacade {
       grammar?: LlamaGrammar;
       signal: AbortSignal;
       onToken: (chunk: string) => void;
+      onStop?: (reason: string) => void;
       streamed: () => string;
     },
   ): Promise<string> {
@@ -906,7 +950,7 @@ class LlamaEngineFacade {
       );
     }
     try {
-      return await session.prompt(lastUser.content, {
+      const promptOpts = {
         maxTokens: args.nPredict,
         temperature: opts.temperature,
         minP: opts.minP,
@@ -914,7 +958,16 @@ class LlamaEngineFacade {
         grammar: opts.grammar,
         signal: opts.signal,
         onTextChunk: opts.onToken,
-      });
+      };
+      // Con meta cuando la librería la ofrece: su stopReason dice si
+      // la respuesta llegó al tope (la forma de generationCut.ts del
+      // móvil: el hecho lo da el motor, no una cuenta).
+      if (typeof session.promptWithMeta === "function") {
+        const meta = await session.promptWithMeta(lastUser.content, promptOpts);
+        opts.onStop?.(meta.stopReason);
+        return meta.responseText;
+      }
+      return await session.prompt(lastUser.content, promptOpts);
     } catch (err) {
       // A-U6 (F-2): al abortar manda el parcial acumulado. El
       // historial de la sesión nunca contiene la respuesta en
@@ -938,12 +991,13 @@ class LlamaEngineFacade {
       grammar?: LlamaGrammar;
       signal: AbortSignal;
       onToken: (chunk: string) => void;
+      onStop?: (reason: string) => void;
       streamed: () => string;
     },
   ): Promise<string> {
     const completion = new LlamaCompletion({ contextSequence: sequence });
     try {
-      return await completion.generateCompletion(args.prompt ?? "", {
+      const completionOpts = {
         maxTokens: args.nPredict,
         temperature: opts.temperature,
         minP: opts.minP,
@@ -951,7 +1005,13 @@ class LlamaEngineFacade {
         grammar: opts.grammar,
         signal: opts.signal,
         onTextChunk: opts.onToken,
-      });
+      };
+      if (typeof completion.generateCompletionWithMeta === "function") {
+        const meta = await completion.generateCompletionWithMeta(args.prompt ?? "", completionOpts);
+        opts.onStop?.(meta.metadata.stopReason);
+        return meta.response;
+      }
+      return await completion.generateCompletion(args.prompt ?? "", completionOpts);
     } catch (err) {
       // A-U6 (F-3): la vía sin plantilla devolvía la cadena
       // vacía por construcción ante cualquier aborto; resuelve
