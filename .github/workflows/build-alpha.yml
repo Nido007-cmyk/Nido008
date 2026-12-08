@@ -61,7 +61,7 @@ jobs:
       - name: Upload to a draft release
         shell: bash
         env:
-          GH_TOKEN: <redacted>
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           cd app/release
