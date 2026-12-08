@@ -1323,6 +1323,7 @@ function VaultGate({
         <input
           type={showPw ? "text" : "password"}
           value={password}
+          aria-label={P("vaultPassword")}
           placeholder={P("vaultPassword")}
           onChange={(e) => setPassword(e.target.value)}
           onKeyDown={(e) => {
@@ -1334,6 +1335,7 @@ function VaultGate({
           <input
             type={showPw ? "text" : "password"}
             value={password2}
+            aria-label={P("vaultPasswordConfirm")}
             placeholder={P("vaultPasswordConfirm")}
             onChange={(e) => setPassword2(e.target.value)}
             onKeyDown={(e) => {
@@ -2406,10 +2408,17 @@ function GlobalSearch({
   const convOf = (id: string) => boot.conversations.find((c) => c.id === id);
   return (
     <div className="palette-veil" onClick={close}>
-      <div className="palette" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="palette"
+        role="dialog"
+        aria-modal="true"
+        aria-label={P("searchPlaceholder")}
+        onClick={(e) => e.stopPropagation()}
+      >
         <input
           autoFocus
           value={query}
+          aria-label={P("searchPlaceholder")}
           placeholder={P("searchPlaceholder")}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -2476,7 +2485,13 @@ function ShortcutSheet({
   const rows = shortcutSheetRows(sendOnEnter);
   return (
     <div className="palette-veil" onClick={close}>
-      <div className="shortcut-sheet" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="shortcut-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={P("shortcutsTitle")}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="shortcut-sheet-head">
           <h3>{P("shortcutsTitle")}</h3>
           <button className="shortcut-sheet-close" onClick={close} aria-label={P("findClose")}>
@@ -3666,6 +3681,7 @@ function AnswerEditor({
     <div className="edit-answer-box">
       <textarea
         autoFocus
+        aria-label={P("editAnswer")}
         value={draft}
         rows={Math.min(12, Math.max(3, draft.split("\n").length + 1))}
         onChange={(e) => setDraft(e.target.value)}
@@ -5004,6 +5020,7 @@ function ChatView({
               <input
                 ref={findInputRef}
                 value={findQuery}
+                aria-label={P("findPlaceholder")}
                 placeholder={P("findPlaceholder")}
                 onChange={(e) => {
                   setFindQuery(e.target.value);
@@ -5053,6 +5070,7 @@ function ChatView({
               rows={1}
               value={draft}
               data-composer="true"
+              aria-label={C("inputPlaceholder")}
               placeholder={C("inputPlaceholder")}
               onChange={(e) => setDraft(e.target.value)}
               onPaste={handlePaste}
@@ -5367,6 +5385,7 @@ function ResearchPlanPanel({
       <div className="research-plan-add">
         <input
           value={extra}
+          aria-label={P("researchPlanAddPlaceholder")}
           placeholder={P("researchPlanAddPlaceholder")}
           onChange={(e) => setExtra(e.target.value)}
           onKeyDown={(e) => {
@@ -11232,9 +11251,18 @@ function Palette({
   const idx = Math.min(active, Math.max(0, items.length - 1));
   return (
     <div className="palette-veil" onClick={close}>
-      <div className="palette" ref={paletteRef} onKeyDown={onPaletteKeyDown} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="palette"
+        ref={paletteRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={P("palettePlaceholder")}
+        onKeyDown={onPaletteKeyDown}
+        onClick={(e) => e.stopPropagation()}
+      >
         <input
           autoFocus
+          aria-label={P("palettePlaceholder")}
           placeholder={P("palettePlaceholder")}
           value={query}
           onChange={(e) => { setQuery(e.target.value); setActive(0); }}

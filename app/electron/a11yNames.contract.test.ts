@@ -43,14 +43,14 @@
  *     entera y las asociaciones de Emergencias, la
  *     forma buena que la migración extiende.
  *   · El techo global: los controles sin nombre fuera
- *     de patrón en App.tsx quedan fijados en los 8 de
- *     hoy (el compositor, la paleta, la búsqueda
- *     global, el plan de investigación, el editor de
- *     respuesta, el buscador de contactos según
- *     contenedor y las dos contraseñas de la puerta).
- *     Bajar el techo es una decisión nombrada que
- *     actualiza este caso; que la clase crezca por
- *     otra puerta es el fallo que esta guarda caza.
+ *     de patrón en App.tsx. Eran 8 (el compositor, la
+ *     paleta, la búsqueda global, el plan de
+ *     investigación, el editor de respuesta, el buscador
+ *     según contenedor y las dos contraseñas de la
+ *     puerta); la revisión senior del 2026-12-08 les dio
+ *     aria-label a los 8 y el techo bajó a 0. Que la
+ *     clase reaparezca por cualquier puerta es el fallo
+ *     que esta guarda caza.
  *   · La guarda de duplicados: ningún `id` de control
  *     se repite en el fichero, la propiedad que hace
  *     seguros los ids literales de la forma B1.
@@ -248,9 +248,9 @@ describe("F-25 · patrones B y C: los rótulos asociados, por superficie", () =>
     expect(unnamedInPattern(reg, appHtmlFors)).toEqual([]);
   });
 
-  it("techo global · los sin nombre fuera de patrón quedan fijados en 8", () => {
+  it("techo global · ningún control sin nombre fuera de patrón (techo bajado de 8 a 0)", () => {
     const loose = scanControls(appSrc, appHtmlFors).filter((c) => !c.inPattern && !c.named);
-    expect(loose.map((c) => c.desc)).toHaveLength(8);
+    expect(loose.map((c) => c.desc)).toEqual([]);
   });
 
   it("guarda de duplicados · ningún id de control se repite en App.tsx", () => {
