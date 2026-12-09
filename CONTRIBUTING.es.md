@@ -95,3 +95,17 @@ cierra con esta lista antes de crear su etiqueta:
 - [ ] Revisión de `electron-builder` (DEP-5): en cuanto exista
   una versión 27 estable compatible con esta app, revisar la
   salida de la cadena del instalador desde 27.0.0-alpha.16.
+- [ ] Cara pública, tras publicar (el mismo día, cada repo por
+  pull request): la insignia, el texto de portada, el nombre del
+  instalador y su SHA-256 en `README.md` y `README.es.md` del
+  repositorio público; el nombre del instalador, el enlace a su
+  release y su SHA-256 en el README de la rama viva de
+  nido-pc-dev; el enlace a la release del PC en los README
+  del móvil; y «la versión actual» del PC en la portada de la web
+  (`salvorapacks-site/index.html`). Cada huella se copia del
+  `.sha256` de la propia release, nunca de memoria. El barrido de
+  cierre es `scripts/check-public-face.mjs` del repositorio del
+  móvil (su `AGENTS.md`, «Tras la release», tiene la orden exacta),
+  y tiene que pasar. Sin este paso, la v0.1.3-alpha y la
+  v0.1.4-alpha salieron con los README anunciando todavía la v0.1.2
+  y su huella.

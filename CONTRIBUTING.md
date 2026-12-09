@@ -89,3 +89,17 @@ with this checklist before its tag is created:
 - [ ] `electron-builder` review (DEP-5): as soon as a stable 27
   release compatible with this app exists, review moving the
   installer toolchain off 27.0.0-alpha.16.
+- [ ] Public face, after publishing (the same day, each repo by
+  pull request): the badge, the cover text, the installer name
+  and its SHA-256 in `README.md` and `README.es.md` of the public
+  repository; the installer name, its release link and its
+  SHA-256 in the README of nido-pc-dev's live branch; the link
+  to the PC release in the mobile READMEs;
+  and "the current version" of PC on the website's front page
+  (`salvorapacks-site/index.html`). Every fingerprint is copied
+  from the release's own `.sha256` file, never from memory. The
+  closing check is `scripts/check-public-face.mjs` in the mobile
+  repository (its `AGENTS.md`, "After the release", has the exact
+  command); it must pass. Without this step, v0.1.3-alpha and
+  v0.1.4-alpha shipped while the READMEs still announced v0.1.2
+  and its fingerprint.
