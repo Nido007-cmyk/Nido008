@@ -92,7 +92,9 @@ with this checklist before its tag is created:
 - [ ] Public face, after publishing (the same day, each repo by
   pull request): the badge, the cover text, the installer name
   and its SHA-256 in `README.md` and `README.es.md` of the public
-  repository; the link to the PC release in the mobile READMEs;
+  repository; the installer name, its release link and its
+  SHA-256 in the README of nido-pc-dev's live branch; the link
+  to the PC release in the mobile READMEs;
   and "the current version" of PC on the website's front page
   (`salvorapacks-site/index.html`). Every fingerprint is copied
   from the release's own `.sha256` file, never from memory. The

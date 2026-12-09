@@ -98,7 +98,9 @@ cierra con esta lista antes de crear su etiqueta:
 - [ ] Cara pública, tras publicar (el mismo día, cada repo por
   pull request): la insignia, el texto de portada, el nombre del
   instalador y su SHA-256 en `README.md` y `README.es.md` del
-  repositorio público; el enlace a la release del PC en los README
+  repositorio público; el nombre del instalador, el enlace a su
+  release y su SHA-256 en el README de la rama viva de
+  nido-pc-dev; el enlace a la release del PC en los README
   del móvil; y «la versión actual» del PC en la portada de la web
   (`salvorapacks-site/index.html`). Cada huella se copia del
   `.sha256` de la propia release, nunca de memoria. El barrido de
