@@ -270,3 +270,10 @@ describe("R2 — integration: synthesis -> footnote render path", () => {
     expect(displayed).not.toContain("[9]");
   });
 });
+
+describe("renumberPerspectiveCitations · el código citado no se renumera (auditoría del PC, 2026-12-09)", () => {
+  it("renumera las citas de la prosa y deja los índices del código", () => {
+    const answer = "Usa `lista[1]` así [1]:\n```py\nx = m[2]\n```\nVer [2].";
+    expect(renumberPerspectiveCitations(answer, 4, 2)).toBe("Usa `lista[1]` así [5]:\n```py\nx = m[2]\n```\nVer [6].");
+  });
+});

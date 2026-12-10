@@ -44,6 +44,7 @@ import { startListening, stopListening } from "../../../src/voice/voiceInput.js"
 import { speakText, stopSpeaking } from "../../../src/voice/tts.js";
 import { CPR_GUIDE } from "../../../src/cpr/cprCoach.js";
 import { defaultLangForLocale } from "../../../src/i18n/defaultLang.js";
+import { presentAnswer } from "../../../src/services/answerFormat.js";
 import { summarizeProvenance, type SentenceProvenance } from "../../../src/rag/provenance.js";
 import { isEmergencyText } from "../../../src/routing/emergencyGate.js";
 import { resolveShortcut, shortcutSheetRows } from "../../../src/desktop/atajos.js";
@@ -3574,7 +3575,7 @@ const TurnRow = React.memo(function TurnRow({
         !(t.text.trim() === "" &&
           ((t.warnings ?? []).includes("no-generate-step:no-model-available") ||
             (t.warnings ?? []).includes("context-overflow") ||
-            t.stopped === true)) && <div className="bubble">{styleText ?? t.text}</div>
+            t.stopped === true)) && <div className="bubble">{presentAnswer(styleText ?? t.text, t.sources?.length)}</div>
       )}
       {!editing && provSummary !== "" && <div className="provenance-line">{provSummary}</div>}
       <div className="meta-row">
