@@ -88,7 +88,21 @@ with this checklist before its tag is created:
   update source exists.
 - [ ] `electron-builder` review (DEP-5): as soon as a stable 27
   release compatible with this app exists, review moving the
-  installer toolchain off 27.0.0-alpha.16.
+  installer toolchain off 27.0.0-alpha.17 (the pin in
+  `app/package.json`).
+- [ ] Embedding-compatibility gate: if the version changes the
+  `node-llama-cpp` pin (exact, the same in `package.json` and
+  `app/package.json`), capture the fixed probe set
+  (`src/rag/embeddingProbes.json`) twice with the same model
+  file and prefix, once with the current engine and once with
+  the candidate: `npm run embed:probes -- <model.gguf> <out.json>`
+  (`--prefix "passage: "` for multilingual-e5). Then
+  `npm run verify:embedding-compat -- <current.json> <candidate.json>`
+  must exit 0 (every probe's cosine ≥ 0.99988,
+  `src/rag/embeddingCompat.ts`). Below the floor the engine does
+  not ship, or the packs are re-embedded first. Dependabot never
+  proposes `node-llama-cpp`: an engine bump is a manual pull
+  request that carries the gate's output.
 - [ ] Public face, after publishing (the same day, each repo by
   pull request): the badge, the cover text, the installer name
   and its SHA-256 in `README.md` and `README.es.md` of the public

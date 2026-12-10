@@ -94,7 +94,22 @@ cierra con esta lista antes de crear su etiqueta:
   no exista fuente de actualización.
 - [ ] Revisión de `electron-builder` (DEP-5): en cuanto exista
   una versión 27 estable compatible con esta app, revisar la
-  salida de la cadena del instalador desde 27.0.0-alpha.16.
+  salida de la cadena del instalador desde 27.0.0-alpha.17 (el
+  pin de `app/package.json`).
+- [ ] Puerta de compatibilidad de embeddings: si la versión
+  cambia el pin de `node-llama-cpp` (exacto, el mismo en
+  `package.json` y `app/package.json`), capturar el conjunto
+  sonda fijo (`src/rag/embeddingProbes.json`) dos veces con el
+  mismo fichero de modelo y el mismo prefijo, una con el motor
+  vigente y otra con el candidato:
+  `npm run embed:probes -- <modelo.gguf> <salida.json>`
+  (`--prefix "passage: "` para multilingual-e5). Después
+  `npm run verify:embedding-compat -- <vigente.json> <candidato.json>`
+  tiene que salir con 0 (el coseno de cada sonda ≥ 0.99988,
+  `src/rag/embeddingCompat.ts`). Por debajo del suelo el motor no
+  se publica, o los paquetes se re-incrustan antes. Dependabot
+  nunca propone `node-llama-cpp`: una subida del motor es un
+  pull request manual que lleva la salida de la puerta.
 - [ ] Cara pública, tras publicar (el mismo día, cada repo por
   pull request): la insignia, el texto de portada, el nombre del
   instalador y su SHA-256 en `README.md` y `README.es.md` del
