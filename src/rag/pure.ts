@@ -230,6 +230,36 @@ const LEXICAL_LANG_HINTS: Record<LexicalLang, Set<string>> = {
 };
 
 /**
+ * Terminaciones que solo existen en portugués (-ção/-ções/-ões),
+ * buscadas en el texto CRUDO, antes de plegar tildes: «ç» y «õ» no
+ * existen en la ortografía del español ni del inglés, así que la
+ * señal es exacta. Una sola palabra así marca el texto como
+ * portugués cuando las palabras pista no dan un veredicto claro: la
+ * trampa es la pregunta PT que empieza con una palabra compartida
+ * («Compare a Revolução Francesa…»), que sin esta señal quedaba sin
+ * idioma. Llega del móvil (#493 y su cura #499, auditoría de su
+ * 0.1.143) en su forma final: la primera forma buscaba las
+ * terminaciones ya plegadas (-cao/-coes/-oes) y robaba textos sin
+ * veredicto (los plurales ingleses en -oes: tomatoes, mosquitoes; el
+ * español «Macao»). El precio de la forma exacta: una pregunta
+ * portuguesa escrita SIN tildes no gana el veredicto por esta señal
+ * — lo dan las palabras pista. Solo decide en textos de hasta 20
+ * palabras: en uno largo las pistas ya dan señal de sobra. Espejo
+ * en grounding.ts (detectTextLang) (los dos detectores comparten pistas y señal).
+ */
+const PT_ENDING_RAW_RE = /(?:ção|ções|ões)$/;
+const PT_ENDING_MAX_WORDS = 20;
+function hasPortugueseEnding(text: string, wordCount: number): boolean {
+  if (wordCount > PT_ENDING_MAX_WORDS) return false;
+  const raw = text
+    .normalize("NFC")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((t) => t.length > 0);
+  return raw.some((w) => w.length >= 5 && PT_ENDING_RAW_RE.test(w));
+}
+
+/**
  * El idioma de un texto para la pata léxica, con los umbrales del
  * juez: menos de 4 tokens, señal débil (<8 % de pistas) o empate
  * es/pt → sin veredicto (null), y sin veredicto no hay disciplina.
@@ -250,7 +280,7 @@ export function detectLexicalLang(text: string): LexicalLang | null {
       second = score;
     }
   }
-  if (bestScore < 0.08 || bestScore - second < 0.03) return null;
+  if (bestScore < 0.08 || bestScore - second < 0.03) return hasPortugueseEnding(text, ws.length) ? "pt" : null;
   return best;
 }
 
@@ -929,8 +959,20 @@ export function fuseRetrievalResults(
   // título queda de respaldo para fragmentos sin docId; en los
   // packs el docId ya incorpora el título (`pack:<id>:<título>`),
   // así que su cupo no cambia.
-  const articleKey = (c: RetrievedChunk): string =>
-    c.docId ? `doc:${c.docId}` : `title:${c.title.trim().toLowerCase()}`;
+  // Un artículo de paquete se cuenta por su título, no por su
+  // documento: el docId de paquete lleva el id del paquete
+  // (`pack:<pack>:<título>`), así que el mismo artículo en dos o
+  // tres paquetes ocupaba hasta dos fuentes POR paquete y echaba
+  // fuera el segundo tema de la pregunta. Llega del móvil (0.1.142):
+  // un artículo da como mucho MAX_CHUNKS_PER_ARTICLE fuentes entre
+  // todos los paquetes juntos. Los documentos propios siguen
+  // contándose por documento.
+  const articleKey = (c: RetrievedChunk): string => {
+    if (c.sourceKind === "pack" || c.docId?.startsWith("pack:")) {
+      return `pack-article:${c.title.trim().replace(/\s+/g, " ").toLowerCase()}`;
+    }
+    return c.docId ? `doc:${c.docId}` : `title:${c.title.trim().toLowerCase()}`;
+  };
   const perArticle = new Map<string, number>();
   const out: RetrievedChunk[] = [];
   for (const c of sorted) {

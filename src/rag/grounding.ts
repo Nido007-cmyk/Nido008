@@ -213,6 +213,36 @@ export function contentStems(text: string): string[] {
     .map((w) => (/^\d/.test(w) ? w : stem(w)));
 }
 
+/**
+ * Terminaciones que solo existen en portugués (-ção/-ções/-ões),
+ * buscadas en el texto CRUDO, antes de plegar tildes: «ç» y «õ» no
+ * existen en la ortografía del español ni del inglés, así que la
+ * señal es exacta. Una sola palabra así marca el texto como
+ * portugués cuando las palabras pista no dan un veredicto claro: la
+ * trampa es la pregunta PT que empieza con una palabra compartida
+ * («Compare a Revolução Francesa…»), que sin esta señal quedaba sin
+ * idioma. Llega del móvil (#493 y su cura #499, auditoría de su
+ * 0.1.143) en su forma final: la primera forma buscaba las
+ * terminaciones ya plegadas (-cao/-coes/-oes) y robaba textos sin
+ * veredicto (los plurales ingleses en -oes: tomatoes, mosquitoes; el
+ * español «Macao»). El precio de la forma exacta: una pregunta
+ * portuguesa escrita SIN tildes no gana el veredicto por esta señal
+ * — lo dan las palabras pista. Solo decide en textos de hasta 20
+ * palabras: en uno largo las pistas ya dan señal de sobra. Espejo
+ * en pure.ts (detectLexicalLang) (los dos detectores comparten pistas y señal).
+ */
+const PT_ENDING_RAW_RE = /(?:ção|ções|ões)$/;
+const PT_ENDING_MAX_WORDS = 20;
+function hasPortugueseEnding(text: string, wordCount: number): boolean {
+  if (wordCount > PT_ENDING_MAX_WORDS) return false;
+  const raw = text
+    .normalize("NFC")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((t) => t.length > 0);
+  return raw.some((w) => w.length >= 5 && PT_ENDING_RAW_RE.test(w));
+}
+
 export function detectTextLang(text: string): GroundingLang | null {
   const ws = words(text);
   if (ws.length < 4) return null;
@@ -230,7 +260,7 @@ export function detectTextLang(text: string): GroundingLang | null {
     }
   }
   // Señal débil o empate (es/pt comparten muchas palabras): sin veredicto.
-  if (bestScore < 0.08 || bestScore - second < 0.03) return null;
+  if (bestScore < 0.08 || bestScore - second < 0.03) return hasPortugueseEnding(text, ws.length) ? "pt" : null;
   return best;
 }
 
