@@ -48,13 +48,16 @@ contra una huella publicada antes de usar nada:
    descarga llana, una comprobación de huella y nada tuyo pegado
    a ella.
 
-La primera alfa está publicada en las Releases de este
-repositorio, y las actualizaciones siguen la misma regla que
-todo lo demás en esta app: la app nunca busca actualizaciones
-por su cuenta. Cuando tú le pidas que mire, lee las releases
-de este repositorio, y cualquier actualización que instales
-viene de aquí y se puede verificar como la primera
-instalación.
+Cada alfa se publica en las Releases de este repositorio, y
+las actualizaciones siguen la misma regla que todo lo demás en
+esta app: la app nunca busca actualizaciones por su cuenta.
+Los instaladores publicados no traen hoy ninguna fuente de
+actualización, así que la app no comprueba nada: «Acerca de»
+lo dice, y las versiones nuevas se instalan a mano desde las
+Releases, verificables como la primera. Si algún día se
+activa una fuente de actualización, la comprobación solo
+correrá cuando tú la pidas y solo leerá las releases de este
+repositorio, y esta página lo dirá antes.
 
 ## Lo que la app no hace nunca
 

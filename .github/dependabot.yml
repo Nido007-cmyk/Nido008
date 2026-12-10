@@ -9,6 +9,14 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # node-llama-cpp es el motor: una subida suya puede cambiar los
+    # números que el mismo modelo de embeddings produce, y los
+    # paquetes oficiales (compartidos con el móvil) se incrustaron con
+    # el motor vigente. Nunca llega por Dependabot: la subida es un PR
+    # manual que pasa la puerta de compatibilidad de embeddings
+    # (CONTRIBUTING, «Releasing»; auditoría del PC, 2026-12-09).
+    ignore:
+      - dependency-name: "node-llama-cpp"
     groups:
       parches-y-menores:
         update-types:
@@ -19,6 +27,14 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # node-llama-cpp es el motor: una subida suya puede cambiar los
+    # números que el mismo modelo de embeddings produce, y los
+    # paquetes oficiales (compartidos con el móvil) se incrustaron con
+    # el motor vigente. Nunca llega por Dependabot: la subida es un PR
+    # manual que pasa la puerta de compatibilidad de embeddings
+    # (CONTRIBUTING, «Releasing»; auditoría del PC, 2026-12-09).
+    ignore:
+      - dependency-name: "node-llama-cpp"
     groups:
       parches-y-menores:
         update-types:

@@ -44,12 +44,15 @@ published hash before anything is used:
    project's releases, under the same rule: a plain download, a
    hash check, nothing about you attached.
 
-The first alpha is published in this repository's Releases,
-and updates follow the same rule as everything else in this
-app: the app never checks for updates on its own. When you
-ask it to look, it reads the releases of this repository, and
-any update you install comes from here and is verifiable like
-the first install.
+Every alpha is published in this repository's Releases, and
+updates follow the same rule as everything else in this app:
+the app never checks for updates on its own. The published
+installers carry no update source today, so the app checks
+nothing at all: About says so, and new versions are installed
+by hand from the Releases, verifiable like the first install.
+If an update source is ever switched on, the check will run
+only when you ask for it and will read only this repository's
+releases, and this page will say so first.
 
 ## What the app never does
 
