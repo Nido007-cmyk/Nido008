@@ -73,7 +73,7 @@ afterAll(async () => {
   setKnowledgeDbDir(null);
   setImportCacheDirProvider(null);
   setCollectionShareHandler(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 const seed = (name: string, content = "{}") => writeFileSync(join(cacheDir, name), content);

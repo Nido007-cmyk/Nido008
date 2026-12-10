@@ -81,7 +81,7 @@ beforeAll(() => {
 
 afterAll(() => {
   setPacksDataDir(null);
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("el registro de importados se escribe atómico", () => {

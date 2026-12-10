@@ -94,7 +94,7 @@ afterAll(async () => {
   await resetDatabase();
   setKnowledgeDbDekProvider(null);
   setKnowledgeDbDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("D-1 · la cita dice la página del fragmento que sostuvo la respuesta", () => {

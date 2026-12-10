@@ -99,7 +99,7 @@ beforeAll(async () => {
 afterAll(() => {
   if (SCENE_OFF) return;
   globalThis.fetch = realFetch;
-  rmSync(harness.userData, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe.skipIf(SCENE_OFF)("A-20 · cargar un modelo escribe el ajuste de activo", () => {

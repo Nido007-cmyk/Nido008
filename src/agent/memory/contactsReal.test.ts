@@ -66,7 +66,7 @@ afterEach(async () => {
   setAppStoreDir(null);
   // I18N-2: la fijación de idioma de los handlers no sale del caso que la puso.
   setHandlerLangForTest(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 const PHONE = "+34 600 123 456";
@@ -224,7 +224,7 @@ describe("E7 paso 4 · agenda de contactos", () => {
     await createContact({ name: "Bruno Díaz", phones: [{ label: "", number: "+34 611 222 333" }] });
     const text = exportVcf(await listContacts());
     await closeDatabase();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     dir = mkdtempSync(join(tmpdir(), "nido-e7vcf-b-"));
     setAppStoreDir(dir);
     const r1 = await importVcf(text, { confirmed: true });

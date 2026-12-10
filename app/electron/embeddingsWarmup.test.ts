@@ -87,7 +87,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   if (SCENE_OFF) return;
-  rmSync(harness.userData, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe.skipIf(SCENE_OFF)("ARRANQUE-1a · el desbloqueo calienta el e5", () => {

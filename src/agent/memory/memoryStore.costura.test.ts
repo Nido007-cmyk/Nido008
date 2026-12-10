@@ -47,7 +47,7 @@ describe("memoryStore · recordatorios con la firma del 0.1.108", () => {
     await closeDatabase();
     setAppStoreDekProvider(null);
     setAppStoreDir(null);
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   it("guarda el ritmo solo si es válido y hay fecha", async () => {

@@ -116,7 +116,7 @@ const tmpRoot = mkdtempSync(join(tmpdir(), "nido-j5-integrity-"));
 setPacksDataDir(tmpRoot);
 afterAll(() => {
   setPacksDataDir(null);
-  rmSync(tmpRoot, { recursive: true, force: true });
+  rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 const corpusDir = join(tmpRoot, "corpus");
@@ -207,7 +207,7 @@ function seedWorld() {
   const w = W();
   w.dbs.clear();
   builtKeys.clear();
-  rmSync(corpusDir, { recursive: true, force: true });
+  rmSync(corpusDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   mkdirSync(corpusDir, { recursive: true });
   // Imported pack: the door's registry is its pin (the real registry
   // file, with the hash of the literal bytes below).

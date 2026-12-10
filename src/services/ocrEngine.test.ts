@@ -51,7 +51,7 @@ beforeAll(() => {
 });
 afterAll(async () => {
   await terminateOcrEngine();
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("el motor de OCR empaquetado", () => {

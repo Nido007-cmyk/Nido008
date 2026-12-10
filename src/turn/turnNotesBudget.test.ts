@@ -83,7 +83,7 @@ afterEach(async () => {
   await dbm.closeDatabase();
   appStore.setAppStoreDekProvider(null);
   appStore.setAppStoreDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("Ronda 16 · el presupuesto de notas del turno no se mueve (H-2)", () => {

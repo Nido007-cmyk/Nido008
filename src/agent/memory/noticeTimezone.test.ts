@@ -144,7 +144,7 @@ describe("Cura 2 de la ronda 4 · la reconciliación re-deriva tras un cambio de
     await closeDatabase();
     setAppStoreDekProvider(null);
     setAppStoreDir(null);
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   it("el único se reubica: armado a las 9:00 de A, tras el cambio suena a las 9:00 de B y la agenda queda corregida con él", async () => {

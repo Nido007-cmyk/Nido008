@@ -115,7 +115,7 @@ afterAll(async () => {
   setKnowledgeDbDir(null);
   _setPdfTextNativeForTests(undefined);
   _setOcrNativeForTests(undefined);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 /** Texto largo de frase periódica: cada trozo de 2000 cae en la misma fase. */

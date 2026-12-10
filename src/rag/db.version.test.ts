@@ -238,7 +238,7 @@ describe("ronda 15 · la marca de completitud sobre la base heredada", () => {
   }
 
   afterEach(() => {
-    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   it("con una colección heredada a medias, la apertura la marca 0 y el resolvedor la retira", async () => {

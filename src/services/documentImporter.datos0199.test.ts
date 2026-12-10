@@ -60,7 +60,7 @@ afterAll(async () => {
   await resetDatabase();
   setKnowledgeDbDekProvider(null);
   setKnowledgeDbDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("m-62: sin tamaño del selector, la cota actúa ANTES de leer", () => {

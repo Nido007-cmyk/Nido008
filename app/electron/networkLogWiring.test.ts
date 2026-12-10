@@ -311,9 +311,9 @@ beforeAll(async () => {
 afterAll(async () => {
   globalThis.fetch = realFetch;
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  rmSync(harness.userData, { recursive: true, force: true });
-  rmSync(harness.resourcesDir, { recursive: true, force: true });
-  rmSync(packsRoot, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  rmSync(harness.resourcesDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  rmSync(packsRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 // ---------------------------------------------------------------------

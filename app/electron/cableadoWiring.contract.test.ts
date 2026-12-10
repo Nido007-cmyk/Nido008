@@ -94,7 +94,7 @@ vi.mock("../../src/security/vaultWipe.ts", async (importOriginal) => {
         if (harness.sabotageWipe && abs === path.join(base, "assets")) {
           throw new Error("sabotaje de la batería: assets no se deja borrar");
         }
-        rmSync(abs, { recursive: true, force: true });
+        rmSync(abs, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
       }),
   };
 });
@@ -167,7 +167,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(() => {
-  rmSync(harness.userData, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 // ---------------------------------------------------------------------------

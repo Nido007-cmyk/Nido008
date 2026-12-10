@@ -245,7 +245,7 @@ afterAll(() => {
   __setNativeVectorsForTest(undefined);
   __setVectorIndexFsForTest(null);
   setPacksDataDir(null);
-  rmSync(tmpRoot, { recursive: true, force: true });
+  rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 const v = (...xs: number[]) => new Uint8Array(new Int8Array(xs).buffer);

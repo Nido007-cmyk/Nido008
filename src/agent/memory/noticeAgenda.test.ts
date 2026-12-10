@@ -97,7 +97,7 @@ afterEach(async () => {
   await closeDatabase();
   setAppStoreDekProvider(null);
   setAppStoreDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 const FUTURE = new Date(2027, 5, 8, 9, 0, 0, 0);

@@ -76,7 +76,7 @@ describe("paridad de salidas · notas", () => {
     await closeDatabase();
     setAppStoreDekProvider(null);
     setAppStoreDir(null);
-    rmSync(notesDir, { recursive: true, force: true });
+    rmSync(notesDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   const EMPTY: Tri = {
@@ -203,7 +203,7 @@ describe("paridad de salidas · memoria y personas", () => {
     await closeDatabase();
     setAppStoreDekProvider(null);
     setAppStoreDir(null);
-    rmSync(memDir, { recursive: true, force: true });
+    rmSync(memDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   const MEM_OK: Record<RouterLang, (c: string) => string> = {
@@ -447,7 +447,7 @@ describe("paridad de salidas · calendario, contactos, teléfono, archivo", () =
     await closeDatabase();
     setAppStoreDekProvider(null);
     setAppStoreDir(null);
-    rmSync(calDir, { recursive: true, force: true });
+    rmSync(calDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   describe("calendario real (E7 paso 2)", () => {

@@ -156,7 +156,7 @@ describe.skipIf(!AGE_ON_PATH)("age: against the official binary", () => {
       const back = ageDecrypt(new Uint8Array(readFileSync(join(dir, "theirs.age"))), theirs);
       expect(Buffer.compare(Buffer.from(back), Buffer.from(pt))).toBe(0);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   });
 });

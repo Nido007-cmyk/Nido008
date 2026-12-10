@@ -38,7 +38,7 @@ beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "nido-e6-pdf-"));
 });
 afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("el motor pdfjs contra PDFs reales", () => {

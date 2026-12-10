@@ -55,7 +55,7 @@ beforeEach(() => {
 
 afterEach(() => {
   handle.db.close();
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 const TUCSON = { name: "Tucson", lat: 32.2217, lon: -110.9265, population: 547673 };

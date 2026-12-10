@@ -252,7 +252,7 @@ describe("E8 paso 6: la carcasa de avisos", () => {
       expect(existsSync(autostartFilePath(home))).toBe(false);
     } finally {
       process.env.HOME = prev;
-      rmSync(home, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   });
 });
@@ -358,7 +358,7 @@ describe("Cura 17 de la ronda 2 · el refuerzo del temporizador reevalúa la bó
     const { setAppStoreDekProvider, setAppStoreDir } = await import("../../src/security/appStore.js");
     setAppStoreDekProvider(null);
     setAppStoreDir(null);
-    rmSync(harness.userData, { recursive: true, force: true });
+    rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   async function fireAndReinforce(id: string, text: string, closeVaultBeforeReinforce: boolean): Promise<string[]> {

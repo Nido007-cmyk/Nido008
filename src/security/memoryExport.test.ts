@@ -79,7 +79,7 @@ afterEach(async () => {
   await dbm.closeDatabase();
   appStore.setAppStoreDekProvider(null);
   appStore.setAppStoreDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 async function seed(): Promise<void> {
@@ -329,7 +329,7 @@ describe.skipIf(!AGE_ON_PATH)("la prueba reina: PC → the official binary", () 
       // And the bytes on disk are the ones this test just opened.
       expect(readFileSync(join(d, "out.json.age")).length).toBe(out.file.length);
     } finally {
-      rmSync(d, { recursive: true, force: true });
+      rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   });
 });

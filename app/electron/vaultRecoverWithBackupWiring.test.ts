@@ -457,8 +457,8 @@ beforeAll(async () => {
 }, 300_000);
 
 afterAll(() => {
-  rmSync(harness.userData, { recursive: true, force: true });
-  rmSync(originBase, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  rmSync(originBase, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("El canal D-1(a) · restaurar con la clave del respaldo sin sesión", () => {

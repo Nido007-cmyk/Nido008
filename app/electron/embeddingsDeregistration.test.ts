@@ -102,7 +102,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   if (SCENE_OFF) return;
-  rmSync(harness.userData, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe.skipIf(SCENE_OFF)("Pieza 3 de la carcasa: el desregistro del proveedor al bloquear (H-EMB-A)", () => {

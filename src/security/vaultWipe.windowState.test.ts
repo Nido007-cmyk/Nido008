@@ -48,7 +48,7 @@ describe("el estado de la ventana está en el censo del borrado total", () => {
       expect(leftovers).toEqual([]);
       expect(readdirSync(base)).toEqual([]);
     } finally {
-      rmSync(base, { recursive: true, force: true });
+      rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   });
 });
