@@ -27,7 +27,105 @@
  *  dos puntos que la cierran. */
 const REFERENCE_HEADING_RE = /^[ \t]*(?:\*\*|__)?(?:references?|sources?)(?:\*\*|__)?[ \t]*:(?:\*\*|__)?/i;
 
+/**
+ * El código que la respuesta cita es texto del código: ni un
+ * marcador de cita vive dentro de él ni sus espacios son
+ * ruido (la sangría de Python, las columnas alineadas). Un
+ * bloque ``` (cerrado, o abierto al final mientras llega) y
+ * un tramo `en línea` se cambian por un marcador privado
+ * antes de cualquier limpieza y vuelven intactos después.
+ * Auditoría del PC (2026-12-09), la misma cura que el
+ * móvil (#504): «`lista[5]`» perdía el índice como
+ * marcador fuera de rango, y la ordenación de espacios
+ * aplanaba la sangría dentro de los bloques — también en
+ * el documento de Prensa, que llama aquí siempre con
+ * conteo (0 sin fuentes: todo índice caía).
+ */
+const CODE_RE = /```[\s\S]*?(?:```|$)|`[^`\n]+`/g;
+const MASK_OPEN = "\uE000";
+const MASK_CLOSE = "\uE001";
+
+/** Aparta el código; `null` si el texto ya trae los caracteres del marcador. */
+export function maskCode(text: string): { masked: string; pieces: string[] } | null {
+  if (text.includes(MASK_OPEN) || text.includes(MASK_CLOSE)) return null;
+  const pieces: string[] = [];
+  const masked = text.replace(CODE_RE, (piece) => {
+    pieces.push(piece);
+    return `${MASK_OPEN}${pieces.length - 1}${MASK_CLOSE}`;
+  });
+  return { masked, pieces };
+}
+
+/** Devuelve a su sitio el código que maskCode apartó. */
+export function unmaskCode(text: string, pieces: string[]): string {
+  return text.replace(/\uE000(\d+)\uE001/g, (_m, i: string) => pieces[Number(i)] ?? "");
+}
+
+/**
+ * Un marcador que repite el de justo antes cae: pegados
+ * («[2] [2]»), a través de un punto («[1]. [1]»), con el
+ * espacio antes del punto («[1] . [1]») o con su propio
+ * punto («[1]. [1].»). Entre los dos solo caben espacios o
+ * tabuladores y como mucho un signo de fin de frase, y los
+ * números tienen que coincidir. Un marcador pegado a una
+ * palabra o a otro corchete («m[1][1]», «arr[2]») es un
+ * índice, no una cita; uno que abre un párrafo nuevo es la
+ * cita de ese párrafo. Llega del móvil (#492, #498), con su
+ * misma batería de casos.
+ */
+function dropRepeatedMarkers(text: string): string {
+  const markers = [...text.matchAll(/\[(\d+)\]/g)].filter((m) => {
+    const before = text[m.index - 1];
+    return before === undefined || !/[\p{L}\p{N}_\]]/u.test(before);
+  });
+  if (markers.length < 2) return text;
+  const drops: Array<[number, number]> = [];
+  let prevNum: string | null = null;
+  let prevEnd = -1;
+  for (const m of markers) {
+    const start = m.index;
+    if (prevNum !== null && m[1] === prevNum) {
+      const gap = text.slice(prevEnd, start);
+      if (/^[ \t]*[.!?]?[ \t]*$/.test(gap)) {
+        let end = start + m[0].length;
+        if (/[.!?]/.test(gap) && /[.!?]/.test(text[end] ?? "")) end += 1;
+        drops.push([start, end]);
+        continue;
+      }
+    }
+    prevNum = m[1]!;
+    prevEnd = start + m[0].length;
+  }
+  if (drops.length === 0) return text;
+  let out = "";
+  let cursor = 0;
+  for (const [a, b] of drops) {
+    out += text.slice(cursor, a);
+    cursor = b;
+  }
+  return out + text.slice(cursor);
+}
+
+/**
+ * Los marcadores que quedan tras el último punto entran en
+ * la frase («…menú [3]. [2]» → «…menú [3][2].»), solo al
+ * final del texto y solo cuando la frase ya acaba en un
+ * marcador. Llega del móvil (#492).
+ */
+function moveTrailingMarkersInside(text: string): string {
+  const m = /(\[\d+\])[ \t]*([.!?])((?:[ \t]*\[\d+\])+)[ \t]*$/.exec(text);
+  if (!m) return text;
+  const moved = m[3]!.replace(/[ \t]/g, "");
+  return text.slice(0, m.index) + m[1] + moved + m[2];
+}
+
 export function cleanCitations(text: string, sourceCount: number | undefined): string {
+  const mask = maskCode(text);
+  const cleaned = cleanProse(mask ? mask.masked : text, sourceCount);
+  return mask ? unmaskCode(cleaned, mask.pieces) : cleaned;
+}
+
+function cleanProse(text: string, sourceCount: number | undefined): string {
   let out = text;
 
   // Paso 1: la lista final de referencias se corta entera.
@@ -61,6 +159,14 @@ export function cleanCitations(text: string, sourceCount: number | undefined): s
       const n = Number(digits);
       return n >= 1 && n <= sourceCount ? whole : "";
     });
+  }
+
+  // Paso 3b (del móvil): con conteo conocido, un marcador
+  // repetido se muestra una vez y los que quedan tras el
+  // último punto entran en la frase.
+  if (sourceCount !== undefined) {
+    out = dropRepeatedMarkers(out);
+    out = moveTrailingMarkersInside(out);
   }
 
   // Paso 4: la ordenación tipográfica de lo que las

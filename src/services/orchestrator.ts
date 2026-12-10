@@ -29,6 +29,7 @@ import {
 } from "./researchPlan.js";
 import { buildResearchReceipt, type ResearchReceipt } from "./researchReport.js";
 import type { RetrievalScope } from "../rag/retrieve.js";
+import { maskCode, unmaskCode } from "./citations.js";
 
 /**
  * El modo de investigación profunda: una cadena de pases
@@ -326,10 +327,15 @@ export function renumberPerspectiveCitations(
   perspectiveChunkCount: number
 ): string {
   if (globalOffset === 0 || perspectiveChunkCount <= 0) return answer;
-  return answer.replace(/\[(\d+)\]/g, (match, digits) => {
+  // Code the answer quotes is never renumbered: «lista[1]» is an
+  // index, not a citation (PC audit 2026-12-09, the masking of
+  // services/citations.ts).
+  const mask = maskCode(answer);
+  const renumbered = (mask ? mask.masked : answer).replace(/\[(\d+)\]/g, (match, digits) => {
     const n = Number(digits);
     return n >= 1 && n <= perspectiveChunkCount ? `[${globalOffset + n}]` : match;
   });
+  return mask ? unmaskCode(renumbered, mask.pieces) : renumbered;
 }
 
 /**
