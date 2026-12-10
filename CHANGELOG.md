@@ -4,6 +4,46 @@ All notable changes to NIDO PC are recorded here. Versions are
 early alphas while the app matures; each one promises fewer
 failures than the one before it.
 
+## 0.1.5-alpha (2026-12-09)
+
+The sixth public alpha of NIDO PC for Windows. It carries the fixes
+of an outside audit of v0.1.4 and brings over the cures the phone
+app had already proven.
+
+- **Answers show their real sources, and only those.** The chat
+  asks the model to cite its sources as [n], but it showed the
+  model's text as written: invented numbers, a literal "[n]" and
+  the reference lists the model sometimes writes to itself all
+  reached the screen. The chat now cleans them like the phone app
+  does, a source marker repeated in an answer shows once, and
+  bullet points the model writes on one line are put on their own
+  lines. Only the display changes; the saved message stays as it
+  was written.
+- **Code in answers stays exactly as written.** The citation
+  cleanup took an index like `list[5]` for a stray marker and
+  flattened indentation inside code blocks; the printable document
+  did the same, and with no sources it dropped every index. Deep
+  research no longer renumbers indexes inside code either.
+- **Portuguese is recognised by its own letters.** A short
+  question in Portuguese that starts with a word Spanish shares
+  ("Compare a Revolução Francesa…") had no language at all; now
+  "ç" and "õ" decide it, as in the phone app, without taking
+  English or Spanish words that only look alike ("tomatoes",
+  "Macao").
+- **One article no longer fills the sources.** The same article
+  in two or three packs counted separately in each and could push
+  the second topic of a question out; now it gives at most two
+  sources across all packs together, as in the phone app.
+- **The AI engine is locked down.** node-llama-cpp is pinned to
+  one exact version, the dependency bot no longer proposes it, and
+  a new embedding-compatibility check must pass before any engine
+  update ships, so the knowledge packs you have keep being read
+  the same way.
+- **The privacy policy says exactly what happens with updates.**
+  The published installers carry no update source, so the app
+  checks for nothing; the policy said that it reads this
+  repository's releases when asked.
+
 ## 0.1.4-alpha (2026-12-07)
 
 The fifth public alpha of NIDO PC for Windows. It is the
