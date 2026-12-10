@@ -39,7 +39,7 @@ import { backupHeaderContext, unwrapBackupKey, type BackupManifest } from "./bac
 const PASS = "contraseña de prueba larga";
 const dirs: string[] = [];
 afterAll(() => {
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 /** Una envoltura v1 como las de antes: scrypt sellado + AES-GCM sin AAD. */

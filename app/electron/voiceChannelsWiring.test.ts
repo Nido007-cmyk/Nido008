@@ -107,7 +107,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(() => {
-  rmSync(harness.userData, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("rondas 6+7 paso 1 · los canales de voz del principal", () => {

@@ -149,7 +149,7 @@ function originalsOf(casa: Casa): Map<string, Buffer> {
 }
 
 afterAll(() => {
-  for (const d of extraDirs) rmSync(d, { recursive: true, force: true });
+  for (const d of extraDirs) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("Cura 2 de la ronda 2 · un corte en la restauración se deshace al arranque (H-10)", () => {

@@ -161,7 +161,7 @@ const tmpRoot = mkdtempSync(join(tmpdir(), "nido-j5-packguides-"));
 setPacksDataDir(tmpRoot);
 afterAll(() => {
   setPacksDataDir(null);
-  rmSync(tmpRoot, { recursive: true, force: true });
+  rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 let vitalEntry: PackCatalogEntry | null = null;

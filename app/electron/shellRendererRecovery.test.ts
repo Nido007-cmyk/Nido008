@@ -234,7 +234,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 harness.userData = mkdtempSync(path.join(tmpdir(), "nido-f24-"));
 afterAll(() => {
-  rmSync(harness.userData, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 /**

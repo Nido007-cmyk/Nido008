@@ -30,7 +30,7 @@ import {
 
 const dirs: string[] = [];
 afterAll(() => {
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 /** Una base con una tabla pequeña viva y una grande borrada: sus páginas quedan libres al final. */

@@ -26,7 +26,7 @@ import { dbPaths, migratePlaintextToEncrypted, openSecureDatabase } from "./secu
 
 const dirs: string[] = [];
 afterAll(() => {
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 const CANARIO = "canario-en-claro-m4-7f3a";

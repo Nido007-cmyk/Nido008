@@ -102,7 +102,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(() => {
-  rmSync(harness.userData, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("E7 paso 6 · los canales de la Agenda", () => {

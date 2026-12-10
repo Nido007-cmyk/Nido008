@@ -20,7 +20,7 @@ import { rawKeySpec, rawOpenEncrypted, rekeyDatabaseFile, verifyEncryptedFile } 
 const dirs: string[] = [];
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("B-5 · la DEK por Buffer", () => {

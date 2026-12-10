@@ -38,7 +38,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setPacksDataDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 /** Un paquete en el formato, con los defectos que el caso pida. */

@@ -213,7 +213,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(() => {
-  rmSync(world.userData, { recursive: true, force: true });
+  rmSync(world.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("Press · la construcción en el principal", () => {

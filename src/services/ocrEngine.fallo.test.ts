@@ -79,7 +79,7 @@ beforeAll(() => {
 afterAll(async () => {
   await terminateOcrEngine();
   setOcrDataDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("H-4 · el worker se expulsa al fallar su creación (ronda 15)", () => {

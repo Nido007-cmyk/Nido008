@@ -41,7 +41,7 @@ afterEach(async () => {
   await closeDatabase();
   setAppStoreDekProvider(null);
   setAppStoreDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 const QUERY = "¿Cómo cruzaban los valles los acueductos?";

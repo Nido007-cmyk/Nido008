@@ -148,7 +148,7 @@ afterAll(async () => {
   setSeamTimeout(null);
   setEngineTimeouts(null);
   await Promise.race([terminateOcrEngine(), new Promise((r) => setTimeout(r, 1_000))]);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("F-18 · la costura: el vigilante de recognizeImageText", () => {

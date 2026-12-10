@@ -54,7 +54,7 @@ afterEach(async () => {
   await closeDatabase();
   setAppStoreDekProvider(null);
   setAppStoreDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 /** Viernes 11 de junio de 2027, 10:00 local: el retorno a la vida. */

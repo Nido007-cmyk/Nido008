@@ -117,7 +117,7 @@ beforeEach(async () => {
   engineScript.calls = 0;
 });
 afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("A-U4 · el importador sin el modelo de búsqueda (forma D, pieza 1)", () => {

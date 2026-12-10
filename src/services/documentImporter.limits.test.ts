@@ -84,7 +84,7 @@ afterAll(async () => {
   setKnowledgeDbDekProvider(null);
   setKnowledgeDbDir(null);
   _setPdfTextNativeForTests(undefined);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("document import limits", () => {

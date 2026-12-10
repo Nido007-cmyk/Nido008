@@ -130,7 +130,7 @@ afterAll(() => {
   stopSessionSpy.mockRestore();
   pushAudioSpy.mockRestore();
   releaseSpeechSpy.mockRestore();
-  rmSync(harness.userData, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("curas 3+4 y hallazgo 23 · la voz vive y muere con la sesión de bóveda", () => {

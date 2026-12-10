@@ -206,7 +206,7 @@ afterAll(async () => {
   setKnowledgeDbDekProvider(null);
   setKnowledgeDbDir(null);
   await terminateOcrEngine();
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("D-13 entero · cero conexiones en la importación completa de cada formato", () => {

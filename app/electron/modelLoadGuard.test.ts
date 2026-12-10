@@ -99,7 +99,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   if (SCENE_OFF) return;
-  rmSync(harness.userData, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe.skipIf(SCENE_OFF)("Pieza 2 de la carcasa: los canales de carga cobran la sesión (H-CARGA-A)", () => {

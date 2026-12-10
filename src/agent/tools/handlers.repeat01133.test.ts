@@ -63,7 +63,7 @@ afterEach(async () => {
   await dbm.closeDatabase();
   appStore.setAppStoreDekProvider(null);
   appStore.setAppStoreDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 const future = () => new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString();

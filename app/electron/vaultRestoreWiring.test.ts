@@ -200,8 +200,8 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(() => {
-  rmSync(harness.userData, { recursive: true, force: true });
-  rmSync(fixtureDir, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  rmSync(fixtureDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("Superficies de bóveda · restaurar por la superficie (S-1)", () => {

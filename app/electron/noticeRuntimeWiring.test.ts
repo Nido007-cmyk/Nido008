@@ -83,7 +83,7 @@ describe("Cura 1 de la ronda 4 · el reloj deja de girar con la bóveda bloquead
   });
 
   afterAll(() => {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   it("el bucle está muerto: el contador de escrituras de la agenda no crece ni al avanzar el tiempo ni al invocar el retorno a la vida otra vez", async () => {
@@ -150,7 +150,7 @@ describe("Cura 5 de la ronda 4 · el refuerzo re-deriva su permiso en el momento
     const appStore = await import("../../src/security/appStore.js");
     appStore.setAppStoreDekProvider(null);
     appStore.setAppStoreDir(null);
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   /** Programa un temporizador, lo hace vencer y devuelve la marca de cargas. */

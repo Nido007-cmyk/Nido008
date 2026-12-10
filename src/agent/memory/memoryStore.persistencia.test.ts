@@ -60,7 +60,7 @@ afterEach(async () => {
   await dbm.closeDatabase();
   appStore.setAppStoreDekProvider(null);
   appStore.setAppStoreDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 /** El reinicio: la base se cierra y los módulos nacen de nuevo

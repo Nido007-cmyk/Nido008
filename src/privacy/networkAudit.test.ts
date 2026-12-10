@@ -284,7 +284,7 @@ describe("A · el almacén del registro de red", () => {
       await closeDatabase();
       setAppStoreDekProvider(null);
       setAppStoreDir(null);
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     });
 
     it("A8 (R) · el tope en disco: el append persiste y poda la tabla a 500 contra el almacén real", async () => {

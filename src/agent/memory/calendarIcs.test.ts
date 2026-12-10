@@ -41,7 +41,7 @@ afterEach(async () => {
   await closeDatabase();
   setAppStoreDekProvider(null);
   setAppStoreDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 const FIXTURE_MIXTA = [
@@ -117,7 +117,7 @@ describe("E7 paso 3 · .ics por la mano", () => {
     await importIcs(FIXTURE_MIXTA, { confirmed: true });
     const exported = exportIcs(await TODO());
     await closeDatabase();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     dir = mkdtempSync(join(tmpdir(), "nido-e7ics-b-"));
     setAppStoreDir(dir);
     const r = await importIcs(exported, { confirmed: true });

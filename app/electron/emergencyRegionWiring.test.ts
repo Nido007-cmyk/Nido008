@@ -272,7 +272,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   if (SCENE_OFF) return;
-  rmSync(harness.userData, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe.skipIf(SCENE_OFF)("AJ-1: la región de emergencias, cableada de la foto al turno", () => {

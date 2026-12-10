@@ -167,7 +167,7 @@ afterEach(() => {
   setKnowledgeDbTestDriver(null);
   setKnowledgeDbDekProvider(null);
   setKnowledgeDbDir(null);
-  for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
+  for (const d of tmpDirs) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   tmpDirs = [];
 });
 

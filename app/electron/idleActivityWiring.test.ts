@@ -197,7 +197,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   touchSpy.mockRestore();
-  rmSync(harness.userData, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("cura 1 · la actividad es el gesto y la mutación, no el sondeo", () => {

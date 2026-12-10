@@ -259,7 +259,7 @@ describe("telemetry: la medición por modelo de G-1 (agregación y almacén de c
     await closeDatabase();
     setAppStoreDekProvider(null);
     setAppStoreDir(null);
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   const ev = (modelId: string, over: Partial<InferenceTelemetryEvent>): InferenceTelemetryEvent => ({

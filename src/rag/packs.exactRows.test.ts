@@ -265,7 +265,7 @@ afterEach(async () => {
 
 afterAll(() => {
   setPacksDataDir(null);
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("OPT-1 · la cara de la distintividad a nivel searchPacks (guarda)", () => {

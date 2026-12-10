@@ -217,7 +217,7 @@ afterAll(async () => {
   await resetDatabase();
   setKnowledgeDbDekProvider(null);
   setKnowledgeDbDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("OPT-4′ paso 1 · la época de contenido y sus avances", () => {

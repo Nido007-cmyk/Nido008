@@ -129,7 +129,7 @@ afterEach(async () => {
 
 afterAll(() => {
   setPacksDataDir(null);
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("registro de importados (§5.4)", () => {

@@ -75,7 +75,7 @@ function freshBase(): string {
   return base;
 }
 afterAll(() => {
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 function seed(base: string, rel: string, content = "semilla"): void {
@@ -157,7 +157,7 @@ describe("vaultWipe · la primitiva extendida de borrado (PAQ-2)", () => {
     const refused = path.join(base, "nido-prefs.json");
     const leftovers = wipeAllState(base, (abs) => {
       if (abs === refused) throw new Error("sabotaje de la batería: no se puede borrar");
-      rmSync(abs, { recursive: true, force: true });
+      rmSync(abs, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     });
     expect(leftovers).toEqual(["nido-prefs.json"]);
     expect(existsSync(refused)).toBe(true);
@@ -174,7 +174,7 @@ describe("vaultWipe · la primitiva extendida de borrado (PAQ-2)", () => {
     const leftovers = wipeAllState(base, (abs) => {
       order.push(abs);
       if (abs === storeAbs) throw new Error("sabotaje de la batería: la base no se deja borrar");
-      rmSync(abs, { recursive: true, force: true });
+      rmSync(abs, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     });
     expect(order[0]).toBe(path.join(base, "vault/nido-keyvault.json"));
     expect(existsSync(path.join(base, "vault/nido-keyvault.json"))).toBe(false);
@@ -214,7 +214,7 @@ describe("vaultWipe · #116 · el borrado olvida también lo pendiente en memori
     const storeAbs = path.join(base, "store");
     const first = wipeAllState(base, (abs) => {
       if (abs === storeAbs) throw new Error("sabotaje de la batería: la base no se deja borrar");
-      rmSync(abs, { recursive: true, force: true });
+      rmSync(abs, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     });
     expect(first).toContain("store");
     expect(wipeInterrupted(base)).toBe(true);

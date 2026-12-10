@@ -79,7 +79,7 @@ beforeAll(() => {
 
 afterAll(() => {
   setPacksDataDir(null);
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("removeImportedPack reescribe diario y registro atómicos", () => {

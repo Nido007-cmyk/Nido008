@@ -119,7 +119,7 @@ afterAll(async () => {
   setKnowledgeDbDir(null);
   _setPdfTextNativeForTests(undefined);
   _setOcrNativeForTests(undefined);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("R-06 P5: avisos por fichero sin texto", () => {

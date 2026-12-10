@@ -115,7 +115,7 @@ afterAll(async () => {
   setOcrDataDir(null);
   setCollectionShareHandler(null);
   await terminateOcrEngine();
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("D-2 repetido · cero texto en claro", () => {

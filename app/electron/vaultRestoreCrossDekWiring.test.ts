@@ -369,9 +369,9 @@ beforeAll(async () => {
 }, 300_000);
 
 afterAll(() => {
-  rmSync(harness.userData, { recursive: true, force: true });
-  rmSync(originBase, { recursive: true, force: true });
-  rmSync(originFreshBase, { recursive: true, force: true });
+  rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  rmSync(originBase, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  rmSync(originFreshBase, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("Cura 1 de la ronda 2 · restaurar con otra DEK (H-9)", () => {
@@ -409,8 +409,8 @@ describe("Cura 1 de la ronda 2 · restaurar con otra DEK (H-9)", () => {
       expect(Buffer.from(sD.dek).equals(oDek)).toBe(true);
       sD.lock();
     } finally {
-      rmSync(oBase, { recursive: true, force: true });
-      rmSync(dBase, { recursive: true, force: true });
+      rmSync(oBase, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      rmSync(dBase, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   });
 

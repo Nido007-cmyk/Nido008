@@ -55,7 +55,7 @@ afterEach(async () => {
   setHandlerLangForTest(null);
   if (TZ_ORIG === undefined) delete process.env.TZ;
   else process.env.TZ = TZ_ORIG;
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("E7 paso 2 · calendario real", () => {

@@ -147,7 +147,7 @@ describe("F · la guarda de medios de la carcasa (petición por mediaTypes)", ()
   });
 
   afterAll(() => {
-    rmSync(harness.userData, { recursive: true, force: true });
+    rmSync(harness.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   it("1 · «media» con mediaTypes = [\"audio\"] se concede: el camino del dictado queda vivo", async () => {

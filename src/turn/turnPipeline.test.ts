@@ -1028,7 +1028,7 @@ describe("ronda 11 · H-2: el turno de la píldora por el pipeline", () => {
   afterAll(() => {
     setAppStoreDekProvider(null);
     setAppStoreDir(null);
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   it.each(["es", "en", "pt"] as const)(

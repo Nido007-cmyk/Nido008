@@ -74,7 +74,7 @@ afterAll(async () => {
   await resetDatabase();
   setKnowledgeDbDekProvider(null);
   setKnowledgeDbDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("P-04/P-05 · la estructura de las fixtures es la que las define", () => {

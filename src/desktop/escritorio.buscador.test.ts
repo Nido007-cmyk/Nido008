@@ -69,7 +69,7 @@ afterAll(() => {
   } catch {
     /* ya cerrada */
   }
-  if (dir) rmSync(dir, { recursive: true, force: true });
+  if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("escritorio.buscador · el texto sembrado, alcanzado en su conversación y su mensaje", () => {

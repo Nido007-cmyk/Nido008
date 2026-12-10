@@ -113,7 +113,7 @@ afterAll(async () => {
   setKnowledgeDbTestDriver(null);
   setKnowledgeDbDekProvider(null);
   setKnowledgeDbDir(null);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("importaciones concurrentes contra la barrida de huérfanos (F3-17)", () => {

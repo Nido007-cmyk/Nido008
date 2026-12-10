@@ -157,7 +157,7 @@ afterAll(async () => {
   const { closeAllPacks } = await import("../rag/packs.js");
   await closeAllPacks();
   setPacksDataDir(null);
-  if (packsFixtureDir) rmSync(packsFixtureDir, { recursive: true, force: true });
+  if (packsFixtureDir) rmSync(packsFixtureDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 beforeEach(() => {
