@@ -641,15 +641,10 @@ describe("downloadAsset: la batería hostil de la adopción de tar 8 (carril F �
     await expect(downloadAsset(entry, assetsDir)).rejects.toBeInstanceOf(LoadRefusal);
     await expectNothingInstalled(entry);
   });
-  it("tar8-3: un pax con un espacio antes de la clave NO lanza en tar 8.1.2 (medido): el registro se ignora y manda la ruta de la cabecera, que está en el manifiesto, y el paquete instala", async () => {
+  it("tar8-3: un pax con un espacio antes de la clave lanza en tar 8.1.4 (medido): el registro mal formado ya no se ignora como en 8.1.2, el parser lo rechaza (TAR_BAD_ARCHIVE) y llega como rechazo traducido", async () => {
     const entry = entryFor(FX.pax_space_key);
     stubFetch(serveBytes(fxBytes("pax_space_key")));
-    const result = await downloadAsset(entry, assetsDir);
-    expect(result.dir).toBe(path.join(path.resolve(assetsDir), entry.id));
-    for (const file of GOOD_FILES) {
-      const onDisk = await readFile(path.join(result.dir, file.path));
-      expect(onDisk.length).toBe(file.bytes);
-      expect(sha256Hex(onDisk)).toBe(file.sha256);
-    }
+    await expect(downloadAsset(entry, assetsDir)).rejects.toBeInstanceOf(LoadRefusal);
+    await expectNothingInstalled(entry);
   });
 });
