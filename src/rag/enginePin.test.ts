@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -39,7 +39,12 @@ describe("el motor fijado y fuera de Dependabot", () => {
     const scripts = JSON.parse(read("package.json")).scripts;
     expect(scripts["embed:probes"]).toBe("tsx scripts/embed-probes.ts");
     expect(scripts["verify:embedding-compat"]).toBe("tsx scripts/check-embedding-compat.ts");
-    expect(read("CONTRIBUTING.md")).toMatch(/Embedding-compatibility gate/);
-    expect(read("CONTRIBUTING.es.md")).toMatch(/Puerta de compatibilidad de embeddings/);
+    // La lista de publicación vive en el repo público (Nido008); el de
+    // desarrollo (nido-pc-dev) es espejo del código y no la lleva. Donde
+    // está, tiene que nombrar la puerta.
+    if (existsSync(path.join(root, "CONTRIBUTING.md"))) {
+      expect(read("CONTRIBUTING.md")).toMatch(/Embedding-compatibility gate/);
+      expect(read("CONTRIBUTING.es.md")).toMatch(/Puerta de compatibilidad de embeddings/);
+    }
   });
 });
