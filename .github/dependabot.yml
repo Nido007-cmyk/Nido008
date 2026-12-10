@@ -35,6 +35,11 @@ updates:
     # (CONTRIBUTING, «Releasing»; auditoría del PC, 2026-12-09).
     ignore:
       - dependency-name: "node-llama-cpp"
+      # @types/node sigue la mayor de Node: el proyecto usa Node 24
+      # (node-version de la CI), así que las mayores por encima no se
+      # proponen; se revisan a mano el día que suba la versión de Node.
+      - dependency-name: "@types/node"
+        versions: [">= 25"]
     groups:
       parches-y-menores:
         update-types:
