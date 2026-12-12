@@ -183,7 +183,7 @@ mejoró.
 NIDO también vive en Android, con la misma promesa: todo
 fuera de línea, privado, sin cuentas. Consigue la release
 actual de Android,
-[v0.1.144-alpha](https://github.com/Nido007-cmyk/Nido/releases/tag/v0.1.144-alpha),
+[v0.1.147-alpha](https://github.com/Nido007-cmyk/Nido/releases/tag/v0.1.147-alpha),
 en el repositorio móvil.
 
 ## Compilar desde la fuente
