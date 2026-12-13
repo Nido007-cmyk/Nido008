@@ -232,6 +232,10 @@ export function mergeFactContent(incoming: string, stored: string): string {
   const a = normalizeFactText(incoming);
   const b = normalizeFactText(stored);
   if (a === b) return stored;
+  // Gemela de la 0.1.128 del móvil (M-4): con distinta polaridad (uno
+  // negado y el otro no) la contención no fusiona nunca: quedarse el
+  // negado tragaría la afirmación que el usuario acaba de decir.
+  if (polarityDiffers(a, b)) return incoming;
   // Cura 13 de la ronda 2 (H-15): la contención se cobra
   // con frontera de palabra (los textos acolchados), la
   // forma que la casa ya se dio en memoryEquiv.hasWord:
@@ -250,67 +254,16 @@ export function containsWithWordBoundary(container: string, contained: string): 
   return ` ${container} `.includes(` ${contained} `);
 }
 
-const NEGATION_PREFIXES = [
-  "ya no ",
-  "no longer ",
-  "ja nao ",
-  "nunca ",
-  "never ",
-  "not ",
-  "nao ",
-  "no ",
-];
-
 /**
- * Cura 13 de la ronda 2 (H-15): el par de negación. Dos
- * hechos normalizados son par cuando uno es el otro con
- * un marcador de negación al frente («no», «ya no»,
- * «nunca», «not», «no longer», «never», «nao», «ja nao»,
- * en la forma normalizada sin acentos) y el resto casa
- * por igualdad o por contención con frontera. El par no
- * es un duplicado: es una CORRECCIÓN, y gana lo último
- * dicho, la misma doctrina que la pasada de atributo
- * cobra con replace = true.
+ * Gemela de la 0.1.128 del móvil (M-4, que a su vez adoptó la ronda 16
+ * de PC y la extendió: la negación con detalle, el «nada» por un valor,
+ * el detalle en el lado negado que convive): los marcadores de negación, sobre el
+ * texto ya normalizado (sin acentos: «não» → «nao»; las contracciones
+ * inglesas llegan partidas: «don't» → «don t»). La tabla es la del gemelo
+ * de PC (ronda 16): los compuestos van primero, para no dejar un «do»
+ * huérfano al quitar solo «not».
  */
-export function negationPair(a: string, b: string): boolean {
-  const x = normalizeFactText(a);
-  const y = normalizeFactText(b);
-  const stripNegation = (s: string): string | null => {
-    for (const p of NEGATION_PREFIXES) {
-      if (s.startsWith(p)) return s.slice(p.length);
-    }
-    return null;
-  };
-  const restMatches = (rest: string, other: string): boolean =>
-    rest === other || containsWithWordBoundary(rest, other) || containsWithWordBoundary(other, rest);
-  const sx = stripNegation(x);
-  if (sx !== null && restMatches(sx, y)) return true;
-  const sy = stripNegation(y);
-  if (sy !== null && restMatches(sy, x)) return true;
-  // Ronda 16 (H-1 de la caza post-E12 16): la segunda vía,
-  // la negación EN MEDIO de la frase. La del prefijo no
-  // dirime «yo ya no vivo en Tucson» contra «yo vivo en
-  // Tucson»: el marcador no está al frente, la contención
-  // no trae el par y el Jaccard se diluye a 0,67–0,71 con
-  // los dos tokens del marcador, así que las dos filas
-  // convivían y entraban juntas en el contexto del turno.
-  return negationPairMedial(x, y);
-}
-
-/**
- * Ronda 16 (H-1): los marcadores de negación en medio de
- * la frase, como secuencias de tokens sobre el texto ya
- * normalizado. Es la unión de los prefijos que
- * NEGATION_PREFIXES declara con las contracciones
- * inglesas que la normalización parte en dos tokens
- * («don't» llega como «don t») y los compuestos con
- * do/does/did: ningún marcador nuevo de significado, solo
- * de posición y de forma partida. Los compuestos van
- * primero en la tabla: retirar solo «not» de «do not»
- * dejaría un «do» huérfano y el resto no casaría con
- * nada.
- */
-const NEGATION_MEDIAL_MARKERS: string[][] = [
+const NEGATION_MARKERS: string[][] = [
   ["ya", "no"],
   ["no", "longer"],
   ["ja", "nao"],
@@ -333,37 +286,31 @@ const NEGATION_MEDIAL_MARKERS: string[][] = [
 ];
 
 /**
- * Ronda 16 (H-1): el sobrante admisible cuando el resto
- * reducido contiene al otro texto (o al revés). Retirado
- * el marcador, el resto ha de ser EL MISMO hecho: si el
- * sobrante trae un solo token de contenido, la vía no
- * dirime (ese par conserva el desenlace de siempre: la
- * fusión con detalle si la traída ordinaria caza, la
- * convivencia si no). La lista es la SIG_STOP de
- * factAttribute.ts (los artículos, cópulas y temporales
- * de su familia) más los temporales «todavía», «aún»,
- * «ainda» y los sujetos que los marcos de la propia
- * pasada tratan como opcionales («yo», «eu», «i»). Se
- * declara aquí y no se importa: factAttribute no exporta
- * su lista y acoplarse a su interior es peor que declarar
- * la unión en el sitio que la usa.
+ * Relleno admisible al casar el resto (artículos, cópulas, temporales y
+ * sujetos opcionales): retirado el marcador, si lo que sobra es solo esto,
+ * es EL MISMO hecho. La tabla es la del gemelo de PC.
  */
-const MEDIAL_LEFTOVER_OK = new Set([
+const NEGATION_LEFTOVER_OK = new Set([
   "el", "la", "los", "las", "un", "una", "unos", "unas", "the", "a", "an",
   "o", "os", "as", "um", "uma", "de", "del", "do", "da", "es", "is", "e",
   "ahora", "now", "agora", "desde", "since", "hoje", "today",
   "actualmente", "currently",
   "todavia", "aun", "ainda",
   "yo", "eu", "i",
+  // 0.1.131 (barrido de la revisión a fondo): el intensificador
+  // desnudo de la negación inglesa y la de es/pt («I really don't
+  // like coffee»): no aporta contenido, como el «nada» de la
+  // clase (a). El «at all» NO entra como tokens sueltos («all»
+  // puede ser el cuantificador del objeto: «I don't like all
+  // the coffee» sigue conviviendo); lo lee la cláusula (B) como
+  // pareja pegada.
+  "really", "realmente",
 ]);
 
-/** Retira UNA ocurrencia de un marcador medial
- * (compuestos primero, posiciones en orden) y devuelve el
- * resto como tokens; null si el texto normalizado no trae
- * ningún marcador. */
-function stripMedialNegation(norm: string): string[] | null {
+/** Retira UNA ocurrencia de un marcador (compuestos primero); null si no hay. */
+function stripNegationMarker(norm: string): string[] | null {
   const tokens = norm.split(" ").filter(Boolean);
-  for (const marker of NEGATION_MEDIAL_MARKERS) {
+  for (const marker of NEGATION_MARKERS) {
     for (let i = 0; i + marker.length <= tokens.length; i++) {
       let hit = true;
       for (let k = 0; k < marker.length; k++) {
@@ -378,64 +325,35 @@ function stripMedialNegation(norm: string): string[] | null {
   return null;
 }
 
-/**
- * Auditoría final (H-6, contraste con la forma final del
- * móvil 0.1.131): el relleno que la cláusula de negación
- * puede saltar. «really»/«realmente» son intensificadores
- * desnudos y «nada» el sobrante de la negación española:
- * sin saltarlos, «no me gusta nada el té» convivía con
- * «me gusta el té» y «I really don't like coffee» con
- * «I like coffee» (medido por saveFact). La pareja pegada
- * «at all» solo vale AL FINAL del lado largo («at all in
- * the morning» sigue conviviendo) y el cuantificador
- * suelto nunca es relleno («I don't like all the coffee»
- * y «no me gusta todo el café» siguen conviviendo: sus
- * guardas quedan fijadas en la batería de contraste).
- */
-const MEDIAL_FILLER_TOKENS = new Set(["really", "realmente", "nada"]);
+/** ¿Es `needle` una subsecuencia de `hay` (mismo orden, no necesariamente contigua)? */
+function isSubsequence(needle: string[], hay: string[]): boolean {
+  let i = 0;
+  for (const t of hay) {
+    if (i < needle.length && t === needle[i]) i++;
+  }
+  return i === needle.length;
+}
 
-function dropMedialFillers(tokens: string[]): string[] {
-  const out = tokens.filter((t) => !MEDIAL_FILLER_TOKENS.has(t));
-  // La pareja pegada «at all», solo como cola del lado.
-  if (out.length >= 2 && out[out.length - 2] === "at" && out[out.length - 1] === "all") {
-    return out.slice(0, -2);
+/** Los tokens de `hay` que el emparejamiento voraz de la subsecuencia `needle` deja fuera, en orden. */
+function subsequenceLeftover(needle: string[], hay: string[]): string[] {
+  const out: string[] = [];
+  let i = 0;
+  for (const t of hay) {
+    if (i < needle.length && t === needle[i]) i++;
+    else out.push(t);
   }
   return out;
 }
 
 /**
- * Segunda auditoría (H-6, la junta de entrada): el conjunto de
- * relleno saltable de la lectura de marco. Es la UNIÓN de las dos
- * tablas que PC reparte (MEDIAL_LEFTOVER_OK y los intensificadores
- * de MEDIAL_FILLER_TOKENS): la tabla única del móvil
- * (NEGATION_LEFTOVER_OK) trae «really» y «realmente» dentro, y una
- * lectura que no los saltara se comportaría distinta que la suya
- * en los marcos que los traen. «nada» NO entra: en el móvil no es
- * relleno de la aguja, es palabra juzgada del sobrante (la tabla
- * de abajo), y mezclar los dos papeles movería las guardas.
- */
-const FRAME_LEFTOVER_OK = new Set([...MEDIAL_LEFTOVER_OK, "really", "realmente"]);
-
-/** Las palabras de «ninguna cosa» de los tres idiomas: el
- * sobrante admisible de la cláusula (B) cuando es entero de esta
- * clase (el intensificador «no me gusta nada el té» deja solo
- * «nada» fuera del marco). Forma servida del móvil. */
-const NOTHING_VALUE_TOKENS = new Set(["nada", "nothing", "none", "nenhum", "ninguno", "ninguna"]);
-
-/**
- * Segunda auditoría (H-6): el marco `needle` leído sobre `hay`
- * como subsecuencia, con los tokens de RELLENO de la aguja
- * (FRAME_LEFTOVER_OK) saltables: la corrección inglesa con
- * «isn't» pierde la cópula que el afirmado sí trae («my cat
- * isn't called Luna» contra «my cat is called Luna»: el
- * marcador se llevó el «is» y la subsecuencia estricta no
- * casaba). Devuelve el sobrante de `hay`, o null si algún token
- * de contenido de la aguja no casa o casan menos de dos (un
- * marco de un solo token no dirime nada). La guarda de los dos
- * tokens vive DENTRO de la función, como en el móvil: sin ella
- * la cláusula dirimiría marcos de una palabra que el móvil no
- * dirime. Porte verbatim de la forma servida del móvil
- * (0.1.131), con la tabla renombrada a su unión de PC.
+ * 0.1.131 (H-6 resto): el marco `needle` leído sobre `hay` como la
+ * subsecuencia de arriba, pero con los tokens de RELLENO de la aguja
+ * (NEGATION_LEFTOVER_OK) saltables: la corrección inglesa con «isn't»
+ * pierde la cópula que el afirmado sí trae («my cat isn't called
+ * Luna» contra «my cat is called Luna»: el marcador se llevó el «is»
+ * y la subsecuencia estricta no casaba). Devuelve el sobrante de
+ * `hay`, o null si algún token de contenido de la aguja no casa o
+ * casan menos de dos (un marco de un solo token no dirime nada).
  */
 function matchFrameLeftover(needle: string[], hay: string[]): string[] | null {
   const out: string[] = [];
@@ -443,9 +361,9 @@ function matchFrameLeftover(needle: string[], hay: string[]): string[] | null {
   let contentMatched = 0;
   for (const t of hay) {
     // Saltar el relleno de la aguja que no es este token.
-    while (i < needle.length && needle[i] !== t && FRAME_LEFTOVER_OK.has(needle[i])) i++;
+    while (i < needle.length && needle[i] !== t && NEGATION_LEFTOVER_OK.has(needle[i])) i++;
     if (i < needle.length && needle[i] === t) {
-      if (!FRAME_LEFTOVER_OK.has(needle[i])) contentMatched++;
+      if (!NEGATION_LEFTOVER_OK.has(needle[i])) contentMatched++;
       i++;
     } else {
       out.push(t);
@@ -453,105 +371,141 @@ function matchFrameLeftover(needle: string[], hay: string[]): string[] | null {
   }
   // El relleno que la aguja traiga al final también es saltable;
   // el contenido, no.
-  while (i < needle.length && FRAME_LEFTOVER_OK.has(needle[i])) i++;
+  while (i < needle.length && NEGATION_LEFTOVER_OK.has(needle[i])) i++;
   if (i < needle.length) return null;
   if (contentMatched < 2) return null;
   return out;
 }
 
+/** Las palabras de «ninguna cosa» de los tres idiomas, para la clase (C) de restMatches. */
+const NOTHING_VALUE_TOKENS = new Set(["nada", "nothing", "none", "nenhum", "ninguno", "ninguna"]);
+
 /**
- * Segunda auditoría (H-6): la cláusula (B) de la comparación del
- * resto — la corrección con valor de reemplazo que REPITE el
- * marco. Cuando el resto reducido es MÁS LARGO que el otro lado,
- * el otro lado se lee como marco sobre el resto con
- * matchFrameLeftover y el par se acepta si el sobrante cumple
- * una de sus tres formas, medidas una a una en el móvil:
- * (i) es entero relleno declarado o palabras de «nada»;
- * (ii) abre repitiendo una palabra del afirmado;
- * (iii) repite una palabra de contenido del afirmado en
- * cualquier punto de la cola (la corrección puede abrir con su
- * sujeto o con relleno antes de repetir el marco: «she's
- * called Nala», «ahora trabajo en una escuela»).
- * El intensificador inglés «at all» vale como relleno solo como
- * pareja pegada: se retira UNA pareja adyacente en CUALQUIER
- * punto del sobrante antes de juzgar la forma (i) — en este
- * juicio sustituye a la lectura de solo-cola de
- * dropMedialFillers — y «all» suelto sigue siendo contenido
- * («I don't like all the coffee» convive). El sobrante que no
- * repite el marco sigue conviviendo («ni Rex», «té verde»
- * contra «té»). Las cláusulas (A) y (C) del móvil NO entran en
- * esta tanda: (C) ya la cubre en PC el sobrante «nada» de la
- * segunda oportunidad de restMatchesClean, y (A) es segunda
- * tanda de paridad si el carril la pide.
+ * ¿Comparten las dos un marco de al menos dos tokens y una cierra con
+ * la palabra de «nada» donde la otra pone un valor? («no soy alérgico
+ * a nada» contra «soy alérgico a la penicilina»: el mismo marco, y el
+ * «nada» es el valor que el otro texto sustituye.)
  */
-function frameCorrectionMatches(restTokens: string[], otherTokens: string[]): boolean {
-  if (restTokens.length <= otherTokens.length) return false;
-  const leftover = matchFrameLeftover(otherTokens, restTokens);
-  if (leftover === null) return false;
-  const atAll = leftover.findIndex((t, k) => t === "at" && leftover[k + 1] === "all");
-  const judged = atAll >= 0 ? [...leftover.slice(0, atAll), ...leftover.slice(atAll + 2)] : leftover;
-  if (judged.every((t) => FRAME_LEFTOVER_OK.has(t) || NOTHING_VALUE_TOKENS.has(t))) return true;
-  if (leftover.length > 0 && otherTokens.includes(leftover[0])) return true;
-  if (leftover.some((t) => !FRAME_LEFTOVER_OK.has(t) && otherTokens.includes(t))) return true;
+function swapsNothingForValue(nothingSide: string[], valueSide: string[]): boolean {
+  let p = 0;
+  while (p < nothingSide.length && p < valueSide.length && nothingSide[p] === valueSide[p]) p++;
+  if (p < 2) return false;
+  const nTail = nothingSide.slice(p);
+  const vTail = valueSide.slice(p);
+  return (
+    nTail.length === 1 &&
+    NOTHING_VALUE_TOKENS.has(nTail[0]) &&
+    vTail.length >= 1 &&
+    !vTail.some((t) => NOTHING_VALUE_TOKENS.has(t))
+  );
+}
+
+/**
+ * ¿Casa el resto (sin el marcador) con el otro texto?
+ *  - igual, o
+ *  - uno contiene al otro con frontera y lo que sobra es relleno (es el
+ *    mismo hecho: la tabla de PC), o
+ *  - `allowDetail`: el resto NEGADO es el núcleo y el otro lo contiene con
+ *    más detalle («mi perro no se llama Toby» contra «mi perro se llama Toby
+ *    y es café»). Ese par no lo dirime PC (conviven): aquí sí, porque dos
+ *    filas que se contradicen no pueden entrar juntas en el contexto. Solo
+ *    cuando el detalle está en el lado AFIRMADO: «no me gusta el café frío»
+ *    contra «me gusta el café» no es par (el negado dice más).
+ *
+ * 0.1.130 (H-6 de la auditoría sobre la 0.1.129): la medición, guardando
+ * de verdad, cobró tres clases más escapando de la contención contigua,
+ * y entran como cláusulas tras las de arriba, bajo el mismo
+ * `allowDetail` (el detalle sigue valiendo solo en el lado afirmado):
+ *  - (A) el detalle EN MEDIO del núcleo afirmado: el resto negado es
+ *    subsecuencia del afirmado («no tengo hijos» contra «tengo dos
+ *    hijos», «no tengo perro» contra «tengo un perro»);
+ *  - (B) la corrección con valor de reemplazo que REPITE el marco: el
+ *    afirmado es subsecuencia del resto negado y lo que sobra es
+ *    relleno o abre repitiendo una palabra del afirmado («…no se
+ *    llama Toby, se llama Max», «…ya no vivo en Madrid, vivo en
+ *    Lima», «…ya no es rojo, es azul»). «…no se llama Toby ni Rex»
+ *    no abre repitiendo el marco y sigue conviviendo;
+ *  - (C) la sustitución por «nada» en el mismo marco
+ *    (swapsNothingForValue, en las dos direcciones).
+ */
+function restMatches(restTokens: string[], other: string, allowDetail: boolean): boolean {
+  const rest = restTokens.join(" ");
+  if (!rest) return false;
+  if (rest === other) return true;
+  const otherTokens = other.split(" ").filter(Boolean);
+  if (allowDetail && otherTokens.length > restTokens.length && containsWithWordBoundary(other, rest)) return true;
+  const [longer, shorter] = restTokens.length >= otherTokens.length ? [restTokens, otherTokens] : [otherTokens, restTokens];
+  const longerStr = longer.join(" ");
+  const shorterStr = shorter.join(" ");
+  if (shorterStr && containsWithWordBoundary(longerStr, shorterStr)) {
+    const padded = ` ${longerStr} `;
+    const idx = padded.indexOf(` ${shorterStr} `);
+    const leftover = [
+      ...padded.slice(0, idx).split(" ").filter(Boolean),
+      ...padded.slice(idx + shorterStr.length + 2).split(" ").filter(Boolean),
+    ];
+    if (leftover.every((t) => NEGATION_LEFTOVER_OK.has(t))) return true;
+  }
+  if (!allowDetail) return false;
+  // (A) el detalle en medio del núcleo afirmado.
+  if (otherTokens.length > restTokens.length && isSubsequence(restTokens, otherTokens)) return true;
+  // (B) la corrección con reemplazo que repite el marco.
+  // 0.1.131 (H-6 resto): el marco se lee con matchFrameLeftover
+  // (el relleno de la aguja es saltable: el «is» que «isn't» se
+  // llevó) y el sobrante admite tres formas, medidas una a una:
+  // solo relleno o palabras de «nada» (el intensificador «no me
+  // gusta nada el té» deja solo «nada» fuera del marco), que abra
+  // repitiendo una palabra del afirmado (la forma de la 0.1.130),
+  // o que repita una palabra de contenido del afirmado en
+  // cualquier punto de la cola: la corrección puede abrir con su
+  // sujeto o con relleno antes de repetir el marco («she's
+  // called Nala», «ahora trabajo en una escuela»). El sobrante
+  // que no repite el marco sigue conviviendo («ni Rex», «con
+  // leche», «tres» contra «dos»).
+  if (restTokens.length > otherTokens.length) {
+    const leftover = matchFrameLeftover(otherTokens, restTokens);
+    if (leftover !== null) {
+      // El intensificador inglés «at all» vale como relleno solo
+      // como pareja pegada («I don't like coffee at all»): se
+      // retira UNA pareja adyacente antes de juzgar el sobrante,
+      // y «all» suelto sigue siendo contenido («I don't like all
+      // the coffee» convive).
+      const atAll = leftover.findIndex((t, k) => t === "at" && leftover[k + 1] === "all");
+      const judged = atAll >= 0 ? [...leftover.slice(0, atAll), ...leftover.slice(atAll + 2)] : leftover;
+      if (judged.every((t) => NEGATION_LEFTOVER_OK.has(t) || NOTHING_VALUE_TOKENS.has(t))) return true;
+      if (leftover.length > 0 && otherTokens.includes(leftover[0])) return true;
+      if (leftover.some((t) => !NEGATION_LEFTOVER_OK.has(t) && otherTokens.includes(t))) return true;
+    }
+  }
+  // (C) la sustitución por «nada» en el mismo marco.
+  if (swapsNothingForValue(restTokens, otherTokens) || swapsNothingForValue(otherTokens, restTokens)) return true;
   return false;
 }
 
-/** El resto reducido casa con el otro texto: igualdad, o
- * contención con frontera cuyo sobrante (los tokens del
- * lado largo fuera del bloque contenido) pertenece entero
- * a la clase de relleno declarado, MEDIAL_LEFTOVER_OK. */
-function restMatchesClean(restTokens: string[], other: string): boolean {
-  if (restMatchesCleanRaw(restTokens, other)) return true;
-  // Segunda oportunidad de H-6: la misma comparación con
-  // el relleno declarado retirado de los dos lados. Solo
-  // añade pares; las guardas de cuantificador viven en
-  // que «all»/«todo» a secas nunca se retiran.
-  const reducedRest = dropMedialFillers(restTokens);
-  const reducedOther = dropMedialFillers(other.split(" ").filter(Boolean)).join(" ");
-  const reducedChanged = reducedRest.join(" ") !== restTokens.join(" ") || reducedOther !== other;
-  if (reducedChanged && restMatchesCleanRaw(reducedRest, reducedOther)) return true;
-  // Tercera oportunidad, segunda auditoría (H-6): la
-  // cláusula (B), la corrección con reemplazo que repite el
-  // marco, leída con matchFrameLeftover. Solo añade pares
-  // sobre el resto SIN reducir (la reducción de rellenos es
-  // de la oportunidad anterior y no se mezcla con esta
-  // lectura: la forma del móvil juzga el sobrante entero).
-  return frameCorrectionMatches(restTokens, other.split(" ").filter(Boolean));
+/** ¿Uno de los dos lleva un marcador de negación y el otro no? */
+export function polarityDiffers(a: string, b: string): boolean {
+  const x = normalizeFactText(a);
+  const y = normalizeFactText(b);
+  return (stripNegationMarker(x) !== null) !== (stripNegationMarker(y) !== null);
 }
 
-function restMatchesCleanRaw(restTokens: string[], other: string): boolean {
-  const rest = restTokens.join(" ");
-  if (rest === other) return true;
-  const otherTokens = other.split(" ").filter(Boolean);
-  const [longer, shorter] =
-    restTokens.length >= otherTokens.length ? [restTokens, otherTokens] : [otherTokens, restTokens];
-  const longerStr = longer.join(" ");
-  const shorterStr = shorter.join(" ");
-  if (!containsWithWordBoundary(longerStr, shorterStr)) return false;
-  const padded = ` ${longerStr} `;
-  const idx = padded.indexOf(` ${shorterStr} `);
-  const before = padded
-    .slice(0, idx)
-    .split(" ")
-    .filter(Boolean);
-  const after = padded
-    .slice(idx + shorterStr.length + 2)
-    .split(" ")
-    .filter(Boolean);
-  return [...before, ...after].every((t) => MEDIAL_LEFTOVER_OK.has(t));
-}
-
-/** La segunda vía del par: uno de los dos textos
- * normalizados es el otro con un marcador de negación en
- * medio retirado, y el resto casa limpio. La comparten el
- * dirimen de saveFact (vía negationPair) y la traída de
- * findSimilarFact: si solo se extendiera una de las dos,
- * la clase volvería por la otra puerta. */
-function negationPairMedial(x: string, y: string): boolean {
-  const rx = stripMedialNegation(x);
-  if (rx !== null && restMatchesClean(rx, y)) return true;
-  const ry = stripMedialNegation(y);
-  if (ry !== null && restMatchesClean(ry, x)) return true;
+/**
+ * 0.1.128 (auditoría profunda M-4): ¿se contradicen? Uno de los dos es el
+ * otro con un marcador de negación (al frente o en medio) y el resto casa.
+ * Es una CORRECCIÓN, nunca un duplicado: gana lo último dicho. La comparten
+ * la traída (findSimilarFact) y el dirimen (saveFact): si solo se
+ * extendiera una, la clase volvería por la otra puerta.
+ */
+export function negationPair(a: string, b: string): boolean {
+  const x = normalizeFactText(a);
+  const y = normalizeFactText(b);
+  if (!x || !y || x === y) return false;
+  const rx = stripNegationMarker(x);
+  const ry = stripNegationMarker(y);
+  // Los dos negados («no tomo café» / «no tomo té»): no es este caso.
+  if (rx !== null && ry !== null) return false;
+  if (rx !== null && restMatches(rx, y, true)) return true;
+  if (ry !== null && restMatches(ry, x, true)) return true;
   return false;
 }
 
@@ -574,6 +528,12 @@ const ENYE_MARK = "\uE001";
 export function normalizeFactText(s: string): string {
   return (s ?? "")
     .toLowerCase()
+    // Gemela de L-30 del móvil: la énclise portuguesa con guion
+    // («chama-se») es el mismo hecho que la próclise («se chama»); sin
+    // colapsarla aquí, la puntuación de abajo deja «chama se» y el par
+    // negado («não se chama» / «chama-se») escapaba al dirimen. Solo
+    // normaliza la comparación, nunca el texto que se persiste.
+    .replace(/(\p{L}+)-se(?![\p{L}])/gu, "se $1")
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\u00F1/g, ENYE_MARK)
     .normalize("NFD")
@@ -616,16 +576,20 @@ export async function findSimilarFact(
     const fn = normalizeFactText(f.content);
     if (!fn) continue;
     if (fn === norm) return f;
-    // Cura 13 de la ronda 2 (H-15): contención con
-    // frontera de palabra, como en mergeFactContent.
-    if (containsWithWordBoundary(fn, norm) || containsWithWordBoundary(norm, fn)) return f;
     // Ronda 16 (H-1): el par de negación también trae. La
     // clase medial no llega a la mesa ni por igualdad ni
     // por contención ni por Jaccard (0,67–0,71 medidos), y
     // sin traída el dirimen extendido de negationPair no
     // corre nunca: la traída y el dirimen comparten la
     // función, o la clase vuelve por la otra puerta.
-    if (negationPair(norm, fn)) return f;
+    if (negationPair(content, f.content)) return f;
+    // Gemela de la 0.1.128 del móvil (M-4): distinta polaridad sin
+    // contradicción («no me gusta el café frío» / «me gusta el café»)
+    // son dos hechos compatibles; ninguna fusión.
+    if (polarityDiffers(content, f.content)) continue;
+    // Cura 13 de la ronda 2 (H-15): contención con
+    // frontera de palabra, como en mergeFactContent.
+    if (containsWithWordBoundary(fn, norm) || containsWithWordBoundary(norm, fn)) return f;
     if (factSimilarity(content, f.content) >= 0.75) return f;
   }
   return null;
@@ -705,7 +669,25 @@ export async function getOwnerFacts(limit?: number): Promise<Fact[]> {
           "SELECT id, content, category, confidence, source, created_at AS createdAt, updated_at AS updatedAt FROM facts WHERE source IN ('user','inferred') ORDER BY updated_at DESC LIMIT ?;",
           [limit],
         );
-  return rows as Fact[];
+  // Gemela de la 0.1.128 del móvil (M-4): las filas contradictorias que
+  // guardó una versión anterior no entran juntas en el contexto: gana la
+  // más reciente.
+  return dropContradictedFacts(rows as Fact[]);
+}
+
+/**
+ * Gemela de la 0.1.128 del móvil (M-4): de una lista ordenada de más nueva
+ * a más vieja, quita cada hecho que contradice (negationPair) a uno más
+ * nuevo de la MISMA fuente. Para las filas que una versión anterior dejó
+ * conviviendo; las nuevas ya se dirimen al guardar.
+ */
+export function dropContradictedFacts(facts: Fact[]): Fact[] {
+  const kept: Fact[] = [];
+  for (const f of facts) {
+    if (kept.some((k) => k.source === f.source && negationPair(k.content, f.content))) continue;
+    kept.push(f);
+  }
+  return kept;
 }
 
 export async function deleteFact(id: string): Promise<void> {
@@ -771,6 +753,44 @@ export async function savePerson(input: {
       );
     });
     return updated;
+  }
+
+  // Gemela del lote 0.1.132 del móvil (auditoría n.º 2, A-1): la relación de valor
+  // único (el cónyuge) se dirime por relación, espejo del
+  // dedup por nombre de arriba y del marco name:rel de
+  // factAttribute. savePerson deduplicaba solo por nombre:
+  // la corrección del nombre del cónyuge («mi esposa se
+  // llama Ana» → «…María») creaba una segunda ficha con la
+  // misma relación y las dos se servían. Si ya hay una ficha
+  // con esa relación canónica y otro nombre, la ficha se
+  // RENOMBRA (gana lo último dicho), no se duplica. Solo
+  // cónyuge: hermano, hijo y demás admiten varios.
+  const SPOUSE_REL_CANON: Record<string, string> = {
+    esposa: "esposa", wife: "esposa",
+    esposo: "esposo", marido: "esposo", husband: "esposo",
+  };
+  const relFold = (s: string): string =>
+    s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  const inCanon = input.relationship ? SPOUSE_REL_CANON[relFold(input.relationship)] : undefined;
+  if (inCanon) {
+    const spouseCard = existing.find(
+      (p) => p.relationship && SPOUSE_REL_CANON[relFold(p.relationship)] === inCanon
+    );
+    if (spouseCard) {
+      const updated: Person = {
+        ...spouseCard,
+        name: input.name,
+        notes: input.notes?.slice(0, MAX_PERSON_NOTES_CHARS) ?? spouseCard.notes,
+        updatedAt: new Date().toISOString(),
+      };
+      await writeMemoryTransaction(async (db) => {
+        await db.runAsync(
+          "UPDATE people SET name = ?, notes = ?, updated_at = ? WHERE id = ?;",
+          [updated.name, updated.notes ?? null, updated.updatedAt, spouseCard.id]
+        );
+      });
+      return updated;
+    }
   }
 
   const person: Person = {

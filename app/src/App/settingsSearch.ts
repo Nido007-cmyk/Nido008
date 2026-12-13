@@ -66,7 +66,13 @@ const OWNERSHIP: Record<SettingsSearchTab, TabOwnership> = {
     // La tarjeta de respaldo de esta pestaña pinta su
     // letra de `pcSurface` (prefijo `vault`, dueño
     // `pc:vault`), que es donde su búsqueda aterriza.
-    spaces: ["vault", "keyRecovery", "keyStore", "securityStatus", "networkLog", "settingsMore"],
+    // A-1 (Mensajes NIDO reales en PC): `keyStore` vuelve a
+    // los locales como letra de los errores de cierre de las
+    // claves P2P, que ninguna tarjeta de esta pestaña pinta;
+    // su espacio sale de la búsqueda para que sus palabras
+    // («could», «here», «chave»…) no le roben el aterrizaje
+    // a la tarjeta que sí las enseña.
+    spaces: ["vault", "keyRecovery", "securityStatus", "networkLog", "settingsMore"],
     pcPrefixes: ["vault", "security", "password"],
     pcKeys: [],
     extraText: [],
@@ -92,7 +98,7 @@ const OWNERSHIP: Record<SettingsSearchTab, TabOwnership> = {
   appearance: {
     spaces: ["interfaceSettings", "themeSelector"],
     pcPrefixes: ["font"],
-    pcKeys: ["appearance", "sendWithEnter", "sendWithEnterHint", "themeDaylight", "themeNight"],
+    pcKeys: ["appearance", "sendWithEnter", "sendWithEnterHint", "themeSystem", "themeDaylight", "themeNight"],
     extraText: [],
   },
   language: {

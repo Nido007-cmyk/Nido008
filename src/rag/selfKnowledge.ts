@@ -566,7 +566,7 @@ const ANSWERS: AnswerTable = {
   },
   capabilities: {
     en:
-      `Here's what I can do — everything below runs on this device, offline:\n\n` +
+      `Here's what I can do. Everything below runs on this device, offline:\n\n` +
       "• Chat with you about anything in my offline knowledge.\n" +
       "• Deep Research: for complex questions I break them into parts, research each " +
       "one against my offline sources, and write one unified answer with citations " +
@@ -577,18 +577,17 @@ const ANSWERS: AnswerTable = {
       "• Math: a calculator and a unit converter; I can also analyze tables or CSV " +
       "files you share with me.\n" +
       "• Calendar: create and list events in this computer's NIDO calendar, and " +
-      "search your NIDO contacts. I can't make calls or send messages from this " +
+      "search your NIDO contacts. I can't make phone calls or send SMS from this " +
       "computer: if you ask me to call or text someone, I'll show you the saved " +
       "number so you can dial it from your phone.\n" +
       `• ${APP_DISPLAY_NAME} messages: you can pair ${APP_DISPLAY_NAME} contacts ` +
-      "with their QR code and save messages for them in this session's outbox, " +
-      "unencrypted. On PC there is " +
-      `no ${APP_DISPLAY_NAME}-to-${APP_DISPLAY_NAME} transport yet: a message is ` +
-      "not delivered on its own and is lost when the app closes. " +
-      "Friend-to-friend relay does not exist at this stage either.\n\n" +
+      "with their code and send them end-to-end encrypted messages over your " +
+      "local Wi-Fi, with no internet or servers. If their " +
+      `${APP_DISPLAY_NAME} is not in range, the message waits encrypted in the ` +
+      "outbox and goes out on its own when you reconnect.\n\n" +
       "I ask for confirmation before any sensitive action.",
     es:
-      "Esto es lo que puedo hacer — todo funciona en este dispositivo, sin conexión:\n\n" +
+      "Esto es lo que puedo hacer. Todo funciona en este dispositivo, sin conexión:\n\n" +
       "• Conversar contigo sobre lo que esté en mi conocimiento offline.\n" +
       "• Deep Research: ante preguntas complejas las divido en partes, investigo cada " +
       "una en mis fuentes offline y redacto una respuesta unificada con citas (se " +
@@ -600,18 +599,17 @@ const ANSWERS: AnswerTable = {
       "tablas o archivos CSV que me compartas.\n" +
       "• Calendario: crear y listar eventos en el calendario de NIDO de esta " +
       "computadora, y buscar en tu agenda de NIDO. Desde la computadora no puedo " +
-      "hacer llamadas ni enviar mensajes: si me pides llamar o escribir a " +
+      "hacer llamadas ni enviar SMS: si me pides llamar o escribir a " +
       "alguien, te enseño el número guardado para que lo marques desde tu " +
       "teléfono.\n" +
       `• Mensajes ${APP_DISPLAY_NAME}: puedes emparejar contactos ${APP_DISPLAY_NAME} ` +
-      "con su código QR y guardarles mensajes en la cola de salida de esta " +
-      "sesión, sin cifrar. En " +
-      `PC todavía no hay transporte ${APP_DISPLAY_NAME} a ${APP_DISPLAY_NAME}: el ` +
-      "mensaje no se entrega solo y se pierde al cerrar la app. El relevo de " +
-      "amigo en amigo tampoco existe en esta etapa.\n\n" +
+      "con su código y enviarles mensajes cifrados de extremo a extremo por tu " +
+      "Wi-Fi local, sin internet ni servidores. Si su " +
+      `${APP_DISPLAY_NAME} no está al alcance, el mensaje espera cifrado en la ` +
+      "cola de salida y sale solo al reconectar.\n\n" +
       "Pido confirmación antes de cualquier acción sensible.",
     pt:
-      "Isto é o que posso fazer — tudo roda neste dispositivo, offline:\n\n" +
+      "Isto é o que posso fazer. Tudo roda neste dispositivo, offline:\n\n" +
       "• Conversar com você sobre o que estiver no meu conhecimento offline.\n" +
       "• Deep Research: diante de perguntas complexas, divido em partes, pesquiso " +
       "cada uma nas minhas fontes offline e redijo uma resposta unificada com " +
@@ -623,15 +621,14 @@ const ANSWERS: AnswerTable = {
       "arquivos CSV que você compartilhar.\n" +
       "• Calendário: criar e listar eventos no calendário NIDO deste " +
       "computador e buscar na sua agenda NIDO. Não faço chamadas nem envio " +
-      "mensagens deste computador: se você me pedir para ligar ou escrever " +
+      "SMS deste computador: se você me pedir para ligar ou escrever " +
       "para alguém, mostro o número guardado para você discar do seu " +
       "telefone.\n" +
       `• Mensagens ${APP_DISPLAY_NAME}: você pode parear contatos ${APP_DISPLAY_NAME} ` +
-      "com o código QR deles e guardar mensagens na fila de saída desta " +
-      "sessão, sem criptografia. " +
-      `No PC ainda não há transporte ${APP_DISPLAY_NAME} a ${APP_DISPLAY_NAME}: a ` +
-      "mensagem não é entregue sozinha e se perde ao fechar o app. O repasse " +
-      "de amigo em amigo também não existe nesta etapa.\n\n" +
+      "com o código deles e enviar mensagens criptografadas de ponta a ponta " +
+      "pela sua Wi-Fi local, sem internet nem servidores. Se o " +
+      `${APP_DISPLAY_NAME} da pessoa não estiver ao alcance, a mensagem espera ` +
+      "criptografada na fila de saída e sai sozinha ao reconectar.\n\n" +
       "Peço confirmação antes de qualquer ação sensível.",
   },
   advantages: {
@@ -639,7 +636,7 @@ const ANSWERS: AnswerTable = {
       `Why ${APP_DISPLAY_NAME} instead of a cloud assistant:\n\n` +
       "• Offline-first, zero network by design: after the one-time model download, " +
       "everything runs on this device. No account, no subscription, no analytics.\n" +
-      "• Your data stays yours: chats, notes and memory live only on this device — " +
+      "• Your data stays yours: chats, notes and memory live only on this device; " +
       "nothing is uploaded to any cloud. Your backup is a file you create " +
       "yourself, sealed with its own password.\n" +
       "• Encrypted local storage: the app's database is encrypted (SQLCipher) and " +
@@ -654,7 +651,7 @@ const ANSWERS: AnswerTable = {
       "• Offline primero, cero red por diseño: tras la descarga inicial del modelo, " +
       "todo corre en tu dispositivo. Sin cuenta, sin suscripción, sin analíticas.\n" +
       "• Tus datos siguen siendo tuyos: chats, notas y memoria viven solo en este " +
-      "dispositivo — nada se sube a ninguna nube. Tu respaldo es un fichero que " +
+      "dispositivo; nada se sube a ninguna nube. Tu respaldo es un fichero que " +
       "tú creas, cerrado con su propia contraseña.\n" +
       "• Almacenamiento local cifrado: la base de datos de la app está cifrada " +
       "(SQLCipher) y su clave vive envuelta por tu contraseña de bóveda: sin " +
@@ -669,7 +666,7 @@ const ANSWERS: AnswerTable = {
       "• Offline primeiro, zero rede por design: após o download inicial do modelo, " +
       "tudo roda no seu dispositivo. Sem conta, sem assinatura, sem analytics.\n" +
       "• Seus dados continuam seus: conversas, notas e memória vivem apenas neste " +
-      "dispositivo — nada é enviado para nenhuma nuvem. Seu backup é um arquivo " +
+      "dispositivo; nada é enviado para nenhuma nuvem. Seu backup é um arquivo " +
       "que você mesmo cria, fechado com sua própria senha.\n" +
       "• Armazenamento local criptografado: o banco de dados do app é criptografado " +
       "(SQLCipher) e sua chave fica envolvida pela sua senha do cofre: sem ela, " +
@@ -683,44 +680,44 @@ const ANSWERS: AnswerTable = {
   },
   roadmap: {
     en:
-      `Where ${APP_DISPLAY_NAME} is heading — direction, not promises (planned / ` +
+      `Where ${APP_DISPLAY_NAME} is heading: direction, not promises (planned / ` +
       "in exploration, no dates):\n\n" +
       `• ${APP_DISPLAY_NAME}-to-${APP_DISPLAY_NAME} transport for messages between ` +
       "devices, with its friend-to-friend relay: in exploration, no dates.\n" +
-      "• Keep your identity, memory and permissions when you change computers — in " +
-      "exploration.\n" +
+      "• Keep your identity, memory and permissions when you change computers (in " +
+      "exploration).\n" +
       "• More local models to choose from, with easier switching.\n" +
       "• More interface languages (today: English, Spanish, Portuguese).\n" +
       "• Richer search over your own documents.\n" +
       "• Delegate tasks to your other devices, with your explicit approval each " +
       "time.\n\n" +
-      "Features land when they're proven — including on a real computer.",
+      "Features land when they're proven, including on a real computer.",
     es:
-      `Hacia dónde va ${APP_DISPLAY_NAME} — dirección, no promesas (planeado / ` +
+      `Hacia dónde va ${APP_DISPLAY_NAME}: dirección, no promesas (planeado / ` +
       "en exploración, sin fechas):\n\n" +
       `• Transporte ${APP_DISPLAY_NAME} a ${APP_DISPLAY_NAME} para los mensajes entre ` +
       "dispositivos, con su relevo de amigo en amigo: en exploración, sin fechas.\n" +
-      "• Conservar tu identidad, memoria y permisos al cambiar de computadora — en " +
-      "exploración.\n" +
+      "• Conservar tu identidad, memoria y permisos al cambiar de computadora (en " +
+      "exploración).\n" +
       "• Más modelos locales para elegir, con cambio más fácil entre ellos.\n" +
       "• Más idiomas de interfaz (hoy: inglés, español, portugués).\n" +
       "• Búsqueda más potente en tus propios documentos.\n" +
       "• Delegar tareas a tus otros dispositivos, con tu aprobación explícita cada " +
       "vez.\n\n" +
-      "Las funciones llegan cuando están probadas — también en una computadora real.",
+      "Las funciones llegan cuando están probadas, también en una computadora real.",
     pt:
-      `Para onde ${APP_DISPLAY_NAME} está indo — direção, não promessas ` +
+      `Para onde ${APP_DISPLAY_NAME} está indo: direção, não promessas ` +
       "(planejado / em exploração, sem datas):\n\n" +
       `• Transporte ${APP_DISPLAY_NAME} a ${APP_DISPLAY_NAME} para as mensagens entre ` +
       "dispositivos, com seu repasse de amigo em amigo: em exploração, sem datas.\n" +
-      "• Manter sua identidade, memória e permissões ao trocar de computador — em " +
-      "exploração.\n" +
+      "• Manter sua identidade, memória e permissões ao trocar de computador (em " +
+      "exploração).\n" +
       "• Mais modelos locais para escolher, com troca mais fácil entre eles.\n" +
       "• Mais idiomas de interface (hoje: inglês, espanhol, português).\n" +
       "• Busca mais poderosa nos seus próprios documentos.\n" +
       "• Delegar tarefas aos seus outros dispositivos, com sua aprovação explícita " +
       "a cada vez.\n\n" +
-      "Os recursos chegam quando estiverem testados — inclusive em um computador real.",
+      "Os recursos chegam quando estiverem testados, inclusive em um computador real.",
   },
   usage: {
     en:
@@ -733,7 +730,7 @@ const ANSWERS: AnswerTable = {
       "sources, and writes one unified answer with citations.\n" +
       "• Memory: tell me “remember that…” and I'll keep it for future chats. Memory " +
       "settings control session titles, conversation summaries and how many sessions " +
-      "are kept — and you can review or clear everything there.\n" +
+      "are kept, and you can review or clear everything there.\n" +
       "• Voice: enable voice input in Settings to dictate instead of typing; " +
       "read-aloud speaks answers back to you.\n" +
       "• Lock: your vault locks with your password. While it is open, your data " +
@@ -749,7 +746,7 @@ const ANSWERS: AnswerTable = {
       "unificada con citas.\n" +
       "• Memoria: dime «recuerda que…» y lo guardaré para futuros chats. Los ajustes " +
       "de memoria controlan los títulos de sesión, los resúmenes de conversación y " +
-      "cuántas sesiones se guardan — y puedes revisar o borrar todo ahí.\n" +
+      "cuántas sesiones se guardan, y puedes revisar o borrar todo ahí.\n" +
       "• Voz: activa la entrada de voz en Ajustes para dictar en vez de escribir; la " +
       "lectura en voz alta te lee las respuestas.\n" +
       "• Bloqueo: tu bóveda se bloquea con tu contraseña. Mientras está " +
@@ -765,7 +762,7 @@ const ANSWERS: AnswerTable = {
       "resposta unificada com citações.\n" +
       "• Memória: diga «lembre-se de que…» e guardarei para conversas futuras. Os " +
       "ajustes de memória controlam os títulos de sessão, os resumos de conversa e " +
-      "quantas sessões são mantidas — e você pode revisar ou apagar tudo lá.\n" +
+      "quantas sessões são mantidas, e você pode revisar ou apagar tudo lá.\n" +
       "• Voz: ative a entrada de voz em Ajustes para ditar em vez de digitar; a " +
       "leitura em voz alta lê as respostas para você.\n" +
       "• Bloqueio: seu cofre se bloqueia com a sua senha. Enquanto está " +

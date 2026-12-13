@@ -54,15 +54,13 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { indexOfTopLevel, readAppSource } from "../src/App/appSource.testkit.js";
 
-const appSrc = readFileSync(
-  path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "App", "App.tsx"),
-  "utf8",
-);
+const appSrc = readAppSource();
 
 function cut(src: string, from: string, to: string): string {
   const a = src.indexOf(from);
-  const b = to === "" ? -1 : src.indexOf(to, a + from.length);
+  const b = to === "" ? -1 : indexOfTopLevel(src, to, a + from.length);
   return a === -1 ? "" : src.slice(a, b === -1 ? undefined : b);
 }
 

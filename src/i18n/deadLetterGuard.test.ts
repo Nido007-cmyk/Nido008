@@ -82,13 +82,10 @@ const WHOLE_SECTIONS = [
   "catalogItemCard",
   "interfaceSettings",
   "keyRecovery",
-  "keyStore",
   "modelLoadErrorCard",
   "multilingual",
   "negotiationCard",
   "negotiations",
-  "nido",
-  "p2p",
   "packImport",
   "personalDocumentsManager",
   "ramBudget",
@@ -97,6 +94,12 @@ const WHOLE_SECTIONS = [
   "tasks",
   "themeSelector",
   "vault",
+  // Nota de sucesión (A-1, Mensajes NIDO reales en PC): keyStore,
+  // nido y p2p salen de esta lista. keyStore es la letra del cierre
+  // de las claves P2P (src/privacy/keyManager.ts), p2p la del
+  // mensajero (src/p2p/messenger.ts) y nido la del panel
+  // (app/src/App/NidoPanel.tsx), recortada a las claves que el
+  // panel consume; lo propio del PC vive en pcNido.
 ] as const;
 
 /** Claves retiradas de secciones que siguen vivas. */
@@ -228,6 +231,10 @@ const REMOVED_KEYS = [
   // retirada re-firma la paridad 516 → 509.
   "pcSurface.agendaDeclaredBody",
   "pcSurface.agendaDeclaredTitle",
+  // A-1 (Mensajes NIDO reales en PC): la sede declarada de NIDO
+  // deja paso al panel; su letra se retira.
+  "pcSurface.nidoDeclaredBody",
+  "pcSurface.nidoDeclaredTitle",
   "pcSurface.learnDeclaredBody",
   "pcSurface.memoryEnabled",
   "pcSurface.modelLoadAction",

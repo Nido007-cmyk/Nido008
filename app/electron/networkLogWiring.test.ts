@@ -202,6 +202,8 @@ import {
   type NetworkAuditEntry,
   type NetworkAuditStore,
 } from "../../src/privacy/networkAudit.ts";
+import { readAppSource } from "../src/App/appSource.testkit.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -612,7 +614,7 @@ describe("B · la sesión y el canal nido:network-log", () => {
     const preload = readFileSync(path.join(process.cwd(), "app", "electron", "preload.ts"), "utf8");
     expect(preload).toContain("networkLog: () =>");
     expect(preload).toContain('"nido:network-log"');
-    const app = readFileSync(path.join(process.cwd(), "app", "src", "App", "App.tsx"), "utf8");
+    const app = readAppSource();
     expect(app).toContain("networkLog(): Promise<{");
   });
 
@@ -641,7 +643,7 @@ describe("B · la sesión y el canal nido:network-log", () => {
   });
 
   it("B15 (R) · el canal nuevo está en QUIET_CHANNELS: su tráfico no se asienta a sí mismo en el registro de actividad", () => {
-    const services = readFileSync(path.join(process.cwd(), "app", "electron", "services.ts"), "utf8");
+    const services = readServicesSource();
     const start = services.indexOf("const QUIET_CHANNELS");
     expect(start).toBeGreaterThanOrEqual(0);
     const block = services.slice(start, services.indexOf("];", start));

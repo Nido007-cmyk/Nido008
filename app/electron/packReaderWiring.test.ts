@@ -100,6 +100,7 @@ vi.mock("./shell.ts", async () => {
 
 import { installServices } from "./services.ts";
 import { writeImportedPacks } from "../../src/models/importedPacksRegistry.js";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const PASSWORD = "sonda-cableado3-lector";
 
@@ -267,10 +268,7 @@ describe("B-1 · el lector de guías: canales, composición y B-4", () => {
   });
 
   it("la vista consume los tres canales por el puente y nombra la entrada (contrato estático)", () => {
-    const appSrc = readFileSync(
-      fileURLToPath(new URL("../src/App/App.tsx", import.meta.url)),
-      "utf8",
-    );
+    const appSrc = readAppSource();
     expect(appSrc).toContain("window.nido.packGuides(");
     expect(appSrc).toContain("window.nido.packGuideRead(");
     expect(appSrc).toContain("window.nido.libraryData(");

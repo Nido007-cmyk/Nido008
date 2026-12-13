@@ -26,7 +26,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const appSrc = readFileSync(fileURLToPath(new URL("../src/App/App.tsx", import.meta.url)), "utf8");
+const appSrc = readAppSource();
 
 function locale(lang: string): any {
   return JSON.parse(
@@ -64,8 +64,10 @@ describe("Ronda 16 · la marca de origen de los hechos (H-3)", () => {
 // en el papel de la tanda.
 
 import path from "node:path";
+import { indexOfTopLevel, readAppSource } from "../src/App/appSource.testkit.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
-const memExportServicesSrc = readFileSync(fileURLToPath(new URL("./services.ts", import.meta.url)), "utf8");
+const memExportServicesSrc = readServicesSource();
 const memExportPreloadSrc = readFileSync(fileURLToPath(new URL("./preload.ts", import.meta.url)), "utf8");
 
 const locales: Record<string, Record<string, string>> = {};
@@ -79,7 +81,7 @@ for (const lang of ["en", "es", "pt"]) {
 function cut(from: string, to: string): string {
   const a = appSrc.indexOf(from);
   expect(a, `ancla no encontrada: ${from}`).toBeGreaterThanOrEqual(0);
-  const b = appSrc.indexOf(to, a + from.length);
+  const b = indexOfTopLevel(appSrc, to, a + from.length);
   return appSrc.slice(a, b === -1 ? undefined : b);
 }
 

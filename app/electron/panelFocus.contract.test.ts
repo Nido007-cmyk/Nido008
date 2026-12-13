@@ -115,6 +115,8 @@ vi.mock("./shell.ts", async () => {
 });
 
 import { installServices } from "./services.ts";
+import { readAppSource } from "../src/App/appSource.testkit.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
 const PASSWORD = "sonda-tuib-panel";
 
@@ -167,9 +169,9 @@ beforeAll(async () => {
   await installServices();
   const created = await call<{ ok: boolean }>("nido:vault-create", { password: PASSWORD });
   expect(created.ok).toBe(true);
-  appSource = await readSource(path.join("app", "src", "App", "App.tsx"));
+  appSource = await readAppSource();
   cssSource = await readSource(path.join("app", "src", "index.css"));
-  servicesSource = await readSource(path.join("app", "electron", "services.ts"));
+  servicesSource = await readServicesSource();
 }, 120_000);
 
 afterAll(() => {

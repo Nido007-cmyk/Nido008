@@ -81,6 +81,7 @@ vi.mock("./shell.ts", async () => {
 
 import { installServices } from "./services.ts";
 import { sceneSkipped } from "../../src/test/sceneGate.js";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const PASSWORD = "sonda-loop2-ficha";
 
@@ -158,7 +159,7 @@ describe.skipIf(SCENE_OFF)("§5 · la cuenta de la ficha en arranque limpio", ()
   });
 
   it("pull caza el rechazo de la invocación entera y cae a la forma ligera (contrato estático)", () => {
-    const appSrc = readFileSync(path.join(process.cwd(), "app", "src", "App", "App.tsx"), "utf8");
+    const appSrc = readAppSource();
     const start = appSrc.indexOf("const pull = useCallback(");
     expect(start).toBeGreaterThan(-1);
     const end = appSrc.indexOf("void pull(false);", start);

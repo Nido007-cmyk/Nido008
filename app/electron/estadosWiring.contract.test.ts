@@ -29,13 +29,15 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { indexOfTopLevel, readAppSource } from "../src/App/appSource.testkit.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
-const appSrc = readFileSync(fileURLToPath(new URL("../src/App/App.tsx", import.meta.url)), "utf8");
+const appSrc = readAppSource();
 const cardSrc = readFileSync(
   fileURLToPath(new URL("../src/App/ScheduledTasksCard.tsx", import.meta.url)),
   "utf8",
 );
-const servicesSrc = readFileSync(fileURLToPath(new URL("./services.ts", import.meta.url)), "utf8");
+const servicesSrc = readServicesSource();
 
 function locale(lang: string): Record<string, Record<string, unknown>> {
   return JSON.parse(
@@ -47,7 +49,7 @@ function locale(lang: string): Record<string, Record<string, unknown>> {
 function region(src: string, startMarker: string): string {
   const start = src.indexOf(startMarker);
   expect(start, `la componente ${startMarker} existe`).toBeGreaterThan(-1);
-  const next = src.indexOf("\nfunction ", start + startMarker.length);
+  const next = indexOfTopLevel(src, "\nfunction ", start + startMarker.length);
   return src.slice(start, next === -1 ? src.length : next);
 }
 

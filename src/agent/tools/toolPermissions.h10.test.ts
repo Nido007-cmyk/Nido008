@@ -92,7 +92,9 @@ describe("H-10 en PC: el despachador no ejecuta mientras no hay lista leída", (
     const handler = vi.fn(async () => "12:00");
     const out = await dispatchToolCall({ name: "device_time", arguments: {} }, { device_time: handler });
     expect(handler).not.toHaveBeenCalled();
-    expect(out).toContain("desactivada");
+    // H-3 portado de móvil: pendiente no es «desactivada», es «aún cargando».
+    expect(out).toContain("aún se están cargando");
+    expect(out).not.toContain("desactivada");
     expect(actionLog.list()[0]).toMatchObject({ tool: "device_time", outcome: "disabled" });
   });
 

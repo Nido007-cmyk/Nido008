@@ -73,7 +73,10 @@ function treeFiles(): string[] {
 }
 
 describe("la cadena no vuelve (F-06)", () => {
-  it("ningún hash de la lista cerrada aparece en el árbol", () => {
+  // La pasada lee el árbol entero buscando hashes: en una máquina
+  // lenta supera los 5 s por defecto de vitest sin que nada esté roto
+  // (medido en la casa al fusionar las PR #80-#82). Plazo de la prueba.
+  it("ningún hash de la lista cerrada aparece en el árbol", { timeout: 120_000 }, () => {
     const hits: string[] = [];
     for (const f of treeFiles()) {
       const text = readFileSync(f, "utf8");

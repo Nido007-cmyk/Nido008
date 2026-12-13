@@ -148,7 +148,7 @@ export const BUILT_IN_SKILLS: Skill[] = [
       "",
       "Quando o usuário pedir para planejar ou organizar a semana:",
       "",
-      "1. Chame `device_time` para saber a data e a hora.",
+      "1. Chame `device_time` para saber a data e o dia da semana.",
       "2. Pergunte o que não souber: horário de trabalho (ex.: 9-18), dias de folga, que exercício prefere.",
       "3. REGRAS OBRIGATÓRIAS:",
       "   - Cubra os 7 dias (ou 5 dias úteis mais um fim de semana diferente), NÃO só um dia.",

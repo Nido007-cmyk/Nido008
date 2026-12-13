@@ -83,7 +83,7 @@ function call(channel: string, args?: unknown): Promise<Reply> {
   return fn(event, args) as Promise<Reply>;
 }
 
-/** Los 60 canales de gesto o mutación: rearman el bloqueo. */
+/** Los 69 canales de gesto o mutación: rearman el bloqueo. */
 const REARM_CHANNELS = [
   "nido:action-log-clear",
   "nido:action-log-undo",
@@ -133,6 +133,18 @@ const REARM_CHANNELS = [
   // familia del respaldo.
   "nido:memory-export",
   "nido:memory-import",
+  // Mensajes NIDO: aceptar las condiciones, abrir o cerrar el
+  // enlace, emparejar, verificar, conectar y enviar son gesto
+  // de la persona; la foto del panel y leer un chat, silencio.
+  "nido:p2p-accept-terms",
+  "nido:p2p-block",
+  "nido:p2p-connect",
+  "nido:p2p-delete",
+  "nido:p2p-link-start",
+  "nido:p2p-link-stop",
+  "nido:p2p-pair",
+  "nido:p2p-send",
+  "nido:p2p-verify",
   "nido:memory-import-preview",
   // UI A (UI-4): borrar un modelo instalado es gesto y
   // mutación, como su familia de modelos.

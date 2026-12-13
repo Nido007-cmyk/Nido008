@@ -1,0 +1,173 @@
+/**
+ * Ayudas de texto, el toast y la navegación que comparten las vistas.
+ * Salieron de App.tsx sin cambios.
+ */
+import { Icon } from "../icons.tsx";
+import { createContext } from "react";
+import { type EmergencyNumberDto } from "./appTypes.ts";
+
+// ---------------------------------------------------------------------
+// Ayudas de texto
+// ---------------------------------------------------------------------
+
+export type Strings = Record<string, Record<string, unknown>>;
+
+/** UI B · UI-5: el toast de §8.3 de DISENO-PC («hecho,
+ * deshecho»). Un solo toast vivo: un hecho nuevo
+ * sustituye al anterior, que es la conducta de los
+ * avisos breves. El de hecho vive TOAST_FACT_MS; el de
+ * borrado vive lo que el canal del pendiente sirvió en
+ * undoWindowMs (una sola verdad para la ventana: la
+ * del principal), que viaja en la acción. */
+export const TOAST_FACT_MS = 5_000;
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
+  /** La vida del toast cuando la manda el principal
+   * (la ventana de deshacer del borrado). Sin ella, el
+   * toast es de hecho y vive TOAST_FACT_MS. */
+  lifetimeMs?: number;
+}
+
+export type NotifyFn = (text: string, action?: ToastAction) => void;
+
+export const ToastContext = createContext<NotifyFn>(() => undefined);
+
+/** El anfitrión del toast: pinta el aviso vivo con su
+ * acción (un botón de verdad, enfocable, sin robar el
+ * foco) y su descarte. Vive una sola vez, en la raíz. */
+export function ToastHost({
+  toast,
+  P,
+  onDismiss,
+  onAction,
+}: {
+  toast: { text: string; action?: ToastAction } | null;
+  P: (k: string) => string;
+  onDismiss: () => void;
+  onAction: () => void;
+}) {
+  if (!toast) return null;
+  return (
+    <div className="toast" role="status">
+      <div className="k-toast">
+        <Icon name="info" size={18} />
+        <span className="k-toast-text">{toast.text}</span>
+        {toast.action && (
+          <button type="button" className="k-toast-action" onClick={onAction}>
+            {toast.action.label}
+          </button>
+        )}
+        <button type="button" className="k-toast-dismiss" onClick={onDismiss} aria-label={P("toastDismiss")} title={P("toastDismiss")}>
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function lookup(strings: Strings, section: string, key: string): string {
+  let value: unknown = strings?.[section];
+  for (const part of key.split(".")) {
+    value = (value as Record<string, unknown> | undefined)?.[part];
+  }
+  return typeof value === "string" ? value : key;
+}
+
+/** F-26: resuelve una clave i18n entera («licenses.notes.lfm»)
+ * en el árbol de cadenas: su primer tramo es la sección. La
+ * ficha de modelos la usa con la clave de la nota que el DTO
+ * sirve desde el registro de licencias. */
+export function lookupPath(strings: Strings, keyPath: string): string {
+  const at = keyPath.indexOf(".");
+  return at === -1 ? keyPath : lookup(strings, keyPath.slice(0, at), keyPath.slice(at + 1));
+}
+
+export function fill(template: string, vars: Record<string, string | number>): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => String(vars[k] ?? ""));
+}
+
+// B-2 del clúster de Biblioteca: la letra de los avisos de la
+// importación, compartida por la tarjeta que importa y por el
+// detalle de la Biblioteca. El mapa cubre el vocabulario
+// entero de razones del importador (ImportWarningReason del
+// núcleo); una razón fuera del mapa se pinta tal cual, nunca
+// se esconde.
+export const WARNING_REASON_KEYS: Record<string, string> = {
+  noText: "libDocsWarnNoText",
+  ocrFailed: "libDocsWarnOcrFailed",
+  ocrEmpty: "libDocsWarnOcrEmpty",
+  imageNoOcr: "libDocsWarnImageNoOcr",
+  unsupported: "libDocsWarnUnsupported",
+  pdfPassword: "libDocsWarnPdfPassword",
+  pdfUnreadable: "libDocsWarnPdfUnreadable",
+  alreadyImported: "libDocsWarnAlreadyImported",
+  similarImported: "libDocsWarnSimilarImported",
+  ocrTruncated: "libDocsWarnOcrTruncated",
+  imageTooManyPixels: "libDocsWarnImageTooManyPixels",
+  // Segunda auditoría (F-21): las tres razones que nacen en la
+  // respuesta del canal de importación por ficheros.
+  tooLarge: "libDocsWarnTooLarge",
+  tooManyChunks: "libDocsWarnTooManyChunks",
+  scannedNoOcr: "libDocsWarnScannedNoOcr",
+};
+
+export function warningLine(
+  P: (k: string) => string,
+  w: { name: string; reason: string; pagesRead?: number; pagesTotal?: number },
+): string {
+  // Ronda 15 (H-3): la línea del tope de OCR lleva sus dos
+  // números — sin ellos el aviso sería otra forma del
+  // silencio que la cura viene a cerrar.
+  if (w.reason === "ocrTruncated" && w.pagesRead != null && w.pagesTotal != null) {
+    return `${w.name}: ${fill(P("libDocsWarnOcrTruncated"), { read: String(w.pagesRead), total: String(w.pagesTotal) })}`;
+  }
+  const key = WARNING_REASON_KEYS[w.reason];
+  return `${w.name}: ${key ? P(key) : w.reason}`;
+}
+
+export function gb(bytes: number): string {
+  return (bytes / 1024 ** 3).toFixed(1).replace(".", ",");
+}
+
+/** G-1: la velocidad medida, con el formato de gb() (un decimal, coma decimal). */
+export function rate(tokPerSec: number): string {
+  return tokPerSec.toFixed(1).replace(".", ",");
+}
+
+export type Section = "chat" | "emergency" | "agenda" | "library" | "memory" | "nido" | "modelos" | "settings";
+
+// Las secciones de la barra: la Agenda de PC nace en E7
+// (paso 6) y entra tercera, como su asiento de apertura dejó
+// escrito contra E7-DECISIONES §4.2; su glifo `agenda` ya
+// vivía en el registro desde la tanda 14.
+export const NAV: { id: Section; icon: string; key: string }[] = [
+  { id: "chat", icon: "chat", key: "navChat" },
+  { id: "emergency", icon: "emergency", key: "navEmergency" },
+  { id: "agenda", icon: "agenda", key: "navAgenda" },
+  { id: "library", icon: "library", key: "navLibrary" },
+  { id: "memory", icon: "memory", key: "navMemory" },
+  { id: "nido", icon: "nest", key: "navNido" },
+  { id: "modelos", icon: "models", key: "navModels" },
+  { id: "settings", icon: "settings", key: "navSettings" },
+];
+
+// UI común, emergencia (2026-12-12): los números que no son el
+// primero se pintan como fichas (etiqueta, número y nota), igual
+// que en el móvil, en la vista de Emergencia y en la bloqueada.
+// Ningún número es botón ni enlace.
+export function EmergencyNumberList({ numbers }: { numbers: EmergencyNumberDto[] }) {
+  if (numbers.length === 0) return null;
+  return (
+    <div className="emergency-numbers">
+      {numbers.map((n) => (
+        <div key={n.key} className="emergency-number">
+          <span className="emergency-number-label">{n.label}</span>
+          <strong className="emergency-number-value">{n.value}</strong>
+          {n.note ? <span className="emergency-number-note">{n.note}</span> : null}
+        </div>
+      ))}
+    </div>
+  );
+}

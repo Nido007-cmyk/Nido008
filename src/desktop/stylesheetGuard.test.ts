@@ -73,14 +73,14 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript-5";
+import { readAppSource } from "../../app/src/App/appSource.testkit.js";
 
 const cssPath = fileURLToPath(new URL("../../app/src/index.css", import.meta.url));
-const appPath = fileURLToPath(new URL("../../app/src/App/App.tsx", import.meta.url));
 const cardPath = fileURLToPath(
   new URL("../../app/src/App/ScheduledTasksCard.tsx", import.meta.url),
 );
 const css = readFileSync(cssPath, "utf8");
-const tsxSources = [readFileSync(appPath, "utf8"), readFileSync(cardPath, "utf8")];
+const tsxSources = [readAppSource(), readFileSync(cardPath, "utf8")];
 
 // ------------------------------------------------------------------
 // Extracción compartida

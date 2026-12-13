@@ -68,9 +68,11 @@ vi.mock("./shell.ts", async () => {
 });
 
 import * as services from "./services.ts";
+import { readAppSource } from "../src/App/appSource.testkit.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
-const servicesSrc = readFileSync(fileURLToPath(new URL("./services.ts", import.meta.url)), "utf8");
-const appSrc = readFileSync(fileURLToPath(new URL("../src/App/App.tsx", import.meta.url)), "utf8");
+const servicesSrc = readServicesSource();
+const appSrc = readAppSource();
 const icsSrc = readFileSync(
   fileURLToPath(new URL("../../src/agent/memory/calendarIcs.ts", import.meta.url)),
   "utf8",

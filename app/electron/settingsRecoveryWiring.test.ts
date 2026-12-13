@@ -71,6 +71,8 @@ import {
   takeSettingsRecoveryNotice,
 } from "../../src/models/settings.js";
 import { isToolDisabled } from "../../src/agent/tools/toolPermissions.js";
+import { readAppSource } from "../src/App/appSource.testkit.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
 const PASSWORD = "sonda-aj2-recuperacion";
 
@@ -152,14 +154,8 @@ describe("AJ-2 · el aviso de ajustes restablecidos servido por la foto", () => 
   });
 
   it("contrato de fuente: la vista pinta el aviso desde la foto con las claves de settings y su cierre, y el servicio consume el marcador solo bajo sesión", async () => {
-    const servicesSource = await readFile(
-      path.join(process.cwd(), "app", "electron", "services.ts"),
-      "utf8",
-    );
-    const appSource = await readFile(
-      path.join(process.cwd(), "app", "src", "App", "App.tsx"),
-      "utf8",
-    );
+    const servicesSource = await readServicesSource();
+    const appSource = await readAppSource();
     // El servicio consume el marcador con la expresión
     // gobernada, bajo la guarda de sesión de la foto.
     expect(servicesSource).toContain(

@@ -89,6 +89,7 @@ import { DESKTOP_CATALOG } from "./core/catalog.ts";
 import { MODEL_DESCRIPTIONS } from "../../src/content/support.ts";
 import { licenseInfo, LLAMA_ATTRIBUTION } from "../../src/legal/licenses.ts";
 import { sceneSkipped } from "../../src/test/sceneGate.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
 const PASSWORD = "sonda-rojo-serializacion";
 
@@ -172,7 +173,7 @@ describe.skipIf(SCENE_OFF)("tanda del rojo · paso 2 · la fuente viaja al rende
   }, 60_000);
 
   it("3 · la emisión en la fuente: serializeCard emite desde la tarjeta y modelList() calcula con redSourceForPlan (contrato estático)", () => {
-    const src = readFileSync(path.join(process.cwd(), "app", "electron", "services.ts"), "utf8");
+    const src = readServicesSource();
     const cardStart = src.indexOf("function serializeCard(");
     expect(cardStart).toBeGreaterThan(-1);
     const cardEnd = src.indexOf("\nasync function modelManagerData", cardStart);

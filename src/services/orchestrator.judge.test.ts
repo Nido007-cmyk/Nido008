@@ -130,7 +130,7 @@ describe("E10 paso 2 — juez por pasada", () => {
     // Lo retirado por el juez de la pasada no es material de síntesis.
     expect(prompt).not.toContain("900 million");
     // La cabecera de la perspectiva es el veredicto, con su conteo.
-    expect(prompt).toContain("[judged: partial — 2 kept, 1 removed — sources: 1]");
+    expect(prompt).toContain("[judged: partial; 2 kept, 1 removed; sources: 1]");
     expect(result.judge?.perPass).toEqual([{ kept: 2, removed: 1 }]);
     expect(result.answer).not.toContain("900 million");
   });
@@ -138,7 +138,7 @@ describe("E10 paso 2 — juez por pasada", () => {
   it("todo apoyado: el veredicto es con apoyo y nada se retira", async () => {
     const prompts = scriptRun([SUBQ], [SUPPORTED], [[AQ]], "Roman aqueducts carried water along a gentle downhill slope [1].");
     const result = await runDeepResearch(QUERY, undefined, undefined, 200);
-    expect(synthesisPrompt(prompts)).toContain("[judged: supported — sources: 1]");
+    expect(synthesisPrompt(prompts)).toContain("[judged: supported; sources: 1]");
     expect(result.judge?.perPass).toEqual([{ kept: 2, removed: 0 }]);
     expect(result.judge?.finalRemoved).toBe(0);
   });
@@ -163,7 +163,7 @@ describe("E10 paso 2 — juez por pasada", () => {
       undefined,
       "es"
     );
-    expect(synthesisPrompt(prompts)).toContain("[juzgado: con apoyo — fuentes: 1]");
+    expect(synthesisPrompt(prompts)).toContain("[juzgado: con apoyo; fuentes: 1]");
     expect(result.judge?.perPass).toEqual([{ kept: 2, removed: 0 }]);
   });
 
@@ -176,7 +176,7 @@ describe("E10 paso 2 — juez por pasada", () => {
     );
     const result = await runDeepResearch("Tell me about Roman aqueducts and Atlantis", undefined, undefined, 200);
     const prompt = synthesisPrompt(prompts);
-    expect(prompt).toContain("[judged: sources: none — generated without local sources]");
+    expect(prompt).toContain("[judged: sources: none; generated without local sources]");
     expect(result.judge?.perPass).toEqual([
       { kept: 2, removed: 0 },
       { kept: 0, removed: 0 },

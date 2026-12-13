@@ -14,6 +14,7 @@
  * próxima ejecución lo hace el principal al guardar.
  */
 import React, { useCallback, useEffect, useState } from "react";
+import { Button } from "../kit/index.ts";
 import {
   buildSchedule,
   describeSchedule,
@@ -234,21 +235,21 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
   return (
     <div className="card">
       <h3>{T("title")}</h3>
-      <p style={{ color: "var(--muted)" }}>{T("body")}</p>
+      <p className="muted">{T("body")}</p>
       {loadFailed && <p>{T("loadFailed")}</p>}
-      {!loadFailed && !loaded && <p style={{ color: "var(--muted)" }}>{T("loading")}</p>}
+      {!loadFailed && !loaded && <p className="muted">{T("loading")}</p>}
       {modelReady === false &&
       tasks.some((t) => t.enabled && t.nextRunAt != null && t.nextRunAt < Date.now()) ? (
         <p>{T("noModel")}</p>
       ) : null}
-      {!loadFailed && loaded && tasks.length === 0 && !creating && <p style={{ color: "var(--muted)" }}>{T("empty")}</p>}
+      {!loadFailed && loaded && tasks.length === 0 && !creating && <p className="muted">{T("empty")}</p>}
 
       {tasks.map((task) => (
         <div key={task.id} className="row-block">
           <div className="row-line">
             <span>
               <strong>{task.name}</strong>
-              <span style={{ color: "var(--muted)", display: "block", fontSize: "0.85em" }}>
+              <span className="hint-line">
                 {scheduleLabel(task)}
               </span>
             </span>
@@ -259,8 +260,8 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
               onChange={(e) => void handleToggle(task, e.target.checked)}
             />
           </div>
-          <p style={{ margin: "4px 0" }}>{task.instruction}</p>
-          <label style={{ display: "flex", gap: 6, alignItems: "center", margin: "4px 0" }}>
+          <p className="tight-line">{task.instruction}</p>
+          <label className="row-tight row-center tight-line">
             <input
               type="checkbox"
               checked={task.notifyOnComplete}
@@ -269,45 +270,44 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
             {T("notifyLabel")}
           </label>
           {task.running ? (
-            <p style={{ color: "var(--muted)", margin: "4px 0" }}>{T("running")}</p>
+            <p className="muted tight-line">{T("running")}</p>
           ) : null}
           {task.enabled && task.nextRunAt ? (
-            <p style={{ color: "var(--muted)", margin: "4px 0" }}>
+            <p className="muted tight-line">
               {fill(T("nextRun"), { when: fmtWhen(task.nextRunAt) })}
             </p>
           ) : null}
           {task.lastRun ? (
-            <p style={{ margin: "4px 0" }}>
+            <p className="tight-line">
               <strong>{task.lastRun.success ? T("lastOk") : T("lastFailed")}</strong>
               {" · "}
               {fmtWhen(task.lastRun.completedAt)}
               {task.lastRun.success && task.lastRun.summary ? (
-                <span style={{ display: "block" }}>{task.lastRun.summary}</span>
+                <span className="block">{task.lastRun.summary}</span>
               ) : null}
             </p>
           ) : (
-            <p style={{ color: "var(--muted)", margin: "4px 0" }}>{T("neverRan")}</p>
+            <p className="muted tight-line">{T("neverRan")}</p>
           )}
           {confirmingDelete === task.id ? (
             <div className="row-line">
               <span>{fill(T("deleteBody"), { name: task.name })}</span>
               <span>
-                <button className="btn danger" onClick={() => void handleDelete(task)}>
-                  {lookup(s, "common", "delete")}
-                </button>{" "}
-                <button className="btn" onClick={() => setConfirmingDelete(null)}>
-                  {lookup(s, "common", "cancel")}
-                </button>
+                <span className="row-wrap">
+                  <Button label={lookup(s, "common", "delete")} icon="delete" variant="danger" onClick={() => void handleDelete(task)} />
+                  <Button label={lookup(s, "common", "cancel")} variant="secondary" onClick={() => setConfirmingDelete(null)} />
+                </span>
               </span>
             </div>
           ) : (
-            <button
-              className="btn danger-ghost"
-              aria-label={fill(T("deleteLabel"), { name: task.name })}
+            <Button
+              label={lookup(s, "common", "delete")}
+              icon="delete"
+              variant="tertiary"
+              className="danger-text-btn"
+              ariaLabel={fill(T("deleteLabel"), { name: task.name })}
               onClick={() => setConfirmingDelete(task.id)}
-            >
-              {lookup(s, "common", "delete")}
-            </button>
+            />
           )}
         </div>
       ))}
@@ -331,7 +331,7 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
             maxLength={500}
             rows={3}
           />
-          <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <label className="row-tight row-center">
             <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
             {T("notifyLabel")}
           </label>
@@ -349,7 +349,7 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
           <p>
             <strong>{T("daysLabel")}</strong>
           </p>
-          <div className="row-line" style={{ flexWrap: "wrap", gap: 6, justifyContent: "flex-start" }}>
+          <div className="row-line wrap-tight">
             {WEEK.map((d) => {
               const on = days.includes(d);
               const sec = s.scheduledTasks as Record<string, unknown>;
@@ -374,20 +374,14 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
             </p>
           )}
           <div className="row-line">
-            <button className="btn primary" disabled={busy} onClick={() => void handleCreate()}>
-              {busy ? T("saving") : T("save")}
-            </button>
-            <button className="btn" onClick={() => setCreating(false)}>
-              {lookup(s, "common", "cancel")}
-            </button>
+            <Button label={busy ? T("saving") : T("save")} icon="check" loading={busy} disabled={busy} onClick={() => void handleCreate()} />
+            <Button label={lookup(s, "common", "cancel")} variant="secondary" onClick={() => setCreating(false)} />
           </div>
         </div>
       ) : tasks.length < MAX_TASKS ? (
-        <button className="btn" onClick={() => setCreating(true)}>
-          {T("add")}
-        </button>
+        <Button label={T("add")} icon="add" variant="secondary" onClick={() => setCreating(true)} />
       ) : (
-        <p style={{ color: "var(--muted)" }}>{fill(T("limit"), { max: MAX_TASKS })}</p>
+        <p className="muted">{fill(T("limit"), { max: MAX_TASKS })}</p>
       )}
       {!creating && error && (
         <p role="alert">

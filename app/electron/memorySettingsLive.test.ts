@@ -88,6 +88,7 @@ vi.mock("./shell.ts", async () => {
 
 import { installServices } from "./services.ts";
 import { setMemorySettings } from "../../src/models/settings.js";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const event = { sender: {}, senderFrame: { url: "nido://app/index.html" } };
 
@@ -194,7 +195,7 @@ describe("A-U5 · el principal: el canal de lectura dice la verdad del almacén"
 });
 
 describe("A-U5 · el renderer: la tarjeta lee al montar y adopta la lectura", () => {
-  const appSrc = readFileSync(path.join(process.cwd(), "app", "src", "App", "App.tsx"), "utf8");
+  const appSrc = readAppSource();
   const viewStart = appSrc.indexOf("function MemoryView(");
   const viewEnd = appSrc.indexOf("const SETTINGS_TABS", viewStart);
   const viewSrc = appSrc.slice(viewStart, viewEnd > viewStart ? viewEnd : undefined);

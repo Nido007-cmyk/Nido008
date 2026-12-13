@@ -99,6 +99,7 @@ import { installServices } from "./services.ts";
 import { DESKTOP_CATALOG, defaultModelForBudget } from "../../src/core/catalog.js";
 import { canonicalBudgetBytes } from "../../src/core/machine.js";
 import { planDesktopContext } from "../../src/core/ram.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
 const event = {
   sender: { send: () => undefined },
@@ -141,7 +142,7 @@ afterAll(() => {
 
 describe("tanda del rojo · paso 4 · la recomendación canónica (CM-3)", () => {
   it("1 · la forma en la fuente: recommendation() compone con canonicalBudgetBytes y juzga el plan sobre la foto del total (contrato estático)", () => {
-    const src = readFileSync(path.join(process.cwd(), "app", "electron", "services.ts"), "utf8");
+    const src = readServicesSource();
     const start = src.indexOf("function recommendation(");
     expect(start).toBeGreaterThan(-1);
     const end = src.indexOf("\n/**\n * El gestor de modelos", start);

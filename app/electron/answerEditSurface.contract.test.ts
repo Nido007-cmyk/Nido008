@@ -28,14 +28,15 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { indexOfTopLevel, readAppSource } from "../src/App/appSource.testkit.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const appSrc = readFileSync(join(HERE, "..", "src", "App", "App.tsx"), "utf8");
+const appSrc = readAppSource();
 
 const rowStart = appSrc.indexOf("const TurnRow");
 const rowEnd = appSrc.indexOf("function ChatView(", rowStart);
 const row = appSrc.slice(rowStart, rowEnd);
-const chatEnd = appSrc.indexOf("\nfunction ", rowEnd + 10);
+const chatEnd = indexOfTopLevel(appSrc, "\nfunction ", rowEnd + 10);
 const chat = appSrc.slice(rowEnd, chatEnd);
 
 function locale(lang: string): Record<string, Record<string, string>> {
@@ -69,7 +70,7 @@ describe("Editar respuestas · la superficie del renderer", () => {
     // nace del texto guardado del turno.
     const editorAt = appSrc.indexOf("function AnswerEditor");
     expect(editorAt).toBeGreaterThan(-1);
-    const editor = appSrc.slice(editorAt, appSrc.indexOf("\nfunction ", editorAt + 10));
+    const editor = appSrc.slice(editorAt, indexOfTopLevel(appSrc, "\nfunction ", editorAt + 10));
     expect(editor).toContain("useState(initial)");
     expect(editor).not.toContain("styleText");
     // Y la fila lo monta con el texto del turno, no con
@@ -86,7 +87,7 @@ describe("Editar respuestas · la superficie del renderer", () => {
     // Esc cancela: el editor cobra la tecla y llama a
     // su cancelar, que es estado local de ChatView.
     const editorAt = appSrc.indexOf("function AnswerEditor");
-    const editor = appSrc.slice(editorAt, appSrc.indexOf("\nfunction ", editorAt + 10));
+    const editor = appSrc.slice(editorAt, indexOfTopLevel(appSrc, "\nfunction ", editorAt + 10));
     expect(editor).toContain('"Escape"');
     expect(editor).toContain("onCancel");
     expect(editor).not.toContain("conversationEditAnswer");

@@ -44,13 +44,25 @@ export function cleanDocTitle(title: string): string {
  * de siempre al carácter: quien llama solo la pasa cuando
  * el título limpio colisiona entre colecciones.
  */
+/**
+ * Auditoría 0.1.146 del móvil (caza de la familia D-05), traída a PC:
+ * los packs de guías titulan cada trozo «Guía — Apartado» y ese título
+ * se pintaba tal cual en las fuentes, con su guion largo. El dato no se
+ * toca (packSource.guideTitleOf lo lee con ese separador y los packs van
+ * firmados); solo se cambia al pintarlo, por el punto medio de la app.
+ */
+export function displaySourceTitle(title: string): string {
+  return title.replace(/\s+—\s+/g, " · ");
+}
+
 export function sourceLabel(
   title: string,
   page: number | null | undefined,
   lang: SourceLabelLang,
   collection?: string | null,
 ): string {
-  const named = collection ? `${title} · ${collection}` : title;
+  const shown = displaySourceTitle(title);
+  const named = collection ? `${shown} · ${collection}` : shown;
   if (page == null || !Number.isFinite(page) || page < 1) return named;
   return lang === "en" ? `${named} · p. ${page}` : `${named} · pág. ${page}`;
 }

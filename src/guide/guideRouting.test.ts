@@ -406,6 +406,8 @@ import type { PlacesPackHandle } from "../rag/places.js";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { readAppSource } from "../../app/src/App/appSource.testkit.js";
+import { readServicesSource } from "../../app/electron/servicesSource.testkit.js";
 
 const entry06 = MODEL_CATALOG.find((m) => m.id === "qwen3-0.6b-q4km")!;
 const toolCalls: string[] = [];
@@ -825,7 +827,7 @@ describe("cobro 3 · el ejemplo se escribe, nunca se envía", () => {
   });
 
   it("la superficie cablea el toque por la costura y ese camino no llama a turnSend", () => {
-    const app = readFileSync(join(ROOT, "app", "src", "App", "App.tsx"), "utf8");
+    const app = readAppSource();
     expect(app).toContain("exampleTap(");
     const at = app.indexOf("onGuideExample");
     expect(at, "App.tsx no trae el camino del ejemplo de la guía").toBeGreaterThanOrEqual(0);
@@ -841,7 +843,7 @@ describe("cobro 3 · el ejemplo se escribe, nunca se envía", () => {
 
 describe("cobro 6 · progreso en los ajustes", () => {
   it("el camino servido existe: el arranque trae las marcas y el canal de marcar está en la carcasa", () => {
-    const services = readFileSync(join(ROOT, "app", "electron", "services.ts"), "utf8");
+    const services = readServicesSource();
     const preload = readFileSync(join(ROOT, "app", "electron", "preload.ts"), "utf8");
     expect(services).toContain("nido:guide-mark");
     expect(services).toContain("guideVisited");

@@ -77,7 +77,7 @@
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 import fs from "node:fs";
-import {app, BrowserWindow, dialog, ipcMain, Menu, protocol, screen, session} from "electron";
+import {app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, screen, session} from "electron";
 import {autoUpdater} from "electron-updater";
 import {APP_PAGE_URL, APP_SCHEME, isAppUrl as isAppUrlPure} from "./appUrl";
 import {pushCapped} from "./shellLog";
@@ -144,6 +144,7 @@ const APP_MIME_TYPES: Record<string, string> = {
     ".jpg": "image/jpeg",
     ".webp": "image/webp",
     ".ico": "image/x-icon",
+    ".ttf": "font/ttf",
     ".woff": "font/woff",
     ".woff2": "font/woff2",
     ".wasm": "application/wasm"
@@ -336,6 +337,12 @@ function installSessionSpellcheckOff() {
 // ---------------------------------------------------------------------
 autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = false;
+// electron-updater 7.0.0-alpha.16 exige decidir qué cabeceras de
+// la petición viajan a otro origen que la fuente (por ejemplo, la
+// redirección de una release a su almacén de ficheros). Sin esta
+// decisión, checkForUpdates rechaza siempre. La casa no envía
+// ninguna: la fuente es pública y no lleva credenciales.
+autoUpdater.crossOriginHeaders = () => [];
 let updateChecksRequested = 0;
 let updateChecksLaunched = 0;
 let updateCheckInFlight: Promise<unknown> | null = null;
@@ -679,20 +686,26 @@ function loadWindowState(): WindowState {
 // escribe) con la misma forma que loadWindowState lee el suyo:
 // lectura síncrona al crear la ventana y caída al valor por
 // defecto si no hay nada legible. Los dos fondos son los
-// tokens --bg de la hoja (index.css): Daylight #F7F5F0 y
-// Night Garden #10140F. Sin tema guardado que leer (la
-// primera vez, antes de cualquier ajuste), el claro ES el
-// tema de nacimiento y no miente.
+// tokens --bg de la hoja (index.css, generados desde
+// tokens/nido.tokens.json): Daylight #F6F4EF y Night Garden
+// #0E1411; src/desktop/tokens.test.ts vigila que
+// coincidan. Sin tema guardado que leer (la primera vez,
+// antes de cualquier ajuste), o con «Como el sistema», manda
+// el tema del sistema operativo, que es el de nacimiento.
 function startupBackgroundColor(): string {
+    let theme: unknown;
     try {
-        const parsed = JSON.parse(
+        theme = (JSON.parse(
             fs.readFileSync(path.join(app.getPath("userData"), "nido-prefs.json"), "utf8")
-        ) as { theme?: unknown };
-        if (parsed.theme === "night") return "#10140F";
+        ) as { theme?: unknown }).theme;
     } catch {
         // Sin preferencias legibles manda el tema de nacimiento.
     }
-    return "#F7F5F0";
+    if (theme === "night") return "#0E1411";
+    if (theme === "daylight") return "#F6F4EF";
+    // «Como el sistema» (y sin tema guardado, que es lo mismo
+    // desde la UI común): el tema que pide el sistema operativo.
+    return nativeTheme.shouldUseDarkColors ? "#0E1411" : "#F6F4EF";
 }
 
 function saveWindowState(win: BrowserWindow): void {

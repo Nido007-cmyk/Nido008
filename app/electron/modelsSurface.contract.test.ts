@@ -18,11 +18,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { indexOfTopLevel, readAppSource } from "../src/App/appSource.testkit.js";
 
-const appSrc = readFileSync(
-  path.join(process.cwd(), "app", "src", "App", "App.tsx"),
-  "utf8",
-);
+const appSrc = readAppSource();
 const cssSrc = readFileSync(
   path.join(process.cwd(), "app", "src", "index.css"),
   "utf8",
@@ -31,7 +29,7 @@ const cssSrc = readFileSync(
 function cut(src: string, from: string, to: string): string {
   const a = src.indexOf(from);
   expect(a, `ancla no encontrada: ${from}`).toBeGreaterThanOrEqual(0);
-  const b = to === "" ? -1 : src.indexOf(to, a + from.length);
+  const b = to === "" ? -1 : indexOfTopLevel(src, to, a + from.length);
   return src.slice(a, b === -1 ? undefined : b);
 }
 

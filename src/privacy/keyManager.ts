@@ -30,15 +30,92 @@
  * lanza, y nunca devuelve null en producción, como el móvil sin
  * SecureStore en producción.
  *
- * Lo demás del keyManager del móvil (claves P2P, bóveda de hardware,
- * pérdida de clave) no entra: ninguna pieza adoptada lo usa, y la
- * custodia de la DEK en PC es de E2 (keyVault, vaultSession).
+ * Mensajería NIDO a NIDO (A-1): entran las claves P2P del móvil
+ * (identidad X25519 y firma Ed25519) con su semántica fail-closed
+ * (M-2), copiadas tal cual sobre el mismo `realBackend()`. Un fallo de
+ * lectura o un valor corrupto lanza `SecureStoreReadError`: nunca se
+ * genera ni se sobrescribe una identidad en silencio.
+ *
+ * Lo demás del keyManager del móvil (bóveda de hardware, pérdida de
+ * clave) no entra: la custodia de la DEK en PC es de E2 (keyVault,
+ * vaultSession).
  */
 
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { appStoreDek, appStoreDir, appStoreHasDekProvider, seal, unseal } from "../security/appStore.js";
 import { writeFileDurable } from "../security/durableFs.js";
+import i18n from "../i18n/index.js";
+
+/** Alias de la clave privada de identidad P2P (X25519), como en el móvil. */
+export const P2P_SK_ALIAS = "nido_p2p_sk";
+
+/** Alias de la clave privada de FIRMA P2P (Ed25519), como en el móvil. */
+export const P2P_SIGN_SK_ALIAS = "nido_p2p_sign_sk";
+
+/**
+ * Error de lectura del almacén seguro (copia del móvil). `branch` es una
+ * etiqueta de diagnóstico de la rama que lanzó; nunca lleva material de
+ * claves.
+ */
+export class SecureStoreReadError extends Error {
+  readonly alias: string;
+  readonly branch: string;
+  constructor(alias: string, message: string, branch = "unspecified", cause?: unknown) {
+    super(message);
+    this.name = "SecureStoreReadError";
+    this.alias = alias;
+    this.branch = branch;
+    if (cause !== undefined) (this as { cause?: unknown }).cause = cause;
+  }
+}
+
+interface P2PKeyStoreStrings {
+  p2pKeyReadFailed: string;
+  p2pKeyCorrupt: string;
+  p2pSignKeyReadFailed: string;
+  p2pSignKeyCorrupt: string;
+}
+
+const EN_P2P_KEYSTORE_STRINGS: P2PKeyStoreStrings = {
+  p2pKeyReadFailed:
+    "NIDO could not read this device's identity key from the secure store. " +
+    "Fail-closed: no new identity will be created, because that would silently " +
+    "break all your pairings. Restart the app and try again.",
+  p2pKeyCorrupt:
+    "This device's stored identity key is damaged or has an unexpected format. " +
+    "Fail-closed: NIDO will not replace it silently. Reset the identity to " +
+    "create a new one (you will need to re-pair your contacts).",
+  p2pSignKeyReadFailed:
+    "NIDO could not read this device's message-signing key from the secure store. " +
+    "Fail-closed: no new signing key will be created. Restart the app and try again.",
+  p2pSignKeyCorrupt:
+    "This device's stored message-signing key is damaged or has an unexpected format. " +
+    "Fail-closed: NIDO will not replace it silently. Reset the identity to create a new one.",
+};
+
+function keyStoreStrings(): P2PKeyStoreStrings {
+  try {
+    const t = (k: keyof P2PKeyStoreStrings): string => {
+      const v = i18n.t(`keyStore.${k}`);
+      return v === `keyStore.${k}` ? EN_P2P_KEYSTORE_STRINGS[k] : v;
+    };
+    return {
+      p2pKeyReadFailed: t("p2pKeyReadFailed"),
+      p2pKeyCorrupt: t("p2pKeyCorrupt"),
+      p2pSignKeyReadFailed: t("p2pSignKeyReadFailed"),
+      p2pSignKeyCorrupt: t("p2pSignKeyCorrupt"),
+    };
+  } catch {
+    return EN_P2P_KEYSTORE_STRINGS;
+  }
+}
+
+/** Lanza un SecureStoreReadError con su rama; el log nunca lleva claves. */
+function failClosed(alias: string, message: string, branch: string, cause?: unknown): never {
+  console.warn(`[keyManager] fail-closed (branch=${branch}, alias=${alias})`);
+  throw new SecureStoreReadError(alias, message, branch, cause);
+}
 
 export interface SecureBackend {
   getItemAsync(key: string): Promise<string | null>;
@@ -142,3 +219,69 @@ export async function getDatabaseKey(): Promise<Buffer> {
   return Buffer.from(await appStoreDek());
 }
 
+
+/** Guarda la clave privada de identidad P2P en el almacén seguro. */
+export async function storeP2PPrivateKey(skHex: string): Promise<void> {
+  const backend = realBackend();
+  if (!backend) throw new Error("keyManager: SecureStore no disponible.");
+  if (!/^[0-9a-f]{64}$/i.test(skHex)) throw new Error("keyManager: sk inválida.");
+  await backend.setItemAsync(P2P_SK_ALIAS, skHex.toLowerCase());
+}
+
+/**
+ * Lee la clave privada P2P (null si no existe). M-2: un fallo de lectura
+ * o un valor corrupto lanza, nunca devuelve null, para no generar una
+ * identidad nueva que rompa los emparejamientos en silencio.
+ */
+export async function loadP2PPrivateKey(): Promise<string | null> {
+  const backend = realBackend();
+  if (!backend) return null;
+  let v: string | null;
+  try {
+    v = await backend.getItemAsync(P2P_SK_ALIAS);
+  } catch (e) {
+    failClosed(P2P_SK_ALIAS, keyStoreStrings().p2pKeyReadFailed, "p2p/read-throw", e);
+  }
+  if (v !== null && !/^[0-9a-f]{64}$/i.test(v)) {
+    failClosed(P2P_SK_ALIAS, keyStoreStrings().p2pKeyCorrupt, "p2p/read-corrupt");
+  }
+  return v ? v.toLowerCase() : null;
+}
+
+/** Borra la clave privada P2P (p. ej. al restablecer la identidad). */
+export async function deleteP2PPrivateKey(): Promise<void> {
+  const backend = realBackend();
+  if (!backend) return;
+  await backend.deleteItemAsync(P2P_SK_ALIAS).catch(() => {});
+}
+
+/** Guarda la clave privada de FIRMA P2P (Ed25519), distinta de la de cifrado. */
+export async function storeP2PSigningKey(skHex: string): Promise<void> {
+  const backend = realBackend();
+  if (!backend) throw new Error("keyManager: SecureStore no disponible.");
+  if (!/^[0-9a-f]{64}$/i.test(skHex)) throw new Error("keyManager: sk de firma inválida.");
+  await backend.setItemAsync(P2P_SIGN_SK_ALIAS, skHex.toLowerCase());
+}
+
+/** Lee la clave privada de firma P2P (null si no existe); M-2 como la de identidad. */
+export async function loadP2PSigningKey(): Promise<string | null> {
+  const backend = realBackend();
+  if (!backend) return null;
+  let v: string | null;
+  try {
+    v = await backend.getItemAsync(P2P_SIGN_SK_ALIAS);
+  } catch (e) {
+    failClosed(P2P_SIGN_SK_ALIAS, keyStoreStrings().p2pSignKeyReadFailed, "p2p-sign/read-throw", e);
+  }
+  if (v !== null && !/^[0-9a-f]{64}$/i.test(v)) {
+    failClosed(P2P_SIGN_SK_ALIAS, keyStoreStrings().p2pSignKeyCorrupt, "p2p-sign/read-corrupt");
+  }
+  return v ? v.toLowerCase() : null;
+}
+
+/** Borra la clave privada de firma P2P. */
+export async function deleteP2PSigningKey(): Promise<void> {
+  const backend = realBackend();
+  if (!backend) return;
+  await backend.deleteItemAsync(P2P_SIGN_SK_ALIAS).catch(() => {});
+}

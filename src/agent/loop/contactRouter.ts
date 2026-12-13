@@ -142,6 +142,15 @@ const SAVE_PATTERNS: Array<{ lang: RouterLang; re: RegExp; nameGroup: number; ph
     nameGroup: 1,
     phoneGroup: 2,
   },
+  // es: "añade a Bruno Lima como contacto con el número 555 111 222"
+  // (auditoría 0.1.146 del móvil, A-04: el censo de reglas por idioma
+  // halló que solo el inglés tenía esta forma).
+  {
+    lang: "es",
+    re: /^(?:por favor,?\s+)?(?:guarda(?:r)?|añade|añadir|agrega(?:r)?|apunta(?:r)?|anota(?:r)?)\s+(?:a\s+)?(.+?)\s+como\s+(?:un\s+)?contacto(?:\s+con\s+(?:el\s+)?(?:teléfono|telefono|número|numero|celular)\s+(.+))?$/i,
+    nameGroup: 1,
+    phoneGroup: 2,
+  },
   // en: "save the contact Ana Ruiz with phone 555 987 654"
   {
     lang: "en",
@@ -160,6 +169,14 @@ const SAVE_PATTERNS: Array<{ lang: RouterLang; re: RegExp; nameGroup: number; ph
   {
     lang: "pt",
     re: /^(?:por favor,?\s+)?(?:guarda(?:r)?|salva(?:r)?|adiciona(?:r)?|anota(?:r)?)\s+(?:o\s+|um\s+)?contato\s+de\s+(.+?)(?:\s+com\s+(?:o\s+)?(?:telefone|número|numero|celular)\s+(.+))?$/i,
+    nameGroup: 1,
+    phoneGroup: 2,
+  },
+  // pt: "adiciona o Bruno Lima como contato com o número 555 111 222"
+  // (mesma cura que a forma em espanhol acima).
+  {
+    lang: "pt",
+    re: /^(?:por favor,?\s+)?(?:guarda(?:r)?|salva(?:r)?|adiciona(?:r)?|anota(?:r)?)\s+(?:o\s+|a\s+)?(.+?)\s+como\s+(?:um\s+)?contato(?:\s+com\s+(?:o\s+)?(?:telefone|número|numero|celular)\s+(.+))?$/i,
     nameGroup: 1,
     phoneGroup: 2,
   },
@@ -369,6 +386,9 @@ type Msg =
   | "noPhone"
   | "whichOne"
   | "disabled"
+  | "permsPending"
+  | "permsUnreadable"
+  | "permsDamaged"
   | "callNumber"
   | "smsNumber"
   | "callContact"
@@ -423,6 +443,21 @@ const MESSAGES: Record<Msg, Record<RouterLang, string>> = {
     es: "La herramienta «{{tool}}» está desactivada. Puedes activarla en Ajustes, en los permisos del agente.",
     en: "The “{{tool}}” tool is turned off. You can turn it on in Settings, in the agent permissions.",
     pt: "A ferramenta “{{tool}}” está desativada. Você pode ativá-la nos Ajustes, nas permissões do agente.",
+  },
+  permsPending: {
+    es: "La herramienta «{{tool}}» aún no está disponible: los permisos del agente se están cargando. Inténtalo de nuevo en un momento.",
+    en: "The “{{tool}}” tool isn't available yet: the agent permissions are still loading. Try again in a moment.",
+    pt: "A ferramenta “{{tool}}” ainda não está disponível: as permissões do agente estão carregando. Tente de novo em um momento.",
+  },
+  permsUnreadable: {
+    es: "Por seguridad, todas las herramientas están apagadas: no pude leer los permisos del agente. Puedes reintentarlo en Ajustes, en los permisos del agente, o cerrando y abriendo la app.",
+    en: "For safety, every tool is off: I couldn't read the agent permissions. You can retry in Settings, in the agent permissions, or by closing and reopening the app.",
+    pt: "Por segurança, todas as ferramentas estão desligadas: não consegui ler as permissões do agente. Você pode tentar de novo nos Ajustes, nas permissões do agente, ou fechando e abrindo o app.",
+  },
+  permsDamaged: {
+    es: "Por seguridad, todas las herramientas están apagadas: los ajustes están dañados y no pude leer los permisos del agente. Reintentar no lo arregla; la salida es empezar con todas apagadas en Ajustes, en los permisos del agente.",
+    en: "For safety, every tool is off: the settings are damaged and I couldn't read the agent permissions. Retrying will not fix it; the way out is to start with every tool off in Settings, in the agent permissions.",
+    pt: "Por segurança, todas as ferramentas estão desligadas: as configurações estão danificadas e não consegui ler as permissões do agente. Tentar de novo não resolve; a saída é começar com todas desligadas nos Ajustes, nas permissões do agente.",
   },
   callNumber: {
     es: "Desde la computadora no puedo hacer llamadas. El número es {{phone}}: márcalo desde tu teléfono.",
@@ -484,7 +519,7 @@ export function formatContactList(matches: ContactMatch[], lang: RouterLang): st
   return (
     contactMessage("found", lang) +
     "\n" +
-    matches.map((c) => `• ${c.name} — ${c.phones[0] ?? none}`).join("\n")
+    matches.map((c) => `• ${c.name}: ${c.phones[0] ?? none}`).join("\n")
   );
 }
 
@@ -534,6 +569,20 @@ export interface ContactActionDeps {
   /** Búsqueda estructurada en la agenda (permiso incluido). */
   search: (query: string) => Promise<ContactSearchResult>;
   isDisabled: (tool: string) => boolean;
+  /**
+   * Auditoría 0.1.138 (H-10): por qué una herramienta cuenta como apagada.
+   * Con los permisos sin leer todas lo están (falla cerrado), y el mensaje
+   * no debe decir que el usuario la apagó. Sin él, se asume «user».
+   */
+  offReason?: (tool: string) => "user" | "pending" | "unreadable" | null;
+  /**
+   * H-3 (auditoría de Claude sobre la 0.1.141): el tipo de bloqueo
+   * cuando la lista no se pudo leer: «damaged» si los ajustes están
+   * dañados (reintentar no arregla nada: el mensaje ofrece la salida
+   * que sí funciona) o «transient» si la lectura murió por un fallo
+   * pasajero de E/S. Sin él, el mensaje es el de siempre.
+   */
+  unreadableKind?: () => "damaged" | "transient" | null;
   /** Registro de auditoría de la búsqueda (solo lectura, sin despacho). */
   recordFind?: (status: "executed" | "failed" | "disabled") => void;
   /**
@@ -575,7 +624,7 @@ export async function runContactAction(
     if (action.kind === "save") {
       if (deps.isDisabled("save_person")) {
         deps.recordSave?.("disabled");
-        return say(contactMessage("disabled", lang, { tool: "save_person" }));
+        return say(contactMessage(offKey(deps, "save_person"), lang, { tool: "save_person" }));
       }
       if (!deps.save) {
         deps.recordSave?.("failed");
@@ -594,7 +643,7 @@ export async function runContactAction(
       if (!action.query) return say(contactMessage("askFind", lang));
       if (deps.isDisabled("find_contact")) {
         deps.recordFind?.("disabled");
-        return say(contactMessage("disabled", lang, { tool: "find_contact" }));
+        return say(contactMessage(offKey(deps, "find_contact"), lang, { tool: "find_contact" }));
       }
       const res = await deps.search(action.query);
       if (!res.ok) {
@@ -627,7 +676,7 @@ export async function runContactAction(
     } else {
       if (deps.isDisabled("find_contact")) {
         deps.recordFind?.("disabled");
-        return say(contactMessage("disabled", lang, { tool: "find_contact" }));
+        return say(contactMessage(offKey(deps, "find_contact"), lang, { tool: "find_contact" }));
       }
       const res = await deps.search(action.target);
       if (!res.ok) {
@@ -675,4 +724,20 @@ export async function runContactAction(
     const reason = e instanceof Error ? e.message : String(e);
     return say(contactMessage("failed", lang, { reason }));
   }
+}
+
+/** Clave del mensaje de herramienta apagada según el motivo (H-10; el caso dañado, H-3). */
+function offKey(
+  deps: {
+    offReason?: (tool: string) => "user" | "pending" | "unreadable" | null;
+    unreadableKind?: () => "damaged" | "transient" | null;
+  },
+  tool: string,
+): "disabled" | "permsPending" | "permsUnreadable" | "permsDamaged" {
+  const why = deps.offReason?.(tool);
+  if (why === "pending") return "permsPending";
+  if (why === "unreadable") {
+    return deps.unreadableKind?.() === "damaged" ? "permsDamaged" : "permsUnreadable";
+  }
+  return "disabled";
 }

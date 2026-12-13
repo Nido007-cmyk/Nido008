@@ -393,7 +393,7 @@ describe("#115-curas · H-1: la letra de «desactivada» del despachador", () =>
     const out = await disabledOutcome();
     expect(out.status).toBe("disabled");
     expect(out.text).toBe(
-      "La herramienta \"delete_note\" está desactivada por el usuario. No la uses; dile al usuario que puede activarla en Ajustes, en los permisos del agente."
+      "La herramienta \"delete_note\" está desactivada por el usuario en los permisos del agente. No la uses; dile al usuario que puede activarla en Ajustes, en los permisos del agente."
     );
   });
 
@@ -401,7 +401,7 @@ describe("#115-curas · H-1: la letra de «desactivada» del despachador", () =>
     const out = await disabledOutcome("en");
     expect(out.status).toBe("disabled");
     expect(out.text).toBe(
-      "The \"delete_note\" tool is turned off by the user. Do not use it; tell the user they can turn it on in Settings, in the agent permissions."
+      "The \"delete_note\" tool is turned off by the user in the agent permissions. Do not use it; tell the user they can turn it on in Settings, in the agent permissions."
     );
   });
 
@@ -409,7 +409,7 @@ describe("#115-curas · H-1: la letra de «desactivada» del despachador", () =>
     const out = await disabledOutcome("pt");
     expect(out.status).toBe("disabled");
     expect(out.text).toBe(
-      "A ferramenta \"delete_note\" está desativada pelo usuário. Não a uses; diz ao usuário que pode ativá-la nos Ajustes, nas permissões do agente."
+      "A ferramenta \"delete_note\" está desativada pelo usuário nas permissões do agente. Não a uses; diz ao usuário que pode ativá-la nos Ajustes, nas permissões do agente."
     );
   });
 });

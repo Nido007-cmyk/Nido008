@@ -17,16 +17,14 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { indexOfTopLevel, readAppSource } from "../src/App/appSource.testkit.js";
 
-const appSrc = readFileSync(
-  fileURLToPath(new URL("../src/App/App.tsx", import.meta.url)),
-  "utf8",
-);
+const appSrc = readAppSource();
 
 // El corte nace en la tabla de caras de la superficie:
 // es parte de la pieza (la fila la pinta desde ella).
 const start = appSrc.indexOf("const PRESS_FACES");
-const end = appSrc.indexOf("\nfunction SplitControl", start);
+const end = indexOfTopLevel(appSrc, "\nfunction SplitControl", start);
 const block = appSrc.slice(start, end > start ? end : undefined);
 
 describe("Press · la superficie del menú de exportar", () => {

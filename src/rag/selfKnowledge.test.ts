@@ -143,14 +143,13 @@ describe("answerKnowledgeQuery", () => {
     const answer = answerKnowledgeQuery("what can you do", "en")!;
     expect(answer).toContain("Deep Research");
     expect(answer).toContain("Memory");
-    // Segunda auditoría (F-19, D-2): el pin /experimental/i se
-    // retira. Lo satisfacían las viñetas que presentaban el
-    // transporte y el relevo como presentes con etiqueta; la
-    // letra curada los nombra ausentes, y su función protectora
-    // la asume la guarda (selfKnowledge.guard.test.ts) en forma
-    // más fuerte: prohíbe la promesa, no exige la etiqueta.
-    expect(answer).toMatch(/no NIDO-to-NIDO transport yet/i);
-    expect(answer).toMatch(/does not exist at this stage/i);
+    // La mensajería NIDO ya existe en PC (el mismo mensajero que el
+    // móvil, por la Wi-Fi local): la viñeta la describe tal cual, con
+    // la cola cifrada cuando el otro NIDO no está al alcance, y deja
+    // claro que llamadas y SMS siguen sin salir de esta computadora.
+    expect(answer).toMatch(/end-to-end encrypted messages over your local Wi-Fi/i);
+    expect(answer).toMatch(/waits encrypted in the outbox/i);
+    expect(answer).toMatch(/can't make phone calls or send SMS/i);
     // Must not claim unavailable capabilities.
     expect(answer).not.toMatch(/military-grade/i);
   });

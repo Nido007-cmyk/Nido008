@@ -30,7 +30,9 @@
  *     cuerpo del filtro (lista y cuerpo nunca
  *     enseñan dos verdades).
  *  5. UI-15 · La voz del aviso de documentos: el
- *     fallo se pinta con la voz de fallo (--danger)
+ *     fallo se pinta con la voz de fallo (--danger-text
+ *     desde la UI común: el rojo de texto, que de noche
+ *     es más claro que el de relleno)
  *     y el éxito con la neutra (--muted).
  *  6. UI-15 · El diagnóstico llano del gestor: la
  *     tarjeta de error de carga enseña el texto
@@ -82,6 +84,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const readSource = (rel: string) =>
   readFile(path.join(process.cwd(), rel), "utf8");
@@ -91,7 +94,7 @@ let shellSource = "";
 const locales: Record<string, Record<string, unknown>> = {};
 
 beforeAll(async () => {
-  appSource = await readSource(path.join("app", "src", "App", "App.tsx"));
+  appSource = await readAppSource();
   shellSource = await readSource(path.join("app", "electron", "shell.ts"));
   for (const lang of ["es", "en", "pt"]) {
     locales[lang] = JSON.parse(
@@ -179,9 +182,9 @@ describe("T-UI-C · UI-13, UI-15 y S-2", () => {
   });
 
   it("caso 5 · UI-15: la nota de documentos pinta el fallo con la voz de fallo y el éxito con la neutra", () => {
-    expect(appSource).toContain(
-      'style={{ color: noteFailed ? "var(--danger)" : "var(--muted)" }}',
-    );
+    // UI común (2026-12-12): la misma voz por clase, sin estilo suelto;
+    // .lib-note-failed pinta --danger-text y .muted pinta --muted.
+    expect(appSource).toContain('className={noteFailed ? "lib-note-failed" : "muted"}');
     expect(appSource).toContain("setNoteFailed(true)");
     expect(appSource).toContain("const [noteFailed, setNoteFailed]");
   });
@@ -557,6 +560,7 @@ describe("T-UI-C · UI-13, UI-15 y S-2", () => {
     expect(chan).toContain('return {state: "no-update-source"}');
     expect(shellSource).toContain("autoUpdater.autoDownload = false;");
     expect(shellSource).toContain("autoUpdater.autoInstallOnAppQuit = false;");
+    expect(shellSource).toContain("autoUpdater.crossOriginHeaders = () => [];");
     const stAt = shellSource.indexOf("export function updaterState()");
     expect(stAt).toBeGreaterThanOrEqual(0);
     const st = shellSource.slice(stAt, stAt + 400);

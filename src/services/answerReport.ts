@@ -47,38 +47,16 @@
  * reabierta.
  */
 
+// Los textos del borrador viven en los locales (reportMail.answer), con
+// un solo punto de lectura compartido con la denuncia de contactos.
+import { reportMailText } from "../ui/reportAnswer.js";
+
 export const REPORT_ADDRESS = "arsrs91@gmail.com";
 /** Tope por campo: un enlace mailto demasiado largo no abre en algunos clientes. */
 export const REPORT_FIELD_MAX = 1200;
 
 type Lang = "es" | "en" | "pt";
 
-const TEXT: Record<Lang, { subject: string; intro: string; q: string; a: string; why: string; foot: string }> = {
-  es: {
-    subject: "NIDO: reporte de una respuesta",
-    intro: "Revisa este correo antes de enviarlo. Puedes borrar lo que no quieras compartir. NIDO no envía nada por sí solo.",
-    q: "Pregunta",
-    a: "Respuesta de NIDO",
-    why: "Qué está mal (escríbelo aquí)",
-    foot: "Versión",
-  },
-  en: {
-    subject: "NIDO: answer report",
-    intro: "Review this email before sending it. You can delete anything you don't want to share. NIDO sends nothing on its own.",
-    q: "Question",
-    a: "NIDO's answer",
-    why: "What is wrong (write it here)",
-    foot: "Version",
-  },
-  pt: {
-    subject: "NIDO: denúncia de uma resposta",
-    intro: "Revise este e-mail antes de enviá-lo. Você pode apagar o que não quiser compartilhar. O NIDO não envia nada sozinho.",
-    q: "Pergunta",
-    a: "Resposta do NIDO",
-    why: "O que está errado (escreva aqui)",
-    foot: "Versão",
-  },
-};
 
 function clip(s: string): string {
   const t = s.trim();
@@ -96,7 +74,7 @@ export function buildAnswerReportMailto(args: {
   lang: string | undefined;
   version: string;
 }): string {
-  const L = TEXT[langOf(args.lang)];
+  const L = reportMailText(langOf(args.lang), "answer");
   const body = [
     L.intro,
     "",

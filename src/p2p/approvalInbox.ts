@@ -5,16 +5,33 @@
  */
 
 /**
- * approvalInbox.ts — REGISTRO EN MEMORIA (tanda 11, DET-11).
+ * approvalInbox.ts — M-6: bandeja de aprobación para tareas remotas.
  *
- * En la fuente, la bandeja de aprobación lee las tareas remotas
- * encoladas del almacén P2P. En PC, en esta tanda, no hay transporte
- * ni almacén P2P: ninguna tarea remota puede llegar, y el registro en
- * memoria nace vacío y así se queda (las lecturas devuelven la
- * bandeja vacía y las decisiones devuelven «no encontrada», que son
- * las respuestas verdaderas de este estado). La superficie exportada
- * espeja la de la fuente; su sede de sustitución es la etapa P2P.
+ * Modelo de seguridad: una `agent_task` entrante NUNCA se auto-ejecuta.
+ * Queda con estado "queued" hasta que un humano la aprueba o la rechaza
+ * de forma explícita. El único camino fuera de "queued" es decideAgentTask()
+ * (store.ts); no existe ningún camino que convierta trabajo encolado en
+ * trabajo ejecutable sin decisión humana.
+ *
+ * La superficie de aprobación hoy es:
+ * - listPendingAgentTasks() / approveAgentTask() / rejectAgentTask() (aquí),
+ * - las herramientas de agente nido_review_tasks / nido_approve_task /
+ *   nido_reject_task (las dos últimas, sensibles: con confirmación explícita),
+ * - nido_read_inbox muestra las tareas pendientes sin sacarlas de la cola.
+ * Una futura pantalla de UI puede enlazarse directamente a este módulo.
+ *
+ * Nota: "approved" registra la decisión humana; no dispara ejecución
+ * automática. Ejecutar una tarea aprobada requeriría un paso explícito
+ * futuro, nunca silencioso.
  */
+
+import i18n from "../i18n/index.js";
+import {
+  decideAgentTask,
+  findContactByPk,
+  getAgentTask,
+  getPendingAgentTasks,
+} from "./store.js";
 
 export interface AgentTaskRequest {
   /** Id del mensaje (para aprobar/rechazar). */
@@ -31,28 +48,73 @@ export interface AgentTaskRequest {
   receivedAt: number;
 }
 
-const pending: AgentTaskRequest[] = [];
+/** English-first fallback (mirrors en.json) if i18n resolution fails. */
+const EN_APPROVAL_FALLBACK: Record<string, string> = {
+  "agentTasks.unknownSender": "Unknown NIDO contact",
+};
+
+/** Nombre visible del remitente cuando no hay contacto guardado (i18n). */
+function approvalT(key: string): string {
+  try {
+    // PC (ESM): import estático; require() no existe en este módulo.
+    const s = i18n.t(key);
+    if (s && s !== key) return s;
+  } catch {
+    // respaldo en inglés
+  }
+  return EN_APPROVAL_FALLBACK[key] ?? key;
+}
+
+async function toRequest(
+  m: { id: string; peerPk: string; text: string; ts: number },
+): Promise<AgentTaskRequest> {
+  let senderName = approvalT("agentTasks.unknownSender");
+  try {
+    const contact = await findContactByPk(m.peerPk);
+    if (contact) senderName = contact.name;
+  } catch {
+    // Sin contactos disponibles: se muestra igual, sin nombre.
+  }
+  return {
+    id: m.id,
+    peerPkHex: m.peerPk,
+    senderName,
+    senderPkShort: m.peerPk.slice(0, 8),
+    actionText: m.text,
+    receivedAt: m.ts,
+  };
+}
 
 /** Tareas remotas pendientes de decisión humana, ordenadas por llegada. */
 export async function listPendingAgentTasks(): Promise<AgentTaskRequest[]> {
-  return [...pending];
+  const pending = await getPendingAgentTasks();
+  return Promise.all(pending.map(toRequest));
 }
 
+/** Una tarea pendiente concreta (para el diálogo de decisión). Null si no existe o ya se decidió. */
 export async function getPendingAgentTask(id: string): Promise<AgentTaskRequest | null> {
-  return pending.find((t) => t.id === id) ?? null;
+  const m = await getAgentTask(id);
+  if (!m || m.status !== "queued") return null;
+  return toRequest(m);
 }
 
+/**
+ * Aprueba una tarea encolada. Devuelve true si la decisión quedó
+ * registrada; false si el id no existe o ya se había decidido.
+ */
 export async function approveAgentTask(id: string): Promise<boolean> {
-  const i = pending.findIndex((t) => t.id === id);
-  if (i < 0) return false;
-  pending.splice(i, 1);
-  return true;
+  return decideAgentTask(id, "approved");
 }
 
+/**
+ * Rechaza una tarea encolada. Devuelve true si la decisión quedó
+ * registrada; false si el id no existe o ya se había decidido.
+ */
 export async function rejectAgentTask(id: string): Promise<boolean> {
-  const i = pending.findIndex((t) => t.id === id);
-  if (i < 0) return false;
-  pending.splice(i, 1);
-  return true;
+  return decideAgentTask(id, "rejected");
 }
 
+/** Cuántas tareas esperan decisión humana. */
+export async function pendingAgentTaskCount(): Promise<number> {
+  return (await getPendingAgentTasks()).length;
+}

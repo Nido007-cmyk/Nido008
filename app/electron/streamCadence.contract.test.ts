@@ -23,14 +23,15 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { indexOfTopLevel, readAppSource } from "../src/App/appSource.testkit.js";
 
-const appSrc = readFileSync(fileURLToPath(new URL("../src/App/App.tsx", import.meta.url)), "utf8");
+const appSrc = readAppSource();
 
 /** La región de ChatView: de su firma a la siguiente función de primer nivel. */
 function chatViewRegion(): string {
   const start = appSrc.indexOf("function ChatView(");
   const rest = appSrc.slice(start + 1);
-  const next = rest.indexOf("\nfunction ");
+  const next = indexOfTopLevel(rest, "\nfunction ");
   return next === -1 ? appSrc.slice(start) : appSrc.slice(start, start + 1 + next);
 }
 

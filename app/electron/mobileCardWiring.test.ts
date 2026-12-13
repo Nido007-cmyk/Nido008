@@ -59,6 +59,8 @@ vi.mock("./shell.ts", async () => {
 
 import { installServices } from "./services.ts";
 import * as supportModule from "../../src/content/support.ts";
+import { readAppSource } from "../src/App/appSource.testkit.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
 // La constante se lee por el espacio de nombres: la batería
 // cobra el cable contra lo que el módulo sirva, y su
@@ -120,10 +122,7 @@ describe("tarjeta cruzada · el dato fijado llega a la foto y sale por la lista 
   });
 
   it("guarda de forma: el prefijo admitido vive en la lista blanca y el dato fijado, si lo hay, es la URL de la release nombrada", async () => {
-    const servicesSource = await readFile(
-      path.join(process.cwd(), "app", "electron", "services.ts"),
-      "utf8",
-    );
+    const servicesSource = await readServicesSource();
     expect(servicesSource).toContain(
       '"https://github.com/Nido007-cmyk/Nido/releases"',
     );
@@ -141,10 +140,7 @@ describe("tarjeta cruzada · el dato fijado llega a la foto y sale por la lista 
   });
 
   it("guarda de la forma dormida: sin dato no hay botón, y título y cuerpo se pintan sin condición", async () => {
-    const appSource = await readFile(
-      path.join(process.cwd(), "app", "src", "App", "App.tsx"),
-      "utf8",
-    );
+    const appSource = await readAppSource();
     expect(appSource).toContain('<h3>{A("mobileTitle")}</h3>');
     expect(appSource).toContain('<p>{A("mobileBody")}</p>');
     // El botón vive tras el condicional del dato, con su

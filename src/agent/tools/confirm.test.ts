@@ -29,6 +29,7 @@ import { buildToolHandlers, setHandlerLangForTest } from "./handlers.js";
 import { setAppStoreDekProvider, setAppStoreDir } from "../../security/appStore.js";
 import { closeDatabase } from "../../security/databaseManager.js";
 import { listEvents } from "../memory/calendarStore.js";
+import { withTempNidoDb as withTempAppDb } from "../../test/tempNidoDb.js";
 
 describe("confirm: puerta de confirmación", () => {
   it("SENSITIVE_TOOLS declara las herramientas con efectos externos silenciosos", () => {
@@ -266,23 +267,26 @@ describe("confirm: integración con handlers", () => {
   // se re-asienta emparejando a «Beto» antes de enviar, porque el
   // handler curado ya no acepta destinatarios sin emparejar, y
   // afirma el texto verdadero de la cola; la planta no cambia.
-  it("nido_send_message confirmado con el mensajero real: queda en la cola de salida, nunca «enviado»", async () => {
+  it("nido_send_message confirmado con el mensajero real: queda cifrado en la cola de salida, nunca «enviado»", async () => {
     // I18N-2: el caso cobra el texto de la cola en español (L());
     // fija el idioma expresamente (causa en la cabecera del
-    // describe).
+    // describe). Sin el otro NIDO al alcance, el mensaje queda cifrado
+    // en la cola: el texto verdadero es el de la cola, nunca «enviado».
     setHandlerLangForTest("es");
-    const { generateIdentity } = await import("../../p2p/crypto.js");
-    const { encodePairingPayload } = await import("../../p2p/pairing.js");
-    const h = buildToolHandlers({ requestConfirm: async () => true });
-    const betoId = generateIdentity();
-    const betoSign = generateIdentity();
-    await h["nido_pair"]({
-      code: encodePairingPayload("Beto", betoId.publicKey, betoSign.publicKey),
+    await withTempAppDb(async () => {
+      const { generateIdentity } = await import("../../p2p/crypto.js");
+      const { encodePairingPayload } = await import("../../p2p/pairing.js");
+      const h = buildToolHandlers({ requestConfirm: async () => true });
+      const betoId = generateIdentity();
+      const betoSign = generateIdentity();
+      await h["nido_pair"]({
+        code: encodePairingPayload("Beto", betoId.publicKey, betoSign.publicKey),
+      });
+      const out = await h["nido_send_message"]({ to: "Beto", text: "hola Beto" });
+      expect(out).toBe(
+        "Mensaje para «Beto» guardado cifrado en la cola de salida: se entregará cuando su NIDO esté al alcance.",
+      );
     });
-    const out = await h["nido_send_message"]({ to: "Beto", text: "hola Beto" });
-    expect(out).toBe(
-      "Mensaje para «Beto» guardado en la cola de salida de esta sesión, sin cifrar. Se queda ahí mientras la app esté abierta: en PC todavía no hay transporte NIDO a NIDO que lo entregue.",
-    );
   });
 
   it("nido_pair cancelado no empareja a nadie", async () => {
@@ -333,19 +337,23 @@ describe("confirm: integración con handlers", () => {
   // con el id ausente → el primer caso cae; su forma gemela sobre
   // rejectAgentTask → el segundo cae.
   it("nido_approve_task confirmado sobre un id inexistente: la bandeja real no fabrica una aprobación", async () => {
-    const h = buildToolHandlers({ requestConfirm: async () => true });
-    const out = await h["nido_approve_task"]({ id: "tarea-fantasma" });
-    expect(out).toBe(
-      "There is no pending task with id “tarea-fantasma” (it may already have been decided).",
-    );
+    await withTempAppDb(async () => {
+      const h = buildToolHandlers({ requestConfirm: async () => true });
+      const out = await h["nido_approve_task"]({ id: "tarea-fantasma" });
+      expect(out).toBe(
+        "There is no pending task with id “tarea-fantasma” (it may already have been decided).",
+      );
+    });
   });
 
   it("nido_reject_task confirmado sobre un id inexistente: la bandeja real no fabrica un rechazo", async () => {
-    const h = buildToolHandlers({ requestConfirm: async () => true });
-    const out = await h["nido_reject_task"]({ id: "tarea-fantasma" });
-    expect(out).toBe(
-      "There is no pending task with id “tarea-fantasma” (it may already have been decided).",
-    );
+    await withTempAppDb(async () => {
+      const h = buildToolHandlers({ requestConfirm: async () => true });
+      const out = await h["nido_reject_task"]({ id: "tarea-fantasma" });
+      expect(out).toBe(
+        "There is no pending task with id “tarea-fantasma” (it may already have been decided).",
+      );
+    });
   });
 
   it("M-3: sin requestConfirm, NINGUNA herramienta sensible se ejecuta", async () => {

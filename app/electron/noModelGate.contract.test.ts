@@ -27,12 +27,12 @@
 import { describe, it, expect } from "vitest";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
-const appPath = path.join(process.cwd(), "app", "src", "App", "App.tsx");
 const tapPath = path.join(process.cwd(), "src", "guide", "exampleTap.ts");
 
 async function appSource(): Promise<string> {
-  return readFile(appPath, "utf8");
+  return readAppSource();
 }
 
 async function locale(lang: string): Promise<Record<string, any>> {

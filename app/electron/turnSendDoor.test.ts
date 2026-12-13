@@ -168,6 +168,8 @@ import {
 } from "../../src/models/settings.js";
 import { setSummarizeEngine } from "../../src/services/summarize.js";
 import { sceneSkipped } from "../../src/test/sceneGate.js";
+import { indexOfTopLevel, readAppSource } from "../src/App/appSource.testkit.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
 const PASSWORD = "sonda-fui10-20";
 const ENSAYO = "Escribe un ensayo breve sobre la fotosíntesis.";
@@ -1276,7 +1278,7 @@ describe.skipIf(SCENE_OFF)("Cableado, pieza 2 (campos de memoria): el umbral, la
       // `title`, compuesto con la misma expresión y el
       // mismo respaldo; el censo pasa a cuatro, y la
       // conducta de los tres sitios de lista no se toca.
-      const appTsx = readFileSync(path.join(process.cwd(), "app/src/App/App.tsx"), "utf8");
+      const appTsx = readAppSource();
       expect(appTsx.split('c.title || P("untitledChat")').length - 1).toBe(4);
     } finally {
       await setMemorySettings({ autoGenerateTitles: true });
@@ -1349,11 +1351,11 @@ describe.skipIf(SCENE_OFF)("Cableado, pieza 2 (campos de memoria): el umbral, la
     // existen en MemoryView, leen sus etiquetas de la sección
     // que ya vive en los tres locales y escriben por el canal
     // con los tres argumentos de la pieza.
-    const appTsx = readFileSync(path.join(process.cwd(), "app/src/App/App.tsx"), "utf8");
+    const appTsx = readAppSource();
     const inicio = appTsx.indexOf("function MemoryView");
     expect(inicio).toBeGreaterThanOrEqual(0);
     const resto = appTsx.slice(inicio);
-    const fin = resto.indexOf("\nfunction ", 10);
+    const fin = indexOfTopLevel(resto, "\nfunction ", 10);
     const vista = fin > 0 ? resto.slice(0, fin) : resto;
     expect(vista).toContain("settingsSet({ memoryHistoryTurnThreshold");
     expect(vista).toContain("settingsSet({ memoryMaxSavedSessions");
@@ -1506,7 +1508,7 @@ describe.skipIf(SCENE_OFF)("Ronda 10 · paso 3: el borrado cobra sus informes", 
     // auditoría final sobre el instalado, sin contar dos
     // veces: allí un paquete instalado da el material que
     // esta escena no tiene.
-    const src = readFileSync(path.join(process.cwd(), "app", "electron", "services.ts"), "utf8");
+    const src = readServicesSource();
     // Auditoría de cableado (2026-12-05): el borrado
     // inmediato se retiró y el único camino es el
     // pendiente con deshacer; el not-found se cobra en su

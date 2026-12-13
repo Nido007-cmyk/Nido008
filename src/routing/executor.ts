@@ -577,7 +577,7 @@ function buildVerificationPrompt(query: string, answer: string, citations: Retri
   const evidence = formatEvidence(citations);
   return (
     `Your job is to check one thing: whether the answer below is supported by the evidence ` +
-    `given — not whether it reads well, and not whether you agree with it. ` +
+    `given, not whether it reads well, and not whether you agree with it. ` +
     `Begin with exactly one word: SUPPORTED, PARTIAL, or UNSUPPORTED. Then give ` +
     `one sentence saying why.\n\n` +
     `Question: ${query}\n\nEvidence:\n${evidence}\n\nAnswer to check:\n${answer}\n\nVerdict:`
@@ -596,7 +596,7 @@ function buildVerificationMessages(
       role: "system",
       content:
         `Your job is to check one thing: whether the answer below is supported by the evidence ` +
-        `given — not whether it reads well, and not whether you agree with it. ` +
+        `given, not whether it reads well, and not whether you agree with it. ` +
         `Begin with exactly one word: SUPPORTED, PARTIAL, or UNSUPPORTED. Then give ` +
         `one sentence saying why.`,
     },

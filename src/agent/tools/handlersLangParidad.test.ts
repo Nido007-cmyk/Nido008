@@ -41,7 +41,12 @@ import {
   saveFact as storeSaveFact,
 } from "../memory/memoryStore.js";
 import { listSkills, loadSkill } from "../skills/registry.js";
-import { getSharedNidoMessenger } from "../../services/nidoMessenger.js";
+import {
+  beginP2PDataReset,
+  completeP2PDataReset,
+  getSharedNidoMessenger,
+} from "../../services/nidoMessenger.js";
+import { createMemorySecureBackend, setTestSecureBackend } from "../../privacy/keyManager.js";
 import { generateIdentity } from "../../p2p/crypto.js";
 import { encodePairingPayload } from "../../p2p/pairing.js";
 import type { RouterLang } from "../loop/toolRouter.js";
@@ -330,9 +335,9 @@ describe("paridad de salidas · memoria y personas", () => {
     pt: (c) => `Guardado na minha memória: «${c}» (categoria: general).`,
   };
   const FACT_SUFFIX: Tri = {
-    es: ` Veo que menciona una fecha — si quieres que te avise con tiempo, pídeme "créame un recordatorio para..."`,
-    en: ` I see it mentions a date — if you want me to warn you ahead of time, ask me "create a reminder for..."`,
-    pt: ` Vejo que menciona uma data — se você quiser que eu avise com antecedência, peça "crie um lembrete para..."`,
+    es: ` Veo que menciona una fecha; si quieres que te avise con tiempo, pídeme "créame un recordatorio para..."`,
+    en: ` I see it mentions a date; if you want me to warn you ahead of time, ask me "create a reminder for..."`,
+    pt: ` Vejo que menciona uma data; se você quiser que eu avise com antecedência, peça "crie um lembrete para..."`,
   };
   const FACT_NO_CONTENT: Tri = {
     es: "Error: falta el contenido del hecho.",
@@ -575,8 +580,8 @@ describe("paridad de salidas · skills y tabla", () => {
   const TABLE_OUT =
     "Tabla: 2 filas × 2 columnas\n" +
     "Columnas: nombre | edad\n" +
-    "— nombre (texto): 2 valores únicos; top: «Ana»(1), «Luis»(1)\n" +
-    "— edad (número): n=2, suma=55, prom=27.5, min=25, max=30\n" +
+    "• nombre (texto): 2 valores únicos; top: «Ana»(1), «Luis»(1)\n" +
+    "• edad (número): n=2, suma=55, prom=27.5, min=25, max=30\n" +
     "Primeras 2 filas:\n" +
     "  Ana | 30\n" +
     "  Luis | 25";
@@ -618,21 +623,37 @@ describe("paridad de salidas · skills y tabla", () => {
 // ------------------------------------------------------------------ Fase E
 
 describe("paridad de salidas · mensajería NIDO", () => {
-  // Re-asiento pedido por la cura de F-PC68 (tanda del mensajero
-  // Fase E, como el Δ-1 de confirm.test.ts): el handler ya no
-  // acepta destinatarios sin emparejar y el texto de la cola es el
-  // verdadero; «Beto» se empareja una vez para todo el bloque.
+  // Contra el mensajero real que comparte el móvil: el handler no
+  // acepta destinatarios sin emparejar y los textos son los verdaderos
+  // de hoy; «Beto» se empareja una vez para todo el bloque.
+  // Con el mensajero real, contactos y mensajes viven en la base cifrada
+  // de la app y las claves en el almacén seguro: el bloque abre los suyos.
+  let nidoDir = "";
   beforeAll(async () => {
+    nidoDir = mkdtempSync(join(tmpdir(), "nido-paridad-msg-"));
+    setTestSecureBackend(createMemorySecureBackend());
+    setAppStoreDir(nidoDir);
+    setAppStoreDekProvider(() => Buffer.from(randomBytes(32)));
     const m = getSharedNidoMessenger();
     const id = generateIdentity();
     const sign = generateIdentity();
     await m.pairWith(encodePairingPayload("Beto", id.publicKey, sign.publicKey));
   });
+  afterAll(async () => {
+    await beginP2PDataReset();
+    completeP2PDataReset();
+    await closeDatabase();
+    setAppStoreDekProvider(null);
+    setAppStoreDir(null);
+    setTestSecureBackend(null);
+    rmSync(nidoDir, { recursive: true, force: true });
+  });
 
+  // Sin el otro NIDO al alcance, el mensaje queda cifrado en la cola.
   const SEND_QUEUED: Record<RouterLang, (to: string) => string> = {
-    es: (to) => `Mensaje para «${to}» guardado en la cola de salida de esta sesión, sin cifrar. Se queda ahí mientras la app esté abierta: en PC todavía no hay transporte NIDO a NIDO que lo entregue.`,
-    en: (to) => `Message for “${to}” saved in this session's outbox, unencrypted. It stays there while the app is open: on PC there is no NIDO-to-NIDO transport yet to deliver it.`,
-    pt: (to) => `Mensagem para “${to}” salva na fila de saída desta sessão, sem criptografia. Ela fica ali enquanto o app estiver aberto: no PC ainda não há transporte NIDO a NIDO que a entregue.`,
+    es: (to) => `Mensaje para «${to}» guardado cifrado en la cola de salida: se entregará cuando su NIDO esté al alcance.`,
+    en: (to) => `Message for “${to}” saved encrypted in the outbox: it will be delivered when their NIDO is in range.`,
+    pt: (to) => `Mensagem para “${to}” guardada criptografada na fila de saída: será entregue quando o NIDO dessa pessoa estiver ao alcance.`,
   };
   const SEND_NO_TO: Tri = {
     es: "Error: indica el nombre del contacto NIDO.",
@@ -649,9 +670,8 @@ describe("paridad de salidas · mensajería NIDO", () => {
     it(`nido_send_message · ${lang}`, async () => {
       setHandlerLangForTest(lang);
       const h = H();
-      // Con el mensajero real en memoria y «Beto» emparejado (el
-      // beforeAll del bloque), el mensaje queda en la cola de
-      // salida (la planta P-MSG).
+      // Con el mensajero real y «Beto» emparejado (el beforeAll del
+      // bloque), el mensaje queda cifrado en la cola de salida.
       expect(await h["nido_send_message"]({ to: "Beto", text: "hola Beto" })).toBe(
         SEND_QUEUED[lang]("Beto"),
       );
@@ -675,9 +695,9 @@ describe("paridad de salidas · mensajería NIDO", () => {
   }
 
   const CODE_FRAME: Record<RouterLang, (code: string, fp: string) => string> = {
-    es: (code, fp) => `Tu código de emparejamiento NIDO de esta sesión:\n${code}\nHuella para verificar en persona: ${fp}\nEn PC todavía no hay transporte NIDO a NIDO: ningún otro dispositivo puede escanear este código, y la identidad que representa vive solo mientras la app esté abierta.`,
-    en: (code, fp) => `Your NIDO pairing code for this session:\n${code}\nFingerprint to verify in person: ${fp}\nOn PC there is no NIDO-to-NIDO transport yet: no other device can scan this code yet, and the identity it stands for lives only while the app is open.`,
-    pt: (code, fp) => `Seu código de emparelhamento NIDO desta sessão:\n${code}\nImpressão digital para verificar em pessoa: ${fp}\nNo PC ainda não há transporte NIDO a NIDO: nenhum outro dispositivo pode escanear este código ainda, e a identidade que ele representa vive só enquanto o app estiver aberto.`,
+    es: (code, fp) => `Tu código de emparejamiento NIDO (compártelo como QR o como texto para que el otro NIDO lo empareje):\n${code}\nHuella para verificar en persona: ${fp}`,
+    en: (code, fp) => `Your NIDO pairing code (share it as a QR or as text so the other NIDO can pair it):\n${code}\nFingerprint to verify in person: ${fp}`,
+    pt: (code, fp) => `Seu código de emparelhamento NIDO (compartilhe-o como QR ou como texto para que o outro NIDO o emparelhe):\n${code}\nImpressão digital para verificar em pessoa: ${fp}`,
   };
 
   for (const lang of LANGS) {
@@ -692,9 +712,9 @@ describe("paridad de salidas · mensajería NIDO", () => {
   }
 
   const PAIR_OK: Record<RouterLang, (n: string) => string> = {
-    es: (n) => `Contacto «${n}» emparejado, sin verificar todavía. Queda en tu lista de contactos de esta sesión. Para verificarlo, comparen la huella en persona.`,
-    en: (n) => `Contact “${n}” paired, not verified yet. It stays in this session's contact list. To verify it, compare the fingerprint in person.`,
-    pt: (n) => `Contato «${n}» emparelhado, ainda não verificado. Ele fica na sua lista de contatos desta sessão. Para verificar, comparem a impressão digital em pessoa.`,
+    es: (n) => `Contacto «${n}» emparejado, sin verificar todavía. Ya pueden enviarse mensajes cifrados de NIDO a NIDO, sin internet. Para verificarlo, comparen la huella en persona y pulsa «Verificar» en NIDO › Contactos.`,
+    en: (n) => `Contact “${n}” paired, not verified yet. You can now send encrypted NIDO-to-NIDO messages, with no internet. To verify it, compare the fingerprint in person and tap “Verify” in NIDO › Contacts.`,
+    pt: (n) => `Contato “${n}” emparelhado, ainda sem verificar. Já podem enviar mensagens criptografadas de NIDO a NIDO, sem internet. Para verificar, compare a impressão digital pessoalmente e toque em «Verificar» em NIDO › Contatos.`,
   };
   const PAIR_NO_CODE: Tri = {
     es: "Error: falta el código del otro NIDO.",

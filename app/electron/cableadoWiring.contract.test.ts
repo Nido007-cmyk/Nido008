@@ -119,6 +119,8 @@ vi.mock("../../src/services/packSection.js", async (importOriginal) => {
 import { installServices } from "./services.ts";
 import { PACK_CATALOG } from "../../src/models/packCatalog.js";
 import { packsDataPath } from "../../src/models/dataDir.js";
+import { readAppSource } from "../src/App/appSource.testkit.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
 const PASSWORD = "sonda-cargo4-cableado";
 const HEAVY = { timeout: 180_000 };
@@ -142,9 +144,9 @@ type Boot = {
 
 const root = process.cwd();
 const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
-const appTsx = () => read("app/src/App/App.tsx");
+const appTsx = () => readAppSource();
 const cardTsx = () => read("app/src/App/ScheduledTasksCard.tsx");
-const servicesTs = () => read("app/electron/services.ts");
+const servicesTs = () => readServicesSource();
 
 function locale(lang: string): Record<string, unknown> {
   return JSON.parse(read(`src/i18n/locales/${lang}.json`)) as Record<string, unknown>;

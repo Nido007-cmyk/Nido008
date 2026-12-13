@@ -22,8 +22,10 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { readAppSource } from "../src/App/appSource.testkit.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
-const services = readFileSync(path.join(process.cwd(), "app", "electron", "services.ts"), "utf8");
+const services = readServicesSource();
 const preload = readFileSync(path.join(process.cwd(), "app", "electron", "preload.ts"), "utf8");
 
 function channelBlock(channel: string): string {
@@ -91,7 +93,7 @@ describe("CPC-3 · cableado de la memoria portable en el principal", () => {
       // Cada código existe en la unión tipada de la pieza.
       expect(core, `código ausente en la pieza: ${code}`).toContain(`"${code}"`);
     }
-    const surface = readFileSync(path.join(process.cwd(), "app", "src", "App", "App.tsx"), "utf8");
+    const surface = readAppSource();
     for (const reason of [...pieceCodes, "locked", "read-failed", "import-failed"]) {
       expect(surface, `razón sin letra en la tarjeta: ${reason}`).toContain(`case "${reason}":`);
     }

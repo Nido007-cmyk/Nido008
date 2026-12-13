@@ -1,51 +1,150 @@
 /*
- * NIDO PC · Hoja de tokens y kit de superficies (tanda 14, B-1).
+ * NIDO PC · Hoja de tokens y kit de superficies (tanda 14, B-1; UI común
+ * desde 2026-12-12).
  *
- * Los tokens son los de DISENO-PC §1, sin light-dark() y sin el
- * violeta del scaffold: Daylight (fondo #F7F5F0, tarjetas #FFFFFF,
- * elevada #F0EDE6, texto #1E241D, acento #4A6B4F, ámbar #B07C2A,
- * peligro #B3442F, bordes #E3E0D6) y Night Garden (fondo #10140F,
- * tarjetas #1A2019, texto #EDEBE3, acento #9DBE8C, ámbar #E0B25F,
- * peligro #D9705A). La tinta y el dorado de los glifos viajan como
- * --nido-ink y --nido-gold. Escala de espacios cerrada
- * {4, 8, 16, 24, 32, 48}; ningún texto bajo 11 px; un solo acento;
- * cero degradados; la única sombra es la elevada (lifted, ≤ 0,08)
- * y solo en régimen ancho.
+ * Los colores, el espacio nuevo, los radios, las sombras y el movimiento
+ * salen de tokens/nido.tokens.json, el mismo fichero que usa NIDO para
+ * Android: scripts/build-tokens.mjs escribe las dos zonas marcadas de
+ * abajo (día y noche) y una prueba falla si están desfasadas. Desde la
+ * UI común aprobada por Aldo el 2026-12-11, PC lleva la marca del móvil:
+ * papel #F6F4EF, pino #1E5B45, Night Garden #0E1411 con menta #7CC4A2 y
+ * carmesí para emergencias y borrar. La tinta y el dorado de los glifos
+ * viajan como --nido-ink y --nido-gold y no cambian. Las variables
+ * --sp-1..6 siguen como alias heredados mientras las pantallas pasan a
+ * --space-*. La letra es la del móvil (Atkinson Hyperlegible Next y Source Serif 4)
+ * con la escala de --type-*, cuyo mínimo es 12 px (type.minSize); los
+ * tamaños en em de cada pantalla pasan a esa escala en los PR de
+ * pantallas. Un solo acento; cero degradados.
  */
 
+/* La letra de la marca, la misma que lleva NIDO para Android
+   (assets/fonts del móvil), con su licencia OFL al lado en
+   public/fonts: Atkinson Hyperlegible Next en 400, 600 y 700 para todo
+   el texto, y Source Serif 4 en 600 para los títulos de pantalla. No hay
+   fichero de 500: lo que pida 500 (type.caption) se pinta en 400, como
+   en el móvil. */
 @font-face {
-    font-family: "Inter";
-    src: url("/fonts/inter-latin-wght-normal.woff2") format("woff2");
-    font-weight: 100 900;
+    font-family: "Atkinson Hyperlegible Next";
+    src: url("/fonts/AtkinsonHyperlegibleNext.ttf") format("truetype");
+    font-weight: 400;
     font-style: normal;
     font-display: swap;
-    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @font-face {
-    font-family: "Inter";
-    src: url("/fonts/inter-latin-ext-wght-normal.woff2") format("woff2");
-    font-weight: 100 900;
+    font-family: "Atkinson Hyperlegible Next";
+    src: url("/fonts/AtkinsonHyperlegibleNextSemiBold.ttf") format("truetype");
+    font-weight: 600;
     font-style: normal;
     font-display: swap;
-    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+    font-family: "Atkinson Hyperlegible Next";
+    src: url("/fonts/AtkinsonHyperlegibleNext_bold.ttf") format("truetype");
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Source Serif 4";
+    src: url("/fonts/SourceSerif4.ttf") format("truetype");
+    font-weight: 600;
+    font-style: normal;
+    font-display: swap;
 }
 
 :root {
-    --bg: #F7F5F0;
+    /* tokens:inicio (generado desde tokens/nido.tokens.json con scripts/build-tokens.mjs; no se edita a mano) */
+    --bg: #F6F4EF;
     --card: #FFFFFF;
-    --raised: #F0EDE6;
-    --surface: #F0EDE6;
-    --text: #1E241D;
-    --muted: #5C665C;
-    --accent: #4A6B4F;
+    --raised: #EFECE5;
+    --surface: #EFECE5;
+    --sunken: #E9E5DC;
+    --text: #15201A;
+    --text-secondary: #4B564E;
+    --muted: #5A645C;
+    --accent: #1E5B45;
+    --accent-text: #174A38;
     --accent-ink: #FFFFFF;
-    --accent-soft: #E3EAE0;
-    --amber: #B07C2A;
-    --amber-ink: #8A5F14;
-    --danger: #B3442F;
+    --accent-soft: #DCEBE3;
+    --amber: #A47224;
+    --amber-ink: #8A5A12;
+    --warning-soft: #F7EBD3;
+    --danger: #B42318;
     --danger-ink: #FFFFFF;
-    --border: #E3E0D6;
+    --danger-text: #912018;
+    --danger-soft: #FBE6E2;
+    --border-subtle: #EFECE5;
+    --border: #E4E0D7;
+    --border-elevated: #D3CEC3;
+    --border-strong: #7E857E;
+    --focus-ring: #1E5B45;
+    --nido-ink: #1A201A;
+    --nido-gold: #A87F2B;
+    --gold: #A87F2B;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-12: 48px;
+    --screen-gutter: 24px;
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --radius-xl: 20px;
+    --radius-pill: 9999px;
+    --shadow-raised: 0 2px 8px rgba(21, 32, 26, 0.06);
+    --shadow-overlay: 0 12px 32px rgba(21, 32, 26, 0.14);
+    --motion-hover: 120ms;
+    --motion-surface: 200ms;
+    --motion-ceiling: 240ms;
+    --motion-reduced: 150ms;
+    --motion-curve: ease-out;
+    --font-sans: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+    --font-serif: "Source Serif 4", Georgia, serif;
+    --font-mono: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace;
+    --type-caption-size: calc(12px * var(--font-scale, 1));
+    --type-caption-line: 1.333;
+    --type-caption-weight: 500;
+    --type-caption-family: var(--font-sans);
+    --type-label-size: calc(13px * var(--font-scale, 1));
+    --type-label-line: 1.385;
+    --type-label-weight: 600;
+    --type-label-family: var(--font-sans);
+    --type-body-size: calc(16px * var(--font-scale, 1));
+    --type-body-line: 1.5;
+    --type-body-weight: 400;
+    --type-body-family: var(--font-sans);
+    --type-body-lg-size: calc(17px * var(--font-scale, 1));
+    --type-body-lg-line: 1.529;
+    --type-body-lg-weight: 400;
+    --type-body-lg-family: var(--font-sans);
+    --type-title-size: calc(20px * var(--font-scale, 1));
+    --type-title-line: 1.3;
+    --type-title-weight: 700;
+    --type-title-family: var(--font-sans);
+    --type-title-lg-size: calc(24px * var(--font-scale, 1));
+    --type-title-lg-line: 1.25;
+    --type-title-lg-weight: 600;
+    --type-title-lg-family: var(--font-serif);
+    --type-display-size: calc(28px * var(--font-scale, 1));
+    --type-display-line: 1.214;
+    --type-display-weight: 600;
+    --type-display-family: var(--font-serif);
+    --type-mono-size: calc(13px * var(--font-scale, 1));
+    --type-mono-line: 1.385;
+    --type-mono-weight: 400;
+    --type-mono-family: var(--font-mono);
+    --type-min-size: calc(12px * var(--font-scale, 1));
+    --touch-target: 40px;
+    --touch-target-narrow: 44px;
+    /* tokens:fin */
+
     /* La escala de espaciado cerrada que la cabecera declara:
        una sola vez en :root, sin tema. */
     --sp-1: 4px;
@@ -54,40 +153,44 @@
     --sp-4: 24px;
     --sp-5: 32px;
     --sp-6: 48px;
-    /* Los tokens de movimiento de §7.3 (transiciones
-       sobrias): una sola vez en :root, sin tema, como la
-       escala. 120 ms el hover y los fondos, 200 ms abrir y
-       cerrar superficies, 240 ms el techo que la batería
-       hace cumplir (nadie lo consume pintando) y la curva
-       única de desaceleración suave. */
-    --motion-hover: 120ms;
-    --motion-surface: 200ms;
-    --motion-ceiling: 240ms;
-    --motion-curve: ease-out;
-    --nido-ink: #1A201A;
-    --nido-gold: #A87F2B;
     --lifted: 0 8px 24px rgba(30, 36, 29, 0.08);
-    font-family: Inter, system-ui, sans-serif;
+    font-family: var(--font-sans);
     color-scheme: light;
 }
 
 :root[data-theme="night"] {
-    --bg: #10140F;
-    --card: #1A2019;
-    --raised: #232B21;
-    --surface: #232B21;
-    --text: #EDEBE3;
-    --muted: #A8B3A4;
-    --accent: #9DBE8C;
-    --accent-ink: #10140F;
-    --accent-soft: #263420;
-    --amber: #E0B25F;
-    --amber-ink: #E0B25F;
-    --danger: #D9705A;
-    --danger-ink: #10140F;
-    --border: #2C362A;
+    /* tokens:inicio (generado desde tokens/nido.tokens.json con scripts/build-tokens.mjs; no se edita a mano) */
+    --bg: #0E1411;
+    --card: #172019;
+    --raised: #1F2A23;
+    --surface: #1F2A23;
+    --sunken: #121A15;
+    --text: #EEF1EC;
+    --text-secondary: #AEB8B0;
+    --muted: #A6B0A8;
+    --accent: #7CC4A2;
+    --accent-text: #9AD6B8;
+    --accent-ink: #0E1411;
+    --accent-soft: #1E3A2E;
+    --amber: #E3B868;
+    --amber-ink: #E3B868;
+    --warning-soft: #33260F;
+    --danger: #D43B2D;
+    --danger-ink: #FFFFFF;
+    --danger-text: #FF8A7A;
+    --danger-soft: #3A1C18;
+    --border-subtle: #222C25;
+    --border: #2A362E;
+    --border-elevated: #3A473E;
+    --border-strong: #6E7A71;
+    --focus-ring: #7CC4A2;
     --nido-ink: #F7F5F0;
     --nido-gold: #E8C56B;
+    --gold: #E8C56B;
+    --shadow-raised: none;
+    --shadow-overlay: none;
+    /* tokens:fin */
+
     --lifted: 0 8px 24px rgba(0, 0, 0, 0.08);
     color-scheme: dark;
 }
@@ -104,28 +207,35 @@ html, body, #root {
 body {
     background: var(--bg);
     color: var(--text);
-    /* La escala firmada de DISENO-PC §1.2: cuerpo 16/24. */
-    font-size: calc(16px * var(--font-scale, 1));
-    line-height: 1.5;
+    /* El cuerpo de la escala común en PC: 16/24 (type.body.pc). */
+    font-size: var(--type-body-size);
+    line-height: var(--type-body-line);
     overflow: hidden;
 }
 
-/* Los dos tokens de título de la escala: 22 de pantalla, 17 de
-   titular de sección. Ningún encabezado hereda el tamaño del
+/* Los dos títulos de la escala común, como en el móvil: el de
+   pantalla es titleLg (Source Serif 4, 24/30) y el titular de sección
+   va al tamaño de bodyLg (17) en 600. Los dos crecen con la escala de
+   letra de Ajustes. Ningún encabezado hereda el tamaño del
    navegador. */
 .screen-title {
-    font-size: 22px;
-    line-height: 1.3;
+    font-family: var(--type-title-lg-family);
+    font-size: var(--type-title-lg-size);
+    line-height: var(--type-title-lg-line);
+    font-weight: var(--type-title-lg-weight);
 }
 
 .card h3, .sources-panel h3 {
-    font-size: 17px;
-    line-height: 1.35;
+    font-size: var(--type-body-lg-size);
+    line-height: 1.3;
+    font-weight: 600;
 }
 
 .view-column > h2, .chat-column > h2 {
-    font-size: 22px;
-    line-height: 1.3;
+    font-family: var(--type-title-lg-family);
+    font-size: var(--type-title-lg-size);
+    line-height: var(--type-title-lg-line);
+    font-weight: var(--type-title-lg-weight);
 }
 
 button {
@@ -138,7 +248,9 @@ button {
 }
 
 button:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
-    outline: 2px solid var(--accent);
+    /* UI común: el anillo de foco tiene su propio token, medido
+       a 3:1 sobre cada fondo en claro y en oscuro. */
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
 }
 
@@ -254,16 +366,40 @@ input, textarea, select {
     background: var(--amber);
 }
 
+/* UI común (2026-12-12): las secciones van en un nav con nombre. */
+.nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+}
+
+.sidebar.rail .nav-group {
+    align-items: center;
+}
+
+/* La fila de navegación del kit: alto mínimo de toque, icono en
+   el color secundario y la sección abierta con la pastilla verde
+   suave, texto en negrita y un filete dorado a la izquierda, así
+   que se distingue sin depender solo del color. Emergencia lleva
+   siempre su icono rojo, abierta o no: se busca con prisa. */
 .nav-item {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
     width: 100%;
+    min-height: var(--touch-target);
     text-align: left;
-    padding: 8px;
+    padding: 8px 10px;
     border-radius: 8px;
     color: var(--text);
     transition: background-color var(--motion-hover) var(--motion-curve);
+}
+
+.nav-item > svg {
+    flex: 0 0 auto;
+    color: var(--text-secondary);
 }
 
 .nav-item:hover {
@@ -271,9 +407,60 @@ input, textarea, select {
 }
 
 .nav-item.active {
-    background: var(--raised);
-    box-shadow: inset 2px 0 0 var(--accent);
-    font-weight: 600;
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-weight: 700;
+}
+
+.nav-item.active > svg {
+    color: var(--accent-text);
+}
+
+.nav-item.active::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 3px;
+    height: 18px;
+    margin-top: -9px;
+    border-radius: 2px;
+    background: var(--gold);
+}
+
+.nav-item.nav-emergency > svg {
+    color: var(--danger);
+}
+
+.nav-item.nav-emergency.active {
+    background: var(--danger-soft);
+    color: var(--danger-text);
+}
+
+.sidebar.rail .nav-item {
+    width: var(--touch-target);
+    justify-content: center;
+    padding: 8px;
+}
+
+.icon-flip-x {
+    display: inline-flex;
+    transform: scaleX(-1);
+}
+
+.recent-item .recent-delete {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
+    border-radius: 8px;
+    color: var(--text-secondary);
+}
+
+.recent-item .recent-delete:hover {
+    background: var(--sunken);
+    color: var(--danger-text);
 }
 
 .recents {
@@ -309,7 +496,7 @@ input, textarea, select {
 }
 
 .recent-item.active {
-    background: var(--raised);
+    background: var(--accent-soft);
 }
 
 /* §4.3: confirmada la explicación llana, la fila sale con
@@ -379,12 +566,34 @@ input, textarea, select {
     padding: 8px 24px 24px;
 }
 
+/* UI común (fase 2, chat): el cuerpo del chat y el estado vacío, antes
+   con estilos en línea. */
+.chat-body {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    position: relative;
+}
+
+.chat-body > .chat-scroll {
+    flex: 1 1 auto;
+}
+
+.chat-empty-mascot {
+    display: block;
+}
+
 .chat-column {
     max-width: 740px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
     gap: 16px;
+}
+
+/* Auditoría 0.1.146 del móvil (C-01): «Ver mensajes anteriores». */
+.chat-earlier {
+    align-self: center;
 }
 
 .turn-user {
@@ -462,23 +671,53 @@ input, textarea, select {
 /* UI-3: las clases que el renderizador ya usaba y la hoja
    no definía, con la forma de la casa. La guarda de la
    hoja (stylesheetGuard) las cobra desde T-UI-A. */
+/* UI común (fase 2, chat): las acciones de la respuesta llevan texto
+   («Leer en voz alta», «Reportar», «Editar»); antes la caja medía 32 px
+   de ancho fijo y el texto se salía. Ahora es una píldora discreta. */
 .read-btn {
-    width: 32px;
-    height: 32px;
+    min-height: 32px;
     flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: var(--sp-1);
+    padding: 0 10px;
     border-radius: 999px;
-    color: var(--muted);
+    color: var(--text-secondary);
+    transition: background-color var(--motion-hover) var(--motion-curve), color var(--motion-hover) var(--motion-curve);
 }
 
 .read-btn:hover, .read-btn:focus-visible {
-    color: var(--accent);
+    color: var(--accent-text);
+    background: var(--accent-soft);
+}
+
+.read-btn[aria-pressed="true"] {
+    color: var(--accent-text);
+    background: var(--accent-soft);
 }
 
 .muted {
     color: var(--muted);
+}
+
+/* Aviso con su icono al lado (Nido): el icono sigue el color del texto. */
+.notice-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--sp-2);
+}
+.notice-row svg {
+    flex: none;
+    margin-top: 0.15em;
+}
+
+/* Estado de un mensaje enviado: icono y palabra en la misma línea. */
+.msg-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
+    white-space: nowrap;
 }
 
 .row-block {
@@ -488,12 +727,67 @@ input, textarea, select {
 }
 
 .danger-ghost {
-    color: var(--danger);
-    border-color: var(--danger);
+    color: var(--danger-text);
+    border-color: var(--danger-text);
 }
 
 .danger-ghost:hover {
     background: var(--surface);
+}
+
+/* Nido (2026-12-12): botones del kit, burbujas y códigos con clases */
+.pre-line {
+    white-space: pre-line;
+}
+.notice-row.notice-flush {
+    margin: 0;
+}
+.nido-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-2);
+}
+.nido-contact {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-2);
+}
+.nido-bubble {
+    max-width: 80%;
+    border-radius: var(--radius-md);
+    padding: var(--sp-2) var(--sp-3);
+    margin: var(--sp-1) 0;
+    white-space: pre-wrap;
+    border: 1px solid var(--border);
+}
+.nido-bubble-out {
+    margin-left: auto;
+    background: var(--accent-soft);
+    border-color: transparent;
+}
+.nido-bubble-in {
+    margin-right: auto;
+    background: var(--surface);
+}
+.nido-code {
+    font-family: var(--font-mono);
+    word-break: break-all;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: var(--sp-2) var(--sp-3);
+}
+.nido-fingerprint {
+    font-family: var(--font-mono);
+    letter-spacing: 0.04em;
+}
+.k-btn.nido-delete {
+    color: var(--danger-text);
+}
+.k-btn.nido-delete:hover:not(:disabled) {
+    background: var(--danger-soft);
 }
 
 .sr-only {
@@ -525,7 +819,7 @@ input, textarea, select {
 
 .confirm-card {
     border: 1px solid var(--amber);
-    background: var(--card);
+    background: var(--warning-soft);
     border-radius: 16px;
     padding: 16px;
     display: flex;
@@ -537,8 +831,9 @@ input, textarea, select {
     font-weight: 600;
 }
 
-.confirm-actions {
+.confirm-actions, .card-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
 }
 
@@ -659,21 +954,30 @@ input, textarea, select {
     outline-offset: 2px;
 }
 
+/* UI común (fase 2, chat): los interruptores del compositor siguen al
+   Chip del kit: 32 px de alto, borde visible y, puestos, acento suave. */
 .chip-toggle {
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-elevated);
     border-radius: 999px;
-    padding: 4px 8px;
-    font-size: 0.8em;
+    min-height: 32px;
+    padding: 0 12px;
+    font-size: var(--type-label-size);
+    font-weight: var(--type-label-weight);
     display: inline-flex;
     gap: 4px;
     align-items: center;
-    color: var(--muted);
+    background: var(--card);
+    color: var(--text);
     transition: background-color var(--motion-hover) var(--motion-curve), border-color var(--motion-hover) var(--motion-curve), color var(--motion-hover) var(--motion-curve);
 }
 
+.chip-toggle:hover {
+    background: var(--accent-soft);
+}
+
 .chip-toggle.on {
-    color: var(--accent-ink);
-    background: var(--accent);
+    color: var(--accent-text);
+    background: var(--accent-soft);
     border-color: var(--accent);
 }
 
@@ -690,17 +994,34 @@ input, textarea, select {
     color: var(--accent-ink);
 }
 
+/* UI común (fase 2, chat): «parar» es tinta, como en el móvil; el rojo
+   queda para la emergencia (la píldora de emergencia de arriba). */
 .send-box.stop {
-    background: var(--danger);
-    color: #FFFFFF;
+    background: var(--text);
+    color: var(--bg);
 }
 
-/* UI-2: el disco dictando se distingue del de enviar en los
-   dos temas: fondo ámbar y la pulsación sobria de la casa.
-   El glifo conserva la tinta del disco (--accent-ink):
-   oscura en noche, donde el ámbar es claro. */
+/* UI común (fase 2, chat): el botón de dictar lleva texto («Dictar»,
+   «Escuchando»), así que es píldora de ancho propio (antes el texto no
+   cabía en el disco de 40 px) y secundario, para no parecer un segundo
+   botón de enviar. Dictando se distingue en los dos temas con el aviso
+   suave y su tinta (el blanco sobre el ámbar claro no llegaba a AA) y la
+   pulsación sobria de la casa. */
+.send-box.voice {
+    width: auto;
+    min-width: 40px;
+    gap: var(--sp-1);
+    padding: 0 14px;
+    background: var(--card);
+    border: 1px solid var(--border-elevated);
+    color: var(--text);
+    font-weight: 600;
+}
+
 .send-box.voice.on {
-    background: var(--amber);
+    background: var(--warning-soft);
+    border-color: var(--amber);
+    color: var(--amber-ink);
     animation: nido-pulse 1.2s ease-in-out infinite;
 }
 
@@ -895,14 +1216,101 @@ input, textarea, select {
 
 /* AJ-1: la tarjeta del país elegido en la vista de
    Emergencia: el primer número en grande y el resto como
-   texto, con su fuente y la línea de marcar desde el
-   teléfono. Ningún número es botón ni enlace. */
+   fichas, con su fuente y la línea de marcar desde el
+   teléfono. Ningún número es botón ni enlace.
+   UI común (2026-12-12): cabecera roja con texto blanco
+   (el mismo rojo que la píldora de emergencia del chat),
+   temas en fichas con icono y números en fichas, como en
+   el móvil. */
+.card.emergency-view {
+    gap: 14px;
+}
+
+.emergency-hero {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    background: var(--danger);
+    color: var(--danger-ink);
+    border-radius: 16px;
+    padding: 16px 18px;
+}
+
+.emergency-hero h2,
+.emergency-hero p {
+    color: var(--danger-ink);
+    margin: 0;
+}
+
+.emergency-hero h2 + p {
+    margin-top: 4px;
+}
+
+.emergency-topics {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+}
+
+.emergency-topic {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 56px;
+    padding: 8px 12px;
+    border-radius: 14px;
+    border: 1px solid var(--border-elevated);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.emergency-topic:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    background: var(--accent-soft);
+}
+
+.emergency-topic:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.emergency-topic-icon {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--accent-soft);
+    color: var(--accent-text);
+}
+
+.emergency-topic-icon.urgent {
+    background: var(--danger-soft);
+    color: var(--danger-text);
+}
+
+.emergency-read {
+    align-self: flex-start;
+}
+
 .emergency-card {
     border-top: 1px solid var(--border);
     padding-top: 12px;
     display: flex;
     flex-direction: column;
     gap: 6px;
+}
+
+/* Auditoría 0.1.146 del móvil (B-1): el texto del país elegido en la
+   tabla fija de respaldo (número y fuente, con su salto de línea). */
+.emergency-fallback-text {
+    white-space: pre-line;
 }
 
 .emergency-first {
@@ -912,6 +1320,8 @@ input, textarea, select {
     display: flex;
     align-items: baseline;
     gap: 10px;
+    color: var(--danger-text);
+    font-variant-numeric: tabular-nums;
 }
 
 .emergency-first-label {
@@ -920,13 +1330,43 @@ input, textarea, select {
     color: var(--muted);
 }
 
+.emergency-numbers {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 10px;
+}
+
 .emergency-number {
-    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    border: 1px solid var(--border-elevated);
+    background: var(--surface);
+}
+
+.emergency-number-label,
+.emergency-number-note {
+    font-size: 0.85em;
+    color: var(--muted);
+}
+
+.emergency-number-value {
+    font-size: 1.35em;
+    font-weight: 800;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
 }
 
 .emergency-source {
     margin: 0;
     font-size: 0.85em;
+    color: var(--muted);
+}
+
+.emergency-sending {
+    margin: 0;
     color: var(--muted);
 }
 
@@ -937,7 +1377,7 @@ input, textarea, select {
 }
 
 .mono-box {
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: 0.85em;
     background: var(--raised);
     border-radius: 8px;
@@ -946,6 +1386,17 @@ input, textarea, select {
     cursor: pointer;
     text-align: left;
     width: 100%;
+}
+
+/* Acerca de (2026-12-12): la tarjeta de cabecera centrada y el informe
+   que respeta sus saltos de línea, sin estilos en línea. */
+.card-centered {
+    align-items: center;
+    text-align: center;
+}
+
+.mono-box.pre-wrap {
+    white-space: pre-wrap;
 }
 
 .welcome-hero {
@@ -1014,6 +1465,63 @@ input, textarea, select {
     border-bottom: none;
 }
 
+/* UI común, biblioteca: las filas que son botón (guías,
+   lecciones, ejemplos) ocupan el ancho, miden 44 y se
+   iluminan al pasar por encima. */
+button.row-line {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    text-align: left;
+    transition: background var(--motion-hover) var(--motion-curve);
+}
+
+button.row-line:hover {
+    background: var(--accent-soft);
+}
+
+.lesson-seen {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--accent-text);
+    font-size: 0.85em;
+    font-weight: 600;
+}
+
+.learn-progress {
+    appearance: none;
+    width: 100%;
+    height: 8px;
+    border: none;
+    border-radius: 4px;
+    background: var(--accent-soft);
+    overflow: hidden;
+}
+
+.learn-progress::-webkit-progress-bar {
+    background: var(--accent-soft);
+    border-radius: 4px;
+}
+
+.learn-progress::-webkit-progress-value {
+    background: var(--accent);
+    border-radius: 4px;
+}
+
+.learn-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-start;
+}
+
+.guide-body {
+    white-space: pre-wrap;
+    line-height: 1.6;
+}
+
 /* ---------- La Biblioteca de documentos (E6, paso 8) ---------- */
 
 .lib-docs {
@@ -1046,8 +1554,19 @@ input, textarea, select {
     transition: border-color var(--motion-hover) var(--motion-curve);
 }
 
+.lib-docs-item:hover {
+    border-color: var(--border-strong);
+}
+
 .lib-docs-item.selected {
     border-color: var(--accent);
+    background: var(--accent-soft);
+}
+
+/* UI común, biblioteca (2026-12-12): la nota del detalle
+   pinta su fallo con su clase, sin estilo suelto. */
+.lib-note-failed {
+    color: var(--danger-text);
 }
 
 .lib-docs-name {
@@ -1207,7 +1726,7 @@ input, textarea, select {
 
 .find-bar input {
     flex: 1 1 auto;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-radius: 8px;
     padding: 6px 8px;
     background: var(--card);
@@ -1215,10 +1734,14 @@ input, textarea, select {
 }
 
 .find-bar button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
     background: var(--raised);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-elevated);
     border-radius: 8px;
-    padding: 4px 10px;
     cursor: pointer;
     color: var(--text);
 }
@@ -1256,12 +1779,22 @@ input, textarea, select {
 }
 
 .attachment-chip button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
     background: none;
     border: none;
+    border-radius: 999px;
     cursor: pointer;
-    color: var(--muted);
-    font-size: 14px;
-    padding: 0 2px;
+    color: var(--text-secondary);
+    padding: 0;
+}
+
+.attachment-chip button:hover, .attachment-chip button:focus-visible {
+    background: var(--accent-soft);
+    color: var(--accent-text);
 }
 
 /* Ronda 10, cura 7: la nota del trato de la imagen dentro
@@ -1272,7 +1805,7 @@ input, textarea, select {
 }
 
 .drop-note {
-    color: var(--danger);
+    color: var(--danger-text);
     font-size: 13px;
     padding: 2px 0 6px;
 }
@@ -1362,7 +1895,7 @@ input, textarea, select {
     font: inherit;
     color: var(--text);
     background: var(--card);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-radius: 10px;
     padding: 8px 10px;
     resize: vertical;
@@ -1372,7 +1905,8 @@ input, textarea, select {
 
 .edit-answer-actions {
     display: flex;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
 }
 
 .export-note {
@@ -1428,6 +1962,8 @@ input, textarea, select {
     width: min(440px, 94vw);
     text-align: center;
     align-items: center;
+    gap: var(--sp-3);
+    padding: 24px;
 }
 
 .vault-card img {
@@ -1435,25 +1971,52 @@ input, textarea, select {
     height: 120px;
 }
 
-.vault-card input {
-    width: 100%;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 8px;
-    background: var(--card);
-    text-align: center;
+.vault-card h2 {
+    font-family: var(--type-title-lg-family);
+    font-size: var(--type-title-lg-size);
+    line-height: var(--type-title-lg-line);
+    font-weight: var(--type-title-lg-weight);
 }
 
+.vault-lead {
+    color: var(--muted);
+}
+
+/* Los campos, las casillas, los avisos y el bloque de recuperación van a
+   la izquierda y a lo ancho: el centrado se queda en la cabecera. */
+.vault-fields,
+.vault-actions,
+.vault-recover,
+.vault-card > .k-banner {
+    width: 100%;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+}
+
+/* El botón principal de la puerta (también gancho del banco de pruebas). */
+.vault-card .vault-submit {
+    margin-top: var(--sp-1);
+}
+
+.vault-recover {
+    border-top: 1px solid var(--border);
+    padding-top: var(--sp-3);
+}
+
+/* El aviso de fallo de la puerta es un Banner del kit; la clase queda
+   como gancho del banco de pruebas y ocupa el ancho de la tarjeta. */
 .vault-error {
-    color: var(--danger);
-    font-size: 0.9em;
+    width: 100%;
+    text-align: left;
 }
 
 /* T-UI-C (UI-15): la voz de fallo de una vista que no
    es la bóveda; la clase de la bóveda ya no se pide
    prestada fuera de ella. */
 .view-notice {
-    color: var(--danger);
+    color: var(--danger-text);
     font-size: 0.9em;
 }
 
@@ -1531,11 +2094,11 @@ input, textarea, select {
 .model-row-title { display: flex; align-items: center; gap: var(--sp-2); font-weight: 600; }
 .model-row-meta { color: var(--muted); font-size: 13px; }
 .model-row-note { color: var(--muted); font-size: 13px; }
-.model-row-error { color: var(--danger); font-size: 13px; }
+.model-row-error { color: var(--danger-text); font-size: 13px; }
 .fit-badge { align-self: flex-start; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); }
 .fit-green { color: var(--accent); border-color: var(--accent); }
 .fit-yellow { color: var(--amber-ink); border-color: var(--amber-ink); }
-.fit-red { color: var(--danger); border-color: var(--danger); }
+.fit-red { color: var(--danger-text); border-color: var(--danger-text); }
 .fit-unknown { color: var(--muted); }
 .progress-track { position: relative; height: 18px; background: var(--accent-soft); border-radius: 6px; overflow: hidden; }
 .progress-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: 0.45; }
@@ -1548,9 +2111,13 @@ input, textarea, select {
    entrada corta por opacidad y desplazamiento; el
    bloque de movimiento reducido la apaga con su regla
    universal, como apaga las demás. */
-.toast { position: fixed; right: 20px; bottom: 20px; z-index: 35; display: flex; align-items: center; gap: var(--sp-2); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(16, 20, 15, 0.18); padding: 10px 14px; transition: opacity var(--motion-surface) var(--motion-curve), transform var(--motion-surface) var(--motion-curve); }
-.toast-action { font-weight: 600; }
-.toast-dismiss { background: none; border: none; color: var(--muted); cursor: pointer; font: inherit; padding: 0 2px; }
+/* Aviso breve (2026-12-12): .toast solo coloca el aviso; su cara es la
+   pastilla del kit (.k-toast), con el icono de cerrar del juego. */
+.toast { position: fixed; right: 20px; bottom: 20px; z-index: 35; transition: opacity var(--motion-surface) var(--motion-curve), transform var(--motion-surface) var(--motion-curve); }
+.toast .k-toast { max-width: min(480px, calc(100vw - 40px)); }
+.toast .k-toast-text { overflow-wrap: anywhere; }
+.toast .k-toast-action { text-decoration: underline; text-underline-offset: 3px; }
+.toast .k-toast-action:focus-visible, .toast .k-toast-dismiss:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* UI B · UI-2/UI-8/UI-3: el grupo de recientes en
    palabras, el sello del turno al final de sus
@@ -1683,6 +2250,7 @@ input, textarea, select {
 }
 .research-session-row {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     align-items: center;
     font-size: 0.92em;
@@ -1866,4 +2434,75 @@ input, textarea, select {
         right: 12px;
         bottom: 12px;
     }
+}
+
+/* Ajustes (2026-12-12): utilidades que sustituyen los estilos sueltos */
+.hint-line {
+    display: block;
+    font-size: 0.85em;
+    color: var(--muted);
+}
+.small {
+    font-size: 0.85em;
+}
+.small-block {
+    display: block;
+    font-size: 0.85em;
+}
+.block {
+    display: block;
+}
+.mt-3 {
+    margin-top: var(--sp-3);
+}
+.grow {
+    flex: 1 1 auto;
+}
+.row-tight {
+    display: flex;
+    gap: 6px;
+}
+.row-center {
+    align-items: center;
+}
+.row-wrap {
+    display: flex;
+    gap: var(--sp-2);
+    flex-wrap: wrap;
+}
+.wrap-tight {
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: flex-start;
+}
+.tight-line {
+    margin: 4px 0;
+}
+.reminder-done {
+    opacity: 0.55;
+    text-decoration: line-through;
+}
+.k-btn.danger-text-btn {
+    color: var(--danger-text);
+}
+.k-btn.danger-text-btn:hover:not(:disabled) {
+    background: var(--danger-soft);
+}
+
+/* Agenda (2026-12-12): rejilla del mes y avisos sin estilos sueltos */
+.month-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+    text-align: center;
+    margin-top: var(--sp-2);
+}
+.row-line.row-top {
+    align-items: flex-start;
+}
+.flex-1 {
+    flex: 1;
+}
+.notice-actions {
+    margin-top: 6px;
 }

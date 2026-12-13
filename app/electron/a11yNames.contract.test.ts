@@ -58,13 +58,15 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
-const appSrc = readFileSync(
-  fileURLToPath(new URL("../src/App/App.tsx", import.meta.url)),
-  "utf8",
-);
+const appSrc = readAppSource();
 const tasksSrc = readFileSync(
   fileURLToPath(new URL("../src/App/ScheduledTasksCard.tsx", import.meta.url)),
+  "utf8",
+);
+const nidoPanelSrc = readFileSync(
+  fileURLToPath(new URL("../src/App/NidoPanel.tsx", import.meta.url)),
   "utf8",
 );
 
@@ -243,8 +245,14 @@ describe("F-25 · patrones B y C: los rótulos asociados, por superficie", () =>
     expect(unnamedInPattern(tasksSrc, tasksHtmlFors)).toEqual([]);
   });
 
+  it("guarda · el panel de Mensajes NIDO: ningún control sin nombre", () => {
+    const controls = scanControls(nidoPanelSrc, htmlForSet(nidoPanelSrc));
+    expect(controls.length).toBeGreaterThan(0);
+    expect(controls.filter((c) => !c.named).map((c) => c.desc)).toEqual([]);
+  });
+
   it("guarda · Emergencias, la forma buena que B1 extiende", () => {
-    const reg = region(appSrc, "function EmergencyView(", "function DeclaredView(");
+    const reg = region(appSrc, "function EmergencyView(", "function useReading(");
     expect(unnamedInPattern(reg, appHtmlFors)).toEqual([]);
   });
 

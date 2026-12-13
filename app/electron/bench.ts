@@ -1226,7 +1226,7 @@ async function runBoot(window: BrowserWindow) {
             return fields.length;
         })()`);
         await sleep(300);
-        await exec(`document.querySelector(".vault-card .btn.primary")?.click()`);
+        await exec(`document.querySelector(".vault-card .vault-submit")?.click()`);
         const goneDeadline = Date.now() + 30000;
         let gateGone = false;
         while (Date.now() < goneDeadline) {
@@ -1432,7 +1432,7 @@ async function runCapture(window: BrowserWindow) {
             return fields.length;
         })()`);
         await sleep(300);
-        await exec(`document.querySelector(".vault-card .btn.primary")?.click()`);
+        await exec(`document.querySelector(".vault-card .vault-submit")?.click()`);
         const gone = await waitFor(`!document.querySelector(".vault-gate")`, 30000);
         if (gone) unlockedAt = Date.now();
         out.vaultCrossing = "form";
@@ -2639,7 +2639,7 @@ async function runTurnProbe(window: BrowserWindow) {
             return fields.length;
         })()`);
         await sleep(300);
-        await exec(`document.querySelector(".vault-card .btn.primary")?.click()`);
+        await exec(`document.querySelector(".vault-card .vault-submit")?.click()`);
         const gone = await waitFor(`!document.querySelector(".vault-gate")`, 30000);
         out.vaultCrossing = "form";
         return gone;
@@ -2756,7 +2756,7 @@ async function runDiscrim(window: BrowserWindow) {
             return fields.length;
         })()`);
         await sleep(300);
-        await exec(`document.querySelector(".vault-card .btn.primary")?.click()`);
+        await exec(`document.querySelector(".vault-card .vault-submit")?.click()`);
         const gone = await waitFor(`!document.querySelector(".vault-gate")`, 30000);
         out.vaultCrossing = "form";
         return gone;
@@ -2934,7 +2934,7 @@ async function runEsc3(window: BrowserWindow) {
             return fields.length;
         })()`);
         await sleep(300);
-        await exec(`document.querySelector(".vault-card .btn.primary")?.click()`);
+        await exec(`document.querySelector(".vault-card .vault-submit")?.click()`);
         const gone = await waitFor(`!document.querySelector(".vault-gate")`, 30000);
         out.vaultCrossing = "form";
         return gone;

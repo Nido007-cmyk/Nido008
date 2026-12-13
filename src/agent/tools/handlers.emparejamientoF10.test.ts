@@ -5,24 +5,21 @@
  */
 
 /**
- * Cura F-10 de la auditoría de Claude a PC (27620e2;
- * verificación de la casa): nido_my_code invitaba a
- * mostrar el código «para que el otro dispositivo lo
- * escanee», en la respuesta del handler y en la
- * descripción del manifiesto, cuando en PC no hay
- * transporte NIDO a NIDO y la identidad vive solo en
- * memoria mientras la app está abierta: la invitación
- * prometía un escaneo que no puede ocurrir. La forma
- * honesta es la que ya usan las descripciones de envío y
- * bandeja del mismo manifiesto: nombrar la ausencia de
- * transporte y la vida de sesión, sin invitar a escanear.
- * La batería cobra las tres lenguas del handler, la
+ * Cura F-10 de la auditoría de Claude a PC (27620e2), al día con la
+ * mensajería real: mientras el PC no tenía transporte NIDO a NIDO,
+ * nido_my_code no podía invitar a que otro aparato usara el código. Ahora
+ * el PC lleva el mismo mensajero que el móvil (cifrado, por la Wi-Fi local)
+ * y la identidad se guarda en el almacén seguro del sistema, así que la
+ * forma honesta es la del móvil: el código se comparte como QR o como
+ * texto para que el otro NIDO lo empareje, con la huella para verificarla
+ * en persona. La batería cobra las tres lenguas del handler, la
  * descripción y la red de localización del router.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { buildToolHandlers, setHandlerLangForTest } from "./handlers.js";
 import { LOCAL_TOOLS } from "./manifest.js";
 import { localizeHandlerText } from "../loop/toolRouter.js";
+import { withTempNidoDb } from "../../test/tempNidoDb.js";
 
 const H = () => buildToolHandlers({ requestConfirm: async () => true });
 
@@ -30,35 +27,36 @@ afterEach(() => {
   setHandlerLangForTest(null);
 });
 
-describe("F-10 · nido_my_code ya no invita a escanear desde otro aparato", () => {
+describe("F-10 · nido_my_code dice la verdad de hoy", () => {
   it.each([
-    ["es", "todavía no hay transporte NIDO a NIDO", "escanee"],
-    ["en", "no NIDO-to-NIDO transport yet", "scan it"],
-    ["pt", "ainda não há transporte NIDO a NIDO", "escaneie"],
-  ] as const)("en %s declara la ausencia de transporte y no invita a escanear", async (lang, honesta, invitacion) => {
-    setHandlerLangForTest(lang);
-    const out = await H()["nido_my_code"]({});
-    expect(out).toContain(honesta);
-    expect(out.toLowerCase()).not.toContain(invitacion);
-    expect(out).toContain("NIDO1:");
+    ["es", "Tu código de emparejamiento NIDO (compártelo como QR o como texto para que el otro NIDO lo empareje):", "sesión"],
+    ["en", "Your NIDO pairing code (share it as a QR or as text so the other NIDO can pair it):", "session"],
+    ["pt", "Seu código de emparelhamento NIDO (compartilhe-o como QR ou como texto para que o outro NIDO o emparelhe):", "sessão"],
+  ] as const)("en %s da el código con su cabecera y sin la vida de sesión que ya no es verdad", async (lang, cabecera, sesion) => {
+    await withTempNidoDb(async () => {
+      setHandlerLangForTest(lang);
+      const out = await H()["nido_my_code"]({});
+      expect(out.startsWith(cabecera)).toBe(true);
+      expect(out).toContain("NIDO1:");
+      expect(out.toLowerCase()).not.toContain(sesion);
+    });
   });
 
-  it("la descripción del manifiesto declara lo mismo y no invita", () => {
+  it("la descripción del manifiesto dice lo mismo", () => {
     const d = LOCAL_TOOLS.find((t) => t.name === "nido_my_code")?.description ?? "";
-    expect(d).toContain("todavía no hay transporte NIDO a NIDO");
-    expect(d.toLowerCase()).not.toContain("escanee");
+    expect(d).toBe(
+      "Muestra tu código de emparejamiento NIDO (para que el otro NIDO lo empareje, como QR o como texto) y tu huella para verificarla en persona.",
+    );
   });
 
-  it("la red de localización traduce la forma nueva, no la invitación", () => {
+  it("la red de localización traduce la cabecera nueva", () => {
     const es =
-      "Tu código de emparejamiento NIDO de esta sesión:\nNIDO1:abc\nHuella para verificar en persona: 1234\nEn PC todavía no hay transporte NIDO a NIDO: ningún otro dispositivo puede escanear este código, y la identidad que representa vive solo mientras la app esté abierta.";
-    const en = localizeHandlerText(es, "en");
-    expect(en).toContain("for this session:");
-    expect(en).toContain("no NIDO-to-NIDO transport yet");
-    expect(en).not.toContain("scan it");
-    const pt = localizeHandlerText(es, "pt");
-    expect(pt).toContain("desta sessão:");
-    expect(pt).toContain("ainda não há transporte NIDO a NIDO");
-    expect(pt).not.toContain("escanear):");
+      "Tu código de emparejamiento NIDO (compártelo como QR o como texto para que el otro NIDO lo empareje):\nNIDO1:abc";
+    expect(localizeHandlerText(es, "en")).toContain(
+      "Your NIDO pairing code (share it as a QR or as text so the other NIDO can pair it):",
+    );
+    expect(localizeHandlerText(es, "pt")).toContain(
+      "Seu código de emparelhamento NIDO (compartilhe-o como QR ou como texto para que o outro NIDO o emparelhe):",
+    );
   });
 });

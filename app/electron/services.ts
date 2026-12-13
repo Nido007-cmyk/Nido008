@@ -20,309 +20,105 @@
  */
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { appendFile, copyFile, mkdir, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
-import { freemem, hostname, release as osRelease, totalmem, type as osType } from "node:os";
+import { appendFile, copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { isAppUrl } from "./shell.ts";
-import {
-  dispatchTextsFromStrings,
-  noticeAgendaCustody,
-  noticeVaultUnlocked,
-  startNoticeRuntime,
-} from "./noticeRuntime.ts";
-import {
-  applyAutostart,
-  applyResidentSetting,
-  autostartEnabledNow,
-  installNoticeShell,
-  osNotificationsSupported,
-  refreshTrayMenu,
-  trayTextsFromStrings,
-} from "./noticeShell.ts";
-import { osNotificationSinkRegistered } from "../../src/notify/notifications.js";
-import { licenseInfo, LLAMA_ATTRIBUTION } from "../../src/legal/licenses.js";
-import { pokeTaskRuntime, startTaskRuntime, taskRunStringsFromStrings } from "./taskRuntime.ts";
+import { dispatchTextsFromStrings, noticeVaultUnlocked, startNoticeRuntime } from "./noticeRuntime.ts";
+import { applyAutostart, applyResidentSetting, autostartEnabledNow, installNoticeShell, refreshTrayMenu, trayTextsFromStrings } from "./noticeShell.ts";
+import { notifyNow } from "../../src/notify/notifications.js";
+import { getSharedNidoMessenger, setNidoBackgroundNotifier, shutdownSharedNidoMessenger } from "../../src/services/nidoMessenger.js";
+import { getConversation, getKnownMacs, setContactBlocked } from "../../src/p2p/store.js";
+import { reconnectKnownContactsOnce } from "../../src/p2p/startupReconnect.js";
+import { getP2pTermsAccepted, setP2pTermsAccepted } from "../../src/models/settings.js";
+import { loadFeatureFlags } from "../../src/config/featureFlags.js";
+import { createNidoMessaging, NIDO_P2P_QUIET_CHANNELS } from "./nidoMessaging.ts";
+import { pokeTaskRuntime, startTaskRuntime } from "./taskRuntime.ts";
 import { voiceHostFactory, VoiceProcessManager } from "./voiceProcess.ts";
-
-import {
-  CUSTODY_LADDER,
-  initializeVault,
-  MIN_PASSWORD_CHARS,
-  PasswordCustodyProvider,
-  readVaultBlob,
-  unlockVaultWith,
-  vaultBlobPath,
-  VaultBlobError,
-  type CustodyLevel,
-} from "../../src/security/keyVault.js";
-import {
-  knowledgePacks,
-  listPackGuides,
-  readPackGuide,
-  type PackGuideEntry,
-} from "../../src/rag/packs.js";
-import { packsDataPath, setPacksDataDir } from "../../src/models/dataDir.js";
+import { PasswordCustodyProvider, vaultBlobPath, type CustodyLevel } from "../../src/security/keyVault.js";
+import { setPacksDataDir } from "../../src/models/dataDir.js";
 import { VaultLockedError, VaultSession } from "../../src/security/vaultSession.js";
 import { seal, setAppStoreDekProvider, setAppStoreDir, unseal } from "../../src/security/appStore.js";
 import { renameDurable, writeFileDurable } from "../../src/security/durableFs.js";
-import {
-  deleteCustomCollection,
-  deleteIncompleteCollections,
-  listCustomCollections,
-  resetDatabase,
-  setCustomCollectionActive,
-  setKnowledgeDbDekProvider,
-  setKnowledgeDbDir,
-} from "../../src/rag/db.js";
+import { deleteIncompleteCollections, listCustomCollections, resetDatabase, setKnowledgeDbDekProvider, setKnowledgeDbDir } from "../../src/rag/db.js";
 import { sourcePanelData } from "../../src/services/sourcePanel.js";
-import {
-  DocImportError,
-  exportCollection,
-  importDocuments,
-  readTextFileCapped,
-  setCollectionShareHandler,
-  setImportCacheDirProvider,
-  sweepOrphanedCollectionExports,
-  type DocImportErrorCode,
-  type ImportWarningReason,
-  type PickedDocumentFile,
-} from "../../src/services/documentImporter.js";
-import { listLibraryCollections } from "../../src/services/libraryDocs.js";
+import { exportCollection, setCollectionShareHandler, setImportCacheDirProvider, sweepOrphanedCollectionExports } from "../../src/services/documentImporter.js";
 import { setOcrDataDir } from "../../src/services/ocrEngine.js";
-import { extractPdfPages } from "../../src/services/pdfText.js";
-import { isOcrAvailable, recognizeImageText, type OcrLang } from "../../src/services/ocr.js";
-import { MAX_IMPORT_PDF_PAGES } from "../../src/services/attachmentPolicy.js";
 import { migrateNumericFontScale } from "../../src/desktop/zoom.js";
-import {
-  extractLinkFromArgv,
-  parseLink,
-  resolveLink,
-  type LinkResolution,
-} from "../../src/desktop/enlaces.js";
-import {
-  composePressDocument,
-  type PressFace,
-  type PressLang,
-  type PressMessage,
-} from "../../src/desktop/prensa.js";
+import { extractLinkFromArgv, parseLink, resolveLink, type LinkResolution } from "../../src/desktop/enlaces.js";
+import { composePressDocument, type PressFace, type PressLang, type PressMessage } from "../../src/desktop/prensa.js";
 import { lessons as GUIDE_LESSONS } from "../../src/guide/catalog.js";
-import {
-  openSecureDatabase,
-  type SecureDb,
-} from "../../src/security/secureDatabase.js";
-import {
-  conversationIndexCounts,
-  dropConversationFromIndex,
-  indexConversationMessages,
-  searchConversationIndex,
-} from "../../src/services/conversationSearch.js";
-import { editAnswerText } from "../../src/services/answerEdit.js";
-import {
-  provenanceForStorage,
-  validateSentenceProvenance,
-} from "../../src/services/conversationProvenance.js";
-import {
-  buildAnswerReportMailto,
-  markAnswerReported,
-  questionBefore,
-} from "../../src/services/answerReport.js";
+import { openSecureDatabase, type SecureDb } from "../../src/security/secureDatabase.js";
+import { conversationIndexCounts, dropConversationFromIndex, indexConversationMessages } from "../../src/services/conversationSearch.js";
+import { provenanceForStorage, validateSentenceProvenance } from "../../src/services/conversationProvenance.js";
 import type { SentenceProvenance } from "../../src/rag/provenance.js";
-import {
-  exportVaultBackup,
-  inspectVaultBackup,
-  previewRestoreOrphans,
-  recoverVaultWithBackup,
-  restoreVaultBackup,
-  rotateVaultKeys,
-} from "../../src/security/backupCaller.js";
-import {
-  exportPortableMemory,
-  importPortableMemory,
-  previewPortableMemoryImport,
-} from "../../src/security/memoryExportCaller.js";
-import { MemoryImportError } from "../../src/security/memoryExport.js";
-import {
-  BackupError,
-  BackupTooNewError,
-  readBackupContainer,
-  unwrapBackupKey,
-  type BackupManifest,
-} from "../../src/security/backup.js";
+import { rotateVaultKeys } from "../../src/security/backupCaller.js";
 import { wipeAllState, wipeInterrupted } from "../../src/security/vaultWipe.js";
 import { closeDatabase } from "../../src/security/databaseManager.js";
 import { recoverPendingRotation } from "../../src/security/keyRotation.js";
 import { recoverPendingRestore } from "../../src/security/backup.js";
 import { embeddingEngine, setEmbeddingModelsDir } from "../../src/rag/embed.js";
 import { activeEmbeddingModel } from "../../src/rag/embeddingSwitch.js";
-import { reembedMissing } from "../../src/rag/reembed.js";
 import { llamaEngine, setLlamaModelsDir } from "../../src/inference/LlamaEngine.js";
-import {
-  listModelLoadMeasurements,
-  modelSpeedSummaries,
-  recordModelLoadMeasurement,
-  type ModelSpeedSummary,
-} from "../../src/inference/telemetry.js";
+import { listModelLoadMeasurements, modelSpeedSummaries, recordInferenceEvent, recordModelLoadMeasurement, type ModelSpeedSummary } from "../../src/inference/telemetry.js";
 import { wireProductionEngines } from "../../src/inference/agentEngine.js";
 import { buildToolHandlers } from "../../src/agent/tools/handlers.js";
-import {
-  deleteFact,
-  deleteNote,
-  deletePerson,
-  deleteReminder,
-  getFacts,
-  getPeople,
-  listNotes,
-  listReminders,
-} from "../../src/agent/memory/memoryStore.js";
 import { startActionLogPersistence } from "../../src/agent/actionLogStore.js";
-import { beginUserTurn, reminderWhen, resetConversationState } from "../../src/agent/loop/toolRouter.js";
-import {
-  buildPolicyConfirmText,
-  planTurn,
-  productionTurnDeps,
-  runTurn,
-  type TurnInput,
-  type TurnResult,
-} from "../../src/turn/turnPipeline.js";
+import { beginUserTurn, resetConversationState } from "../../src/agent/loop/toolRouter.js";
+import { buildPolicyConfirmText, productionTurnDeps, runTurn, type TurnInput, type TurnResult } from "../../src/turn/turnPipeline.js";
 import type { PolicyDecision } from "../../src/agent/policy/policyEngine.js";
 import type { ResearchStyle } from "../../src/services/orchestrator.js";
-import {
-  deleteResearchSession,
-  getResearchSession,
-  listResearchSessions,
-  saveResearchSessionStage,
-} from "../../src/services/researchSessions.js";
-import {
-  currentRateForEstimate,
-  estimatePlanCost,
-  planCoverage,
-  type ResearchPlan,
-} from "../../src/services/researchPlan.js";
-import { researchBudget, type ResearchBudget } from "../../src/services/researchBudgets.js";
-import {
-  deleteResearchReport,
-  getResearchReport,
-  saveResearchReport,
-} from "../../src/services/researchReports.js";
+import { getResearchSession, saveResearchSessionStage } from "../../src/services/researchSessions.js";
+import { type ResearchPlan } from "../../src/services/researchPlan.js";
+import { deleteResearchReport, saveResearchReport } from "../../src/services/researchReports.js";
 import { decideContextNote } from "../../src/turn/contextNote.js";
 import { loadAllPackFacts } from "../../src/rag/packs.js";
-import {
-  crisisCard,
-  emergencyCard,
-  emergencyRegions,
-  type FactLang,
-} from "../../src/rag/packFacts.js";
-
 import { summarizeConversation } from "../../src/services/summarize.js";
-import { ModelManager, ModelDeleteRefusal } from "./modelManager.ts";
+import { ModelManager } from "./modelManager.ts";
 import { runProductionSpeedBench } from "./speedBenchService.ts";
-import { DownloadPaused, downloadAsset } from "./core/download.ts";
-import { ASSET_CATALOG, SURFACE_VOICE_ASSET_IDS } from "./core/assetCatalog.ts";
-import { censusAssets } from "./core/library.ts";
-import type { ModelCard } from "../../src/core/modelCards.js";
-import { DESKTOP_CATALOG, defaultModelForBudget } from "../../src/core/catalog.js";
-import {
-  availableBudgetBytes,
-  planDesktopContext,
-  redSourceForPlan,
-  type MachineSnapshot,
-} from "../../src/core/ram.js";
-import { canonicalBudgetBytes } from "../../src/core/machine.js";
+import { DownloadPaused } from "./core/download.ts";
+import { DESKTOP_CATALOG } from "../../src/core/catalog.js";
 import { DEFAULT_SYSTEM_PROMPT } from "../../src/core/engine.js";
-
-import {
-  lockedEmergencyTable,
-  unknownCountryText,
-  EMERGENCY_NUMBERS,
-} from "../../src/agent/loop/safetyAnswers.js";
-import {
-  DEFAULT_MAX_TOKENS,
-  DEFAULT_MEMORY_SETTINGS,
-  deviceRegion,
-  getCustomSystemPrompt,
-  getDisabledToolNames,
-  getDeepResearchMode,
-  getEmergencyRegion,
-  getGuideVisited,
-  getHidePromptIdeas,
-  getMaxTokens,
-  getPersonalityId,
-  getMemorySettings,
-  getRoutingPreset,
-  getModelRoleAssignments,
-  getAdaptiveRoutingEnabled,
-  getNoticesResident,
-  getNoticesShowText,
-  getFontScale,
-  getReadAloudEnabled,
-  getSendOnEnter,
-  getVoiceInputEnabled,
-  getVoiceSystemReserveEnabled,
-  markGuideVisited,
-  takeSettingsRecoveryNotice,
-  clearActiveModelId,
-  setActiveModelId,
-  setCustomSystemPrompt,
-  setDeepResearchMode,
-  setDisabledToolNames,
-  setEmergencyRegion,
-  setHidePromptIdeas,
-  setLanguageId,
-  setMaxTokens,
-  setMemorySettings,
-  setNoticesAutostart,
-  setNoticesResident,
-  setNoticesShowText,
-  setPersonalityId,
-  setRoutingPreset,
-  setModelRoleAssignment,
-  setAdaptiveRoutingEnabled,
-  setFontScale,
-  setReadAloudEnabled,
-  setSendOnEnter,
-  setVoiceInputEnabled,
-  setVoiceSystemReserveEnabled,
-} from "../../src/models/settings.js";
-import {
-  getDisabledTools,
-  getToolPermissionsState,
-  getToolPermissionsUnreadableKind,
-  markToolPermissionsPending,
-  markToolPermissionsUnreadable,
-  setDisabledTools,
-} from "../../src/agent/tools/toolPermissions.js";
+import { DEFAULT_MEMORY_SETTINGS, getCustomSystemPrompt, getDisabledToolNames, getEmergencyRegion, getPersonalityId, getMemorySettings, setActiveModelId, setCustomSystemPrompt, setDeepResearchMode, setDisabledToolNames, setEmergencyRegion, setHidePromptIdeas, setLanguageId, setMaxTokens, setMemorySettings, setNoticesAutostart, setNoticesResident, setNoticesShowText, setPersonalityId, setRoutingPreset, setModelRoleAssignment, setAdaptiveRoutingEnabled, setFontScale, setReadAloudEnabled, setSendOnEnter, setVoiceInputEnabled, setVoiceSystemReserveEnabled } from "../../src/models/settings.js";
+import { markToolPermissionsPending, markToolPermissionsUnreadable, setDisabledTools } from "../../src/agent/tools/toolPermissions.js";
 import { loadDisabledToolsWithDiagnostic } from "../../src/services/toolPermissionsLoad.js";
 import { PERSONALITIES } from "../../src/constants/personalities.js";
-import en from "../../src/i18n/locales/en.json" with { type: "json" };
-import es from "../../src/i18n/locales/es.json" with { type: "json" };
-import pt from "../../src/i18n/locales/pt.json" with { type: "json" };
+import en from "../../src/i18n/locales/en.json";
+import es from "../../src/i18n/locales/es.json";
+import pt from "../../src/i18n/locales/pt.json";
 import { defaultLangForLocale } from "../../src/i18n/defaultLang.js";
-import { BASE_ADDRESS, MOBILE_CARD_URL, SALVORA_NOTE, SOLANA_ADDRESS, modelDescription, type SupportLang } from "../../src/content/support.js";
 import { PACK_CATALOG } from "../../src/models/packCatalog.js";
 import { PACK_ORIGIN_LABEL } from "../../src/models/packImport.js";
-import {
-  derivePackSectionRows,
-  importPackRow,
-  installPackRow,
-  packSectionNote,
-  removePackRow,
-} from "../../src/services/packSection.js";
-import {
-  pauseAllPackDownloads,
-  resumeAllPackDownloads,
-} from "../../src/services/packDownloader.js";
-import { composeProblemReport } from "../../src/content/problemReport.js";
+import { derivePackSectionRows, importPackRow, installPackRow, removePackRow } from "../../src/services/packSection.js";
+import { pauseAllPackDownloads, resumeAllPackDownloads } from "../../src/services/packDownloader.js";
+import { registerVaultIpc } from "./ipcVault.ts";
+import { registerResearchIpc } from "./ipcResearch.ts";
+import { registerBackupIpc } from "./ipcBackup.ts";
+import { registerExportIpc } from "./ipcExport.ts";
+import { registerConversationIpc } from "./ipcConversations.ts";
+import { registerModelIpc } from "./ipcModels.ts";
+import { registerLibraryIpc } from "./ipcLibrary.ts";
+import { registerDocumentIpc } from "./ipcDocuments.ts";
+import { registerMemoryIpc } from "./ipcMemory.ts";
+import { registerAgendaIpc } from "./ipcAgenda.ts";
+import { registerVoiceIpc } from "./ipcVoice.ts";
+import { buildPressPdf, composeTurnMaterial, stringsFor, surfaceString, sweepShellTempDirs } from "./turnMaterial.ts";
+import { modelManagerData, packsData } from "./surfaceData.ts";
+export { stringsFor, sweepShellTempDirs } from "./turnMaterial.ts";
+export { plainModelLabel, modelList, recommendation } from "./modelListData.ts";
+export { modelManagerData, aboutData, packsData, packGuideSections, libraryData } from "./surfaceData.ts";
+export { lockedEmergencyPhoto, emergencyPhoto, diskStats, EXTERNAL_ALLOWLIST, agendaDiscardedDto, agendaImportSummaryDto, runAgendaImport } from "./emergencyAgendaData.ts";
 
 // ---------------------------------------------------------------------
 // Estado
 // ---------------------------------------------------------------------
 
-type Lang = "es" | "en" | "pt";
+export type Lang = "es" | "en" | "pt";
 
-interface Prefs {
-  theme: "daylight" | "night";
+export interface Prefs {
+  /** UI común (2026-12-12): «system» sigue al tema del sistema operativo. */
+  theme: "daylight" | "night" | "system";
   lang: Lang;
   sidebarWidth: number;
   sidebarCollapsed: boolean;
@@ -414,9 +210,9 @@ interface Conversation {
   turns: StoredTurn[];
 }
 
-const LOCALES = { es, en, pt } as const;
+export const LOCALES = { es, en, pt } as const;
 
-let session: VaultSession | null = null;
+export let session: VaultSession | null = null;
 /**
  * El hecho del paso 0 del canal D-1(a): el arranque
  * deshizo el diario de una restauración cortada. La foto
@@ -426,9 +222,9 @@ let session: VaultSession | null = null;
  * bóveda sigue siendo la de antes. Se recalcula en cada
  * instalación de los servicios.
  */
-let restoreUndoneAtBoot = false;
-let prefs: Prefs = {
-  theme: "daylight",
+export let restoreUndoneAtBoot = false;
+export let prefs: Prefs = {
+  theme: "system",
   lang: "en",
   sidebarWidth: 280,
   sidebarCollapsed: false,
@@ -445,14 +241,14 @@ let prefs: Prefs = {
  * reescribirse las prefs, que ya no lo conocen.
  */
 let legacyFontScale: number | null = null;
-let conversations: Conversation[] = [];
+export let conversations: Conversation[] = [];
 /** La ventana de deshacer del borrado (UI B · UI-5): el
  * tiempo en que una conversación marcada se puede
  * recuperar. Es un valor de UI nuevo, no un umbral
  * sellado; la batería lo acorta por el interior de
  * tests, como la casa exporta sus interiores. */
 export const DELETE_UNDO_WINDOW_MS = 8_000;
-let deleteUndoWindowMs = DELETE_UNDO_WINDOW_MS;
+export let deleteUndoWindowMs = DELETE_UNDO_WINDOW_MS;
 export function setDeleteUndoWindowMsForTests(ms: number): void {
   deleteUndoWindowMs = ms;
 }
@@ -466,8 +262,8 @@ export function setDeleteUndoWindowMsForTests(ms: number): void {
  * se CANCELA, no se finaliza: guardar sin sesión es un
  * no-op sellado, así que finalizar al bloquear borraría
  * en memoria sin persistir, la peor de las formas. */
-const pendingDeletes = new Map<string, ReturnType<typeof setTimeout>>();
-let currentAbort: AbortController | null = null;
+export const pendingDeletes = new Map<string, ReturnType<typeof setTimeout>>();
+export let currentAbort: AbortController | null = null;
 // #118-B: el banco de velocidad en curso. La exclusión
 // mutua con el motor se cobra en las tres puertas: con un
 // turno en vuelo el banco no arranca, y con el banco en
@@ -476,14 +272,14 @@ let currentAbort: AbortController | null = null;
 // el banco cobra la carga en curso y las cargas cobran el
 // banco en curso, y el borrado del residente también lo
 // ve (su guarda vieja solo cobraba el turno).
-let benchInFlight = false;
+export let benchInFlight = false;
 // E-2 (curas de la auditoría de #118-B): el controlador
 // de la corrida del banco en curso, para que su puerta
 // de parada (nido:speed-bench-stop) lo aborte. Es un
 // hueco distinto del currentAbort del turno: el banco
 // no comparte el aborto del turno, y eso es lo que hace
 // su parada independiente.
-let benchAbort: AbortController | null = null;
+export let benchAbort: AbortController | null = null;
 // Press: la construcción de un PDF en curso. Una sola
 // cada vez, como mandaba la reserva: es la serialización
 // que escondía el modal retirado en la sala limpia, reconstruida en
@@ -491,7 +287,7 @@ let benchAbort: AbortController | null = null;
 // se repite: cada construcción escribe su propio
 // borrador y la segunda llamada en vuelo se niega).
 let pressBuildInFlight = false;
-let lastError: { reason: string; at: string } | null = null;
+export let lastError: { reason: string; at: string } | null = null;
 // El turno en vuelo, para que el bloqueo lo drene antes de
 // desmontar la sesión (P-2): el drenaje espera a que el turno
 // se asiente, pero su sellado no ocurre en el acto: la DEK ya
@@ -499,7 +295,7 @@ let lastError: { reason: string; at: string } | null = null;
 // par muere con VaultLockedError y el par queda retenido en
 // el hueco de módulo (retainedPair) para sellarse por la vía
 // normal al siguiente desbloqueo.
-let inFlightTurn: Promise<unknown> | null = null;
+export let inFlightTurn: Promise<unknown> | null = null;
 // #116 (adopción de la cola, ciclo de vida): el ámbito del
 // seguimiento del enrutador (conversación e idioma del
 // último turno servido). Si el envío siguiente cambia de
@@ -547,11 +343,11 @@ let packActInFlight = false;
 // es de la sesión; el valor no lo selló ninguna etapa y lo fija
 // esta tanda en 10 minutos, declarado en su asiento. Su ajuste
 // desde Ajustes es pieza de una superficie posterior.
-const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
-let lastGenRate: number | null = null;
+export const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+export let lastGenRate: number | null = null;
 /** E11 (paso 5): la fracción de contexto usada en el último turno medido, la fuente viva de la cifra de contexto del panel. */
-let lastContextFraction: number | null = null;
-const pendingConfirms = new Map<string, (approved: boolean) => void>();
+export let lastContextFraction: number | null = null;
+export const pendingConfirms = new Map<string, (approved: boolean) => void>();
 let confirmSeq = 0;
 
 // Puerta .ics/.vcf: la vista previa de una importación
@@ -560,13 +356,13 @@ let confirmSeq = 0;
 // o el hueco se sustituye por otra vista previa de la
 // misma clase: el commit guarda exactamente lo que el
 // resumen anunció, aunque el fichero cambie entre tanto.
-const pendingAgendaImports = new Map<
+export const pendingAgendaImports = new Map<
   "ics" | "vcf",
   { token: string; text: string }
 >();
 export const ipcRejectedAttempts: { channel: string; at: string }[] = [];
 
-function dirs() {
+export function dirs() {
   const base = app.getPath("userData");
   return {
     base,
@@ -604,7 +400,10 @@ async function loadPrefs(): Promise<void> {
     const legacy = (parsed as Record<string, unknown>).fontScale;
     legacyFontScale = typeof legacy === "number" ? legacy : null;
     prefs = {
-      theme: parsed.theme === "night" ? "night" : "daylight",
+      // UI común (aprobada por Aldo el 2026-12-11): un fichero sin
+      // tema, o con uno que no se entiende, sigue al sistema; quien ya
+      // tiene día o noche guardado lo conserva.
+      theme: parsed.theme === "night" || parsed.theme === "daylight" ? parsed.theme : "system",
       lang:
         parsed.lang === "es" || parsed.lang === "en" || parsed.lang === "pt"
           ? parsed.lang
@@ -661,7 +460,7 @@ async function loadPrefs(): Promise<void> {
   }
 }
 
-async function savePrefs(): Promise<void> {
+export async function savePrefs(): Promise<void> {
   // A-5: la vía durable también en el fichero propio; con
   // writeFile llano una escritura cortada dejaba las prefs
   // truncadas y la siguiente lectura caía a defaults enteros.
@@ -675,7 +474,7 @@ async function savePrefs(): Promise<void> {
  * el fichero de prefs está en su censo y un asiento previo
  * caería con él) y persiste hasta que la foto lo sirva.
  */
-async function seatSurgeryOutcome(outcome: {
+export async function seatSurgeryOutcome(outcome: {
   gesture: "restore" | "wipe";
   reason: string;
   names?: string[];
@@ -704,7 +503,7 @@ let pendingSurgeryOutcome: {
   custodyDropped?: boolean;
 } | null = null;
 
-function seatSurgeryOutcomeMemory(outcome: {
+export function seatSurgeryOutcomeMemory(outcome: {
   gesture: "restore" | "wipe";
   reason: string;
   names?: string[];
@@ -720,7 +519,7 @@ function seatSurgeryOutcomeMemory(outcome: {
  * espejo de takeSettingsRecoveryNotice. Sin sesión no
  * se sirve ni se consume.
  */
-async function takeSurgeryOutcome(): Promise<{
+export async function takeSurgeryOutcome(): Promise<{
   gesture: "restore" | "wipe";
   reason: string;
   names?: string[];
@@ -743,7 +542,7 @@ async function takeSurgeryOutcome(): Promise<{
 // del motor o el primer dictado), nunca al arrancar, porque la
 // escucha se carga al pulsar y no antes (E9 paso 1).
 let voiceProcessManager: VoiceProcessManager | null = null;
-function voiceManager(): VoiceProcessManager {
+export function voiceManager(): VoiceProcessManager {
   if (!voiceProcessManager) {
     voiceProcessManager = new VoiceProcessManager({
       assetsDir: dirs().assets,
@@ -798,9 +597,11 @@ export const QUIET_CHANNELS: ReadonlySet<string> = new Set([
   "nido:voice-engine-state",
   "nido:voice-speak-state",
   "nido:voice-assets",
+  // Mensajes NIDO: la foto del panel y la lectura de una conversación.
+  ...NIDO_P2P_QUIET_CHANNELS,
 ]);
 
-function handle(
+export function handle(
   channel: string,
   fn: (event: Electron.IpcMainInvokeEvent, args: never) => Promise<unknown> | unknown,
 ): void {
@@ -823,10 +624,64 @@ function handle(
 }
 
 // ---------------------------------------------------------------------
+// Mensajes NIDO (el mensajero del móvil, por la Wi-Fi local)
+// ---------------------------------------------------------------------
+
+// F1 B-9 (como el móvil): los interruptores se hidratan una vez y el
+// primer enlace los espera. Se cargan con la bóveda abierta, que es
+// cuando el directorio de datos se lee.
+let featureFlagsReady: Promise<void> | null = null;
+
+const nidoMessaging = createNidoMessaging({
+  handle,
+  beforeStart: () => (featureFlagsReady ??= loadFeatureFlags()),
+  unlocked: () => session != null,
+  messenger: () => getSharedNidoMessenger(),
+  shutdownMessenger: () => shutdownSharedNidoMessenger(),
+  // La aceptación guardada, la que la persona dio en el panel (no la
+  // puerta del núcleo, que las baterías del mensajero fijan a «sí»).
+  termsAccepted: () => getP2pTermsAccepted(),
+  acceptTerms: () => setP2pTermsAccepted(true),
+  conversation: (pkHex) => getConversation(pkHex),
+  knownAddresses: () => getKnownMacs(),
+  reconnectKnownOnce: (d) => reconnectKnownContactsOnce(d),
+  emit: (event) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      // Literal, como los demás eventos: el censo de canales
+      // (src/desktop/channelContract.test.ts) lee el envío del
+      // código; vale lo mismo que NIDO_P2P_EVENT.
+      if (!win.isDestroyed()) win.webContents.send("nido:p2p-event", event);
+    }
+  },
+  notifyIfBackground: () => {
+    // Como el móvil: aviso genérico, sin remitente ni texto, y solo si
+    // ninguna ventana de NIDO está a la vista con el foco.
+    const focused = BrowserWindow.getAllWindows().some(
+      (w) => !w.isDestroyed() && w.isVisible() && w.isFocused(),
+    );
+    if (focused) return;
+    const nido = (stringsFor(prefs.lang) as Record<string, unknown>).pcNido as
+      | Record<string, unknown>
+      | undefined;
+    const title = typeof nido?.notifyTitle === "string" ? nido.notifyTitle : "NIDO";
+    const body = typeof nido?.notifyBody === "string" ? nido.notifyBody : "New NIDO message";
+    void notifyNow({ title, body });
+  },
+  setBackgroundNotifier: (fn) => setNidoBackgroundNotifier(fn),
+  setBlocked: (pkHex, blocked) => setContactBlocked(pkHex, blocked),
+  t: (key, vars) => {
+    let value: unknown = stringsFor(prefs.lang);
+    for (const part of key.split(".")) value = (value as Record<string, unknown> | undefined)?.[part];
+    const template = typeof value === "string" ? value : key;
+    return template.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => vars?.[k] ?? "");
+  },
+});
+
+// ---------------------------------------------------------------------
 // La bóveda y el registro §8.9
 // ---------------------------------------------------------------------
 
-function vaultExists(): boolean {
+export function vaultExists(): boolean {
   return existsSync(vaultBlobPath(dirs().vault));
 }
 
@@ -840,7 +695,7 @@ function takeLastExportDest(): string | null {
   return dest;
 }
 
-async function onUnlocked(sess: VaultSession): Promise<void> {
+export async function onUnlocked(sess: VaultSession): Promise<void> {
   session = sess;
   tornDown = false;
   const d = dirs();
@@ -1097,9 +952,13 @@ async function onUnlocked(sess: VaultSession): Promise<void> {
   // corre una vez tras desbloquear, por la revisión de
   // apertura del disparo de tareas.
   pokeTaskRuntime();
+  // Mensajes NIDO: con la bóveda abierta, las claves P2P se leen; si la
+  // persona ya aceptó las condiciones, el enlace arranca solo, en vuelo
+  // olvidado (el desbloqueo no espera a la red).
+  void nidoMessaging.onUnlocked();
 }
 
-async function onLocked(): Promise<void> {
+export async function onLocked(): Promise<void> {
   if (tornDown) return;
   tornDown = true;
   loadEpoch += 1;
@@ -1175,6 +1034,11 @@ async function onLocked(): Promise<void> {
   // sello era la conducta no declarada; prometer el sello en
   // el acto sería la misma promesa rota con otra letra.
   if (inFlightTurn) await inFlightTurn.catch(() => undefined);
+  // Mensajes NIDO: sin bóveda no hay claves P2P; la instancia del
+  // mensajero se descarta entera (su destroy detiene el enlace) y el
+  // estado del panel se limpia en este mismo tick, sin esperar a la red:
+  // la sesión se suelta a continuación, síncrona como siempre.
+  void nidoMessaging.onLocked();
   session = null;
   conversations = [];
   // #116: el seguimiento pendiente del enrutador muere
@@ -1260,7 +1124,7 @@ async function onLocked(): Promise<void> {
  * fantasma. La sesión no vuelve en este proceso: tras
  * la cirugía, la app se reinicia o queda bloqueada.
  */
-async function dismantleVaultForSurgery(): Promise<void> {
+export async function dismantleVaultForSurgery(): Promise<void> {
   const sess = session;
   if (!sess) {
     await closeSurgeryHandles();
@@ -1282,7 +1146,7 @@ async function dismantleVaultForSurgery(): Promise<void> {
  * no podía mover los ficheros que sustituye. También se llama antes
  * de deshacer en el arranque una restauración cortada.
  */
-async function closeSurgeryHandles(): Promise<void> {
+export async function closeSurgeryHandles(): Promise<void> {
   try {
     searchDb?.close();
   } catch {
@@ -1303,8 +1167,8 @@ async function closeSurgeryHandles(): Promise<void> {
  * la bóveda, la resolución es la retención misma y el
  * enlace sigue retenido para tras el desbloqueo.
  */
-let pendingLink: { raw: string; seq: number } | null = null;
-let linkSeq = 0;
+export let pendingLink: { raw: string; seq: number } | null = null;
+export let linkSeq = 0;
 
 /** El mundo contra el que la pieza resuelve: la sesión, las conversaciones y la guía integrada (instalada con la app). */
 function linkWorld() {
@@ -1317,7 +1181,7 @@ function linkWorld() {
   };
 }
 
-function resolvePendingLink(): { seq: number; resolution: LinkResolution } | null {
+export function resolvePendingLink(): { seq: number; resolution: LinkResolution } | null {
   if (!pendingLink) return null;
   const resolution = resolveLink(parseLink(pendingLink.raw), linkWorld());
   // La ruta resuelta queda en el registro del principal:
@@ -1364,8 +1228,8 @@ export function noteLinkFromArgv(argv: string[]): void {
  * abrirla. Sin sesión no hay base: la búsqueda se niega
  * con su razón y ningún texto vive fuera de la bóveda.
  */
-let searchDb: SecureDb | null = null;
-let searchCounts = new Map<string, number>();
+export let searchDb: SecureDb | null = null;
+export let searchCounts = new Map<string, number>();
 
 /**
  * El mantenimiento, llamado al guardar las
@@ -1408,7 +1272,7 @@ function managedDbNames(): string[] {
  * bóveda (managedDbNames) queda intacta: es el contrato
  * de la rotación, que trabaja anclada en la bóveda.
  */
-function managedDbNamesFromBase(): string[] {
+export function managedDbNamesFromBase(): string[] {
   const d = dirs();
   const candidates = [
     path.join(d.store, "nido_memory.db"),
@@ -1421,7 +1285,7 @@ function managedDbNamesFromBase(): string[] {
 }
 
 /** El desenlace de la rotación del último desbloqueo, para la superficie: done | recovered | failed | null. */
-let rotationOutcome: "done" | "recovered" | "failed" | "blocked" | null = null;
+export let rotationOutcome: "done" | "recovered" | "failed" | "blocked" | null = null;
 
 /**
  * Ronda 13 (H-3): el registro de abortos de las
@@ -1432,7 +1296,7 @@ let rotationOutcome: "done" | "recovered" | "failed" | "blocked" | null = null;
  * controlador se aborta y la instalación se asienta
  * como pausa (razón locked en su canal).
  */
-const voiceInstallAborts = new Set<AbortController>();
+export const voiceInstallAborts = new Set<AbortController>();
 
 /**
  * El asiento de la rotación en el desbloqueo, ANTES de
@@ -1449,7 +1313,7 @@ const voiceInstallAborts = new Set<AbortController>();
  * clave de siempre, el hecho queda registrado y la
  * superficie lo enseña.
  */
-async function settlePendingRotation(
+export async function settlePendingRotation(
   sess: VaultSession,
   provider: PasswordCustodyProvider,
 ): Promise<void> {
@@ -1659,7 +1523,7 @@ async function finalizeConversationDelete(id: string): Promise<boolean> {
  * ventana (UI-5). Pedir el pendiente dos veces del
  * mismo id es idempotente: ya está marcado y no se
  * duplica el temporizador. */
-function schedulePendingDelete(id: string): void {
+export function schedulePendingDelete(id: string): void {
   if (pendingDeletes.has(id)) return;
   const timer = setTimeout(() => {
     void expirePendingDelete(id);
@@ -1689,7 +1553,7 @@ async function expirePendingDelete(id: string): Promise<void> {
 
 /** Deshacer el pendiente: desarma y desmarca. Devuelve
  * si había pendiente. */
-function cancelPendingDelete(id: string): boolean {
+export function cancelPendingDelete(id: string): boolean {
   const timer = pendingDeletes.get(id);
   if (!timer) return false;
   clearTimeout(timer);
@@ -1707,7 +1571,7 @@ function clearPendingDeletes(): void {
   pendingDeletes.clear();
 }
 
-async function saveConversations(): Promise<void> {
+export async function saveConversations(): Promise<void> {
   if (!session) return;
   const d = dirs();
   await mkdir(d.store, { recursive: true });
@@ -1759,198 +1623,6 @@ async function saveSettledTurns(conv: Conversation, bornWithThisTurn: boolean): 
     }
     throw err;
   }
-}
-
-// ---------------------------------------------------------------------
-// El turno
-// ---------------------------------------------------------------------
-
-function stringsFor(lang: Lang): Record<string, unknown> {
-  return LOCALES[lang] as Record<string, unknown>;
-}
-
-function surfaceString(lang: Lang, key: string): string {
-  const pc = (stringsFor(lang) as Record<string, unknown>).pcSurface as
-    | Record<string, unknown>
-    | undefined;
-  const v = pc?.[key];
-  return typeof v === "string" ? v : key;
-}
-
-/** El tope de materia por adjunto en un turno: lo que pasa de ahí se nombra recortado en el propio bloque, nunca se corta en silencio. */
-const ATTACHMENT_MATERIAL_CAP = 24_000;
-
-/**
- * La barrida de los temporales en claro de la carcasa
- * (caza ronda 3): los dos directorios que viven fuera
- * de la bóveda y que ninguna barrida recogía. El de
- * arrastre guarda el Markdown de la conversación que
- * el sistema está arrastrando (startDrag no tiene fin
- * observable: no hay borrado tras la entrega, y su
- * protección es esta barrida en los bordes de la
- * sesión); el de pegado guarda el adjunto en claro
- * mientras se extrae su texto (su camino normal borra
- * en su finally; aquí se recoge el huérfano de una
- * muerte del proceso a mitad de turno). Se invoca al
- * bloquear y al desbloquear: en los dos bordes ningún
- * fichero de estos directorios puede estar vivo (el
- * arrastre exige sesión abierta y gesto; el temporal
- * de pegado solo vive dentro de un turno, que exige
- * sesión), así que no hay registro de vivos ni lista
- * de conservación. Solo ficheros de nivel superior,
- * errores tragados por fichero, y devuelve cuántos
- * borró. Exportada para la batería, como la casa
- * exporta sus interiores.
- */
-/**
- * Press: la construcción del PDF. Una ventana fuera de
- * pantalla con las preferencias seguras de la carcasa
- * (integración de Node apagada, aislamiento de contexto,
- * sin navegación ni apertura de ventanas) carga el HTML
- * compuesto — que no contiene ninguna referencia
- * externa: lo único que carga es el documento de la
- * persona — y lo imprime. La ventana se cierra al
- * terminar, en éxito y en fallo.
- */
-async function buildPressPdf(
-  html: string,
-  printOptions: Parameters<Electron.WebContents["printToPDF"]>[0],
-): Promise<Buffer> {
-  const win = new BrowserWindow({
-    show: false,
-    webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-    },
-  });
-  try {
-    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    win.webContents.on("will-navigate", (e) => e.preventDefault());
-    await win.loadURL(
-      `data:text/html;charset=utf-8,${encodeURIComponent(html)}`,
-    );
-    return await win.webContents.printToPDF(printOptions);
-  } finally {
-    if (!win.isDestroyed()) win.close();
-  }
-}
-
-export async function sweepShellTempDirs(): Promise<number> {
-  const base = app.getPath("userData");
-  let deleted = 0;
-  for (const name of ["export-tmp", "paste-tmp"]) {
-    const dir = path.join(base, name);
-    let names: string[];
-    try {
-      names = await readdir(dir);
-    } catch {
-      continue;
-    }
-    for (const entry of names) {
-      try {
-        const info = await stat(path.join(dir, entry));
-        if (info.isDirectory()) continue;
-        await rm(path.join(dir, entry), { force: true });
-        deleted++;
-      } catch {
-        // Por fichero: un resto que no se puede borrar
-        // no bloquea el resto.
-      }
-    }
-  }
-  return deleted;
-}
-
-/**
- * E11 (pasos 2 y 3): la materia adjunta del composer se
- * compone en el texto del turno, en un bloque visible que
- * nombra cada fichero: lo que la persona ve en su mensaje
- * es lo que el modelo recibe. Nada se indexa en silencio
- * (la Biblioteca tiene su confirmación de E6) y nada se
- * esconde: la extracción es la de la casa (el texto se lee
- * con su tope, el PDF pasa por el lector del importador,
- * la imagen por el OCR si está disponible) y lo que no da
- * texto lo dice el propio bloque. El título de la
- * conversación y las consultas guardadas de las sesiones
- * quedan con las palabras de la persona; la materia vive
- * en el turno.
- */
-async function composeTurnMaterial(
-  text: string,
-  attachments:
-    | { name: string; kind: string; path?: string; dataBase64?: string }[]
-    | undefined,
-  lang: Lang,
-): Promise<string> {
-  if (!attachments || attachments.length === 0) return text;
-  const blocks: string[] = [];
-  for (const att of attachments) {
-    let body = "";
-    // Ronda 10, cura 7 (hallazgo 8): la causa del vacío,
-    // fijada donde el vacío nace. Sin causa de fallo, el
-    // vacío se nombra como hoy («sin texto extraíble»: la
-    // imagen se leyó y no trae texto, el PDF trae páginas
-    // sin texto — el PDF escaneado entre ellos, que es
-    // verdad en esta vía, que nunca pasa OCR sobre páginas).
-    let emptyNote: string | null = null;
-    let tmpPath: string | null = null;
-    try {
-      let filePath =
-        typeof att.path === "string" && att.path.length > 0 ? att.path : null;
-      if (!filePath && typeof att.dataBase64 === "string" && att.dataBase64.length > 0) {
-        const dir = path.join(app.getPath("userData"), "paste-tmp");
-        await mkdir(dir, { recursive: true });
-        tmpPath = path.join(
-          dir,
-          `pegado-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
-        );
-        await writeFile(tmpPath, Buffer.from(att.dataBase64, "base64"));
-        filePath = tmpPath;
-      }
-      if (filePath) {
-        if (att.kind === "text") {
-          const buf = await readFile(filePath);
-          body = new TextDecoder().decode(buf.subarray(0, ATTACHMENT_MATERIAL_CAP * 4));
-        } else if (att.kind === "pdf") {
-          const pages = await extractPdfPages(
-            filePath,
-            MAX_IMPORT_PDF_PAGES,
-            ATTACHMENT_MATERIAL_CAP,
-          ).catch(() => {
-            emptyNote = "attachedUnreadable";
-            return [] as Awaited<ReturnType<typeof extractPdfPages>>;
-          });
-          body = pages.map((p) => p.texto).join("\n");
-        } else if (att.kind === "image") {
-          if (await isOcrAvailable().catch(() => false)) {
-            body = await recognizeImageText(filePath, lang as OcrLang).catch(() => {
-              emptyNote = "attachedOcrFailed";
-              return "";
-            });
-          } else {
-            emptyNote = "attachedImageNoOcr";
-          }
-        }
-      }
-    } catch {
-      body = "";
-      emptyNote = "attachedUnreadable";
-    } finally {
-      if (tmpPath) await unlink(tmpPath).catch(() => undefined);
-    }
-    let shown = body.trim();
-    let truncatedNote = "";
-    if (shown.length > ATTACHMENT_MATERIAL_CAP) {
-      shown = shown.slice(0, ATTACHMENT_MATERIAL_CAP);
-      truncatedNote = `\n[${surfaceString(lang, "attachedTruncated")}]`;
-    }
-    if (shown.length === 0) shown = surfaceString(lang, emptyNote ?? "attachedNoText");
-    blocks.push(
-      `[${surfaceString(lang, "attachedMaterial")}: ${att.name}]\n${shown}${truncatedNote}`,
-    );
-  }
-  return `${text}\n\n${blocks.join("\n\n")}`;
 }
 
 async function askConfirm(
@@ -2527,151 +2199,42 @@ async function maybeSummarize(conv: Conversation, lang: Lang): Promise<void> {
     // escribe nada y el corte de turnos no avanza; el
     // próximo turno lo reintentará por la puerta de
     // siempre.
-    if (summary === null) return;
+    if (summary === null) {
+      // Auditoría 0.1.146 del móvil (C-05), traída a PC: el descarte ya
+      // no pasa sin rastro. Queda un evento en la telemetría local (sin
+      // texto de la conversación); el próximo turno lo reintenta.
+      noteSummaryOutcome("stopped");
+      return;
+    }
     conv.summary = summary;
     conv.summarizedTurns += slice.length;
     await saveConversations();
-  } catch {
-    /* el resumen es una mejora, no una condición del turno */
+  } catch (err) {
+    // El resumen es una mejora, no una condición del turno; pero su
+    // fallo tampoco se traga en silencio (C-05).
+    console.warn("[resumen] falló:", err instanceof Error ? err.message : String(err));
+    noteSummaryOutcome("error");
   }
 }
 
-// ---------------------------------------------------------------------
-// Modelos, ajustes y el Acerca de
-// ---------------------------------------------------------------------
-
-function machineSnapshot(): MachineSnapshot {
-  return { totalRamBytes: totalmem(), freeRamBytes: freemem() };
-}
-
-/**
- * El nombre llano del modelo (P-1, DISENO-PC §1.5): la cabecera
- * del chat y el bloque de la recomendación enseñan la familia y
- * el tamaño, sin cuantización ni sufijos técnicos; el nombre
- * técnico entero vive en el gestor de modelos. La derivación es
- * mecánica sobre la etiqueta de catálogo: fuera el paréntesis de
- * cuantización, fuera «Instruct», la fecha de la revisión y los
- * sufijos de arquitectura, y el guion de familia pasa a espacio.
- */
-export function plainModelLabel(label: string): string {
-  return label
-    .replace(/\s*\([^)]*\)/g, "")
-    .replace(/-A\d+B\b/g, "")
-    .replace(/\bInstruct\b/g, "")
-    .replace(/-?2507\b/g, "")
-    .replace(/\bIT\b/g, "")
-    .replace(/^([A-Za-z][A-Za-z]*[0-9.]*)-/, "$1 ")
-    .replace(/\s+/g, " ")
-    .trim()
-    // Auditoría final (F-1): los recortes de sufijo dejan el
-    // guion que los unía («Qwen3 4B-», «Qwen2.5 1.5B-»): el
-    // nombre llano cierra sin separador colgante.
-    .replace(/[-\s]+$/, "");
-}
-
-/**
- * F-26: la licencia de la tarjeta, resuelta en el registro
- * gobernado (src/legal/licenses.ts): el nombre completo y la
- * URL del texto oficial viajan en las 20 tarjetas; la clave
- * de la nota, solo en las etiquetas con carga (LFM, Llama y
- * Gemma); y la atribución «Built with Llama», como dato
- * propio, solo en la tarjeta sujeta a esa licencia. Los dos
- * canales que pintan modelos (modelList y serializeCard) la
- * sirven con esta misma forma. La sourceUrl del catálogo no
- * viaja: es el espejo de la descarga, no la fuente de los
- * términos.
- */
-function licenseFields(entry: { license: string }): {
-  licenseName: string | null;
-  licenseUrl: string | null;
-  licenseNoteKey: string | null;
-  licenseAttribution: string | null;
-} {
-  const info = licenseInfo(entry.license);
-  return {
-    licenseName: info?.name ?? null,
-    licenseUrl: info?.url ?? null,
-    licenseNoteKey: info?.noteKey ?? null,
-    licenseAttribution:
-      entry.license === "Llama 3.1 Community License" ? LLAMA_ATTRIBUTION : null,
-  };
-}
-
-function modelList(): unknown {
-  const d = dirs();
-  const resident = llamaEngine.getModelInfo()?.filename ?? null;
-  const residentBase = resident ? resident.split("/").pop() : null;
-  return DESKTOP_CATALOG.map((entry) => {
-    const installed = existsSync(path.join(d.models, `${entry.id}.gguf`));
-    const snapshot = machineSnapshot();
-    const plan = installed ? planDesktopContext(entry, snapshot) : null;
-    const w = plan?.workingSet;
-    return {
-      id: entry.id,
-      label: entry.label,
-      plainLabel: plainModelLabel(entry.label),
-      kind: entry.kind,
-      license: entry.license,
-      ...licenseFields(entry),
-      sizeBytes: entry.fileBytes,
-      installed,
-      resident: residentBase === `${entry.id}.gguf`,
-      // El veredicto de encaje entero (H-M4): green/yellow/red/
-      // unknown de planDesktopContext, no un booleano que llama
-      // «cabe» a cualquier plan medido.
-      fit: plan?.fit ?? "unknown",
-      redSource: redSourceForPlan(entry, snapshot, plan),
-      contextSize: plan?.contextSize ?? null,
-      // §5 del bloque del loop (H-LOOP-7): la cuenta que el plan
-      // ya calcula, con la forma de serializeCard, también en
-      // esta serialización: la ficha la enseña desde el
-      // bootstrap, en arranque limpio, sin esperar a la lista
-      // del gestor (que paga el censo) ni a cargar el modelo.
-      breakdown: w
-        ? {
-            weights: w.weightsBytes,
-            kv: w.kvBytes,
-            compute: w.computeBytes,
-            logits: w.logitsBytes,
-            total: w.totalBytes,
-          }
-        : null,
-      budgetBytes: plan?.budgetBytes ?? null,
-    };
-  });
-}
-
-function recommendation(): unknown {
-  const snapshot = machineSnapshot();
-  // CM-3: la recomendación es de la máquina, no del
-  // instante (la lección de machine.ts:69): el
-  // presupuesto y el plan salen de la foto canónica,
-  // la del total, la misma cuenta que decide el
-  // chip de la lista. La escalera no se toca.
-  const budget = canonicalBudgetBytes(snapshot.totalRamBytes);
-  // El incumplimiento de P-R2, en su mitad de superficie
-  // (auditoría de modelos, H-M1 y H-M3): la recomendación
-  // enseñada es la calculada firmada, la escalera de escritorio
-  // sobre el mismo presupuesto que el bloque enseña en su cuenta.
-  // La función del móvil recomendaba siempre el 1.5B (o el 0.5B
-  // ausente, con su undefined alcanzable: H-M2) tuviera la
-  // máquina 6 o 64 GiB. La diferencia aceptada P-R2 en sí sigue
-  // cerrando en E4.
-  const recommended = defaultModelForBudget(budget);
-  const entry = DESKTOP_CATALOG.find((e) => e.id === recommended.id);
-  const plan = entry
-    ? planDesktopContext(entry, { totalRamBytes: snapshot.totalRamBytes })
-    : null;
-  return {
-    budgetBytes: budget,
-    modelId: recommended.id,
-    label: entry?.label ?? recommended.id,
-    plainLabel: entry ? plainModelLabel(entry.label) : recommended.id,
-    sizeBytes: entry?.fileBytes ?? null,
-    fit: plan?.fit ?? "unknown",
-    contextSize: plan?.contextSize ?? null,
-    totalRamBytes: snapshot.totalRamBytes,
-  };
+function noteSummaryOutcome(stopReason: "stopped" | "error"): void {
+  try {
+    recordInferenceEvent({
+      ts: Date.now(),
+      modelId: null,
+      taskType: "summary",
+      promptChars: 0,
+      promptTokensEst: 0,
+      completionTokens: 0,
+      ttftMs: null,
+      totalMs: 0,
+      tokensPerSec: null,
+      stopReason,
+      nPredict: 0,
+    });
+  } catch {
+    /* la telemetría nunca tumba nada */
+  }
 }
 
 /**
@@ -2686,7 +2249,7 @@ function recommendation(): unknown {
  * progreso y pausa, descarte, y las tarjetas derivadas.
  */
 let modelManager: ModelManager | null = null;
-async function manager(): Promise<ModelManager> {
+export async function manager(): Promise<ModelManager> {
   if (!modelManager) {
     modelManager = await ModelManager.open(dirs().models, {
       loadEngine: async (entry, contextSize, kvCacheType) => {
@@ -2757,268 +2320,12 @@ async function manager(): Promise<ModelManager> {
  */
 let speedSummaryCache: Map<string, ModelSpeedSummary> | null = null;
 
-async function currentSpeedSummaries(light: boolean): Promise<Map<string, ModelSpeedSummary>> {
+export async function currentSpeedSummaries(light: boolean): Promise<Map<string, ModelSpeedSummary>> {
   if (light && speedSummaryCache) return speedSummaryCache;
   const list = await modelSpeedSummaries();
   const speeds = new Map(list.map((s) => [s.modelId, s]));
   speedSummaryCache = speeds;
   return speeds;
-}
-
-/** La tarjeta del gestor, serializada para la superficie. */
-function serializeCard(
-  m: ModelManager,
-  card: ModelCard,
-  speeds: Map<string, ModelSpeedSummary>,
-  lang: Lang,
-): unknown {
-  const w = card.plan?.workingSet;
-  // G-1: lo medido en esta computadora, cosido de sus dos
-  // registros: la velocidad, que la fachada asienta con el
-  // nombre de fichero, y la carga, que el gestor asienta
-  // con el id del catálogo. Sin ninguno de los dos, el
-  // campo es null entero: la superficie distingue «nada
-  // medido» de «medido», nunca pinta un cero como medida.
-  const load = m.measurementFor(card.entry.id);
-  const provenContextSize = m.provenContextFor(card.entry.id);
-  const speed = speeds.get(`${card.entry.id}.gguf`);
-  const measured =
-    load === null && !speed
-      ? null
-      : {
-          speedTokPerSec: speed?.speedTokPerSec ?? null,
-          generations: speed?.generations ?? 0,
-          memoryBytes: load?.memoryBytes ?? null,
-          contextSize: load?.contextSize ?? null,
-          gpuLayers: load?.gpuLayers ?? null,
-          flashAttention: load?.flashAttention ?? null,
-          measuredAt: Math.max(speed?.lastTs ?? 0, load?.ts ?? 0),
-        };
-  return {
-    id: card.entry.id,
-    label: card.entry.label,
-    plainLabel: plainModelLabel(card.entry.label),
-    kind: card.entry.kind,
-    role: card.entry.role,
-    license: card.entry.license,
-    ...licenseFields(card.entry),
-    // F-22: la ficha enseña la descripción gobernada por
-    // idioma de sesión (src/content/support.ts), nunca el
-    // asiento interno del catálogo, que no sale del
-    // principal. Para el bge, null: no se registra.
-    description: modelDescription(card.entry.id, lang),
-    sizeBytes: card.entry.fileBytes,
-    installed: card.disk.kind === "installed",
-    resident: card.resident,
-    fit: card.plan?.fit ?? "unknown",
-    redSource: card.redSource,
-    contextSize: card.plan?.contextSize ?? null,
-    // VEL-3B: el tipo de KV que el plan declara, para que la
-    // superficie lo enseñe como hecho del plan.
-    kvCacheType: card.plan?.kvCacheType ?? null,
-    breakdown: w
-      ? {
-          weights: w.weightsBytes,
-          kv: w.kvBytes,
-          compute: w.computeBytes,
-          logits: w.logitsBytes,
-          total: w.totalBytes,
-        }
-      : null,
-    budgetBytes: card.plan?.budgetBytes ?? null,
-    degradation: card.degradation,
-    recommended: card.recommended,
-    state: card.state,
-    action: card.action,
-    transfer: card.transfer ?? null,
-    error: m.errorFor(card.entry.id)?.kind ?? null,
-    measured,
-    // Paridad 0.1.121 p13: el mayor contexto probado aquí.
-    provenContextSize,
-  };
-}
-
-async function modelManagerData(light = false): Promise<Record<string, unknown>> {
-  const m = await manager();
-  if (!light) await m.refresh();
-  const speeds = await currentSpeedSummaries(light);
-  return {
-    ok: true,
-    models: m.cards().map((c) => serializeCard(m, c, speeds, prefs.lang)),
-    recommendation: recommendation(),
-  };
-}
-
-function systemName(): string {
-  const t = osType();
-  if (t === "Windows_NT") return `Windows ${osRelease()}`;
-  if (t === "Darwin") return `macOS ${osRelease()}`;
-  return `${t} ${osRelease()}`;
-}
-
-async function buildInfo(): Promise<string> {
-  try {
-    const raw = await readFile(path.join(app.getAppPath(), "build-info.json"), "utf8");
-    const parsed = JSON.parse(raw) as { build?: string };
-    return typeof parsed.build === "string" ? parsed.build : "dev";
-  } catch {
-    return "dev";
-  }
-}
-
-async function aboutData(): Promise<unknown> {
-  const lang = prefs.lang as SupportLang;
-  const resident = llamaEngine.getModelInfo()?.filename ?? null;
-  const residentBase = resident ? resident.split("/").pop() : null;
-  const residentEntry = residentBase
-    ? DESKTOP_CATALOG.find((e) => residentBase === `${e.id}.gguf`)
-    : undefined;
-  const report = composeProblemReport(lang, {
-    version: app.getVersion(),
-    system: systemName(),
-    memoryClass: `${Math.max(1, Math.round(totalmem() / 1024 ** 3))} GB`,
-    modelName: residentEntry?.label ?? null,
-    lastError: lastError ? `${lastError.reason} · ${lastError.at}` : null,
-  });
-  return {
-    version: app.getVersion(),
-    build: await buildInfo(),
-    repoUrl: "github.com/Nido007-cmyk/Nido008",
-    repoOpenUrl: "https://github.com/Nido007-cmyk/Nido008",
-    reportOpenUrl: "https://github.com/Nido007-cmyk/Nido008/issues/new",
-    copyrightLine: "Copyright (c) 2026 NIDO contributors",
-    solanaAddress: SOLANA_ADDRESS,
-    baseAddress: BASE_ADDRESS,
-    salvoraNote: SALVORA_NOTE[lang],
-    report,
-    // La tarjeta del móvil, con su enlace fijado contra la
-    // release de Android vigente el día de esta cura (etiqueta
-    // y fecha en la constante MOBILE_CARD_URL de
-    // src/content/support.ts; ENCARGO-E13 §5.1, momento 1).
-    mobileCardUrl: MOBILE_CARD_URL,
-    machine: hostname(),
-  };
-}
-
-/**
- * La vista de la sección de paquetes (paso 8 de E5): las filas
- * de la derivación del núcleo en su forma serializable, con la
- * nota de SALVORA servida de la fuente única en el idioma de la
- * interfaz (su segunda sede). El aviso de otro modelo de
- * embeddings viaja como bandera: es un aviso, no un estado.
- */
-async function packsData(): Promise<{
-  rows: {
-    kind: string;
-    key: string;
-    name: string;
-    origin: string;
-    originLabel: string;
-    edition: string | null;
-    state: string;
-    canInstall: boolean;
-    canRemove: boolean;
-    filename: string;
-    importedAt: string | null;
-    verified: boolean | null;
-    embeddingWarning: boolean;
-  }[];
-  note: string;
-}> {
-  const lang = prefs.lang as SupportLang;
-  const rows = await derivePackSectionRows();
-  return {
-    rows: rows.map((r) => ({
-      kind: r.kind,
-      key: r.key,
-      name: r.name,
-      origin: r.origin,
-      originLabel: r.originLabel,
-      edition: r.edition,
-      state: r.state,
-      canInstall: r.canInstall,
-      canRemove: r.canRemove,
-      filename: r.filename,
-      importedAt: r.importedAt,
-      verified: r.verified,
-      embeddingWarning: r.embeddingWarning != null,
-    })),
-    note: packSectionNote(lang),
-  };
-}
-
-/**
- * Las secciones del lector de guías (B-1): por cada paquete
- * instalado con guías, su id, su etiqueta y sus guías desde
- * el núcleo, en su orden. Un paquete sin guías no abre
- * sección y un fallo de lectura de un paquete lo deja fuera,
- * nunca tumba el índice entero: la misma composición que la
- * pantalla del móvil hace sobre el mismo núcleo.
- */
-async function packGuideSections(): Promise<
-  { packId: string; name: string; guides: PackGuideEntry[] }[]
-> {
-  const known = await knowledgePacks();
-  const sections: { packId: string; name: string; guides: PackGuideEntry[] }[] = [];
-  for (const pack of known) {
-    const guides = await listPackGuides(pack.id).catch(() => [] as PackGuideEntry[]);
-    if (guides.length > 0) sections.push({ packId: pack.id, name: pack.label, guides });
-  }
-  return sections;
-}
-
-async function libraryData(): Promise<{
-  packs: { id: string; name: string; outdated: boolean }[];
-  factCount: number;
-  places: {
-    id: string;
-    name: string;
-    dataDate: string;
-    totalPlaces: number;
-    counts: Record<string, number>;
-  }[];
-}> {
-  // El censo honesto de la Biblioteca (auditoría de la
-  // Biblioteca): los paquetes que están en el dispositivo, por
-  // su nombre para personas — los de catálogo que la puerta de
-  // E5 descarga y los importados por fichero, que knowledgePacks
-  // ya reúne con el nombre del registro de importación — y el
-  // total de datos verificados una sola vez, no un contador
-  // idéntico pintado en cada fila. Un paquete desactualizado se
-  // enseña con su estado, no desaparece en silencio.
-  try {
-    const all = await loadAllPackFacts();
-    const outdated = new Set(all.outdatedPacks);
-    const known = await knowledgePacks();
-    const rows: { id: string; name: string; outdated: boolean }[] = [];
-    for (const pack of known) {
-      let present = false;
-      try {
-        present = existsSync(packsDataPath(pack.filename));
-      } catch {
-        present = false;
-      }
-      if (!present) continue;
-      rows.push({ id: pack.id, name: pack.label, outdated: outdated.has(pack.label) });
-    }
-    // E14 (superficie E-1, por este mismo canal: Δ 0 canales):
-    // el resumen de cada paquete de lugares instalado — su
-    // fecha de datos y sus conteos por categoría, con
-    // asistencia e intemperie por separado — leído por el
-    // lector de la capa, que solo abre lo que la puerta
-    // instaló y la pareja resumió.
-    const { installedPlacesSummaries } = await import("../../src/rag/places.js");
-    const places = installedPlacesSummaries().map(({ entry, summary }) => ({
-      id: entry.id,
-      name: entry.label,
-      dataDate: summary.dataDate,
-      totalPlaces: summary.placeCount,
-      counts: summary.countsByCategory as Record<string, number>,
-    }));
-    return { packs: rows, factCount: all.facts.length, places };
-  } catch {
-    return { packs: [], factCount: 0, places: [] };
-  }
 }
 
 /**
@@ -3043,252 +2350,6 @@ async function mirrorEmergencyRegion(code: string): Promise<void> {
   if (prefs.emergencyRegion === code) return;
   prefs = { ...prefs, emergencyRegion: code };
   await savePrefs().catch(() => undefined);
-}
-
-/**
- * H-3: la foto de la superficie de emergencias con la
- * bóveda bloqueada. Se compone sin sesión y sin tocar
- * ningún fichero sellado: la región gobernada es el
- * espejo de las prefs y, sin espejo, la del dispositivo
- * (la misma cadena de gobierno que la sección viva, con
- * el espejo en el lugar de la elección que no se puede
- * leer); las caras fijas salen de la tabla sellada del
- * núcleo; y la tarjeta del número sigue la bifurcación
- * de siempre: el pack que cubre la región manda, sin
- * pack manda la tabla de código, y sin ninguna de las
- * dos el suelo honesto que no inventa números. Los
- * packs son contenido público: se leen por su pin, sin
- * clave.
- */
-async function lockedEmergencyPhoto(lang: FactLang) {
-  const region = prefs.emergencyRegion ?? deviceRegion();
-  const { regions, facts } = await loadAllPackFacts();
-  const table = lockedEmergencyTable(lang, region);
-  const card = region ? emergencyCard(region, lang, regions, facts) : null;
-  const crisis = region ? crisisCard(region, lang, regions, facts) : null;
-  let numberText: string | null = null;
-  if (!card) {
-    if (table.number) {
-      numberText = table.number;
-    } else {
-      const packNames = emergencyRegions(lang, regions, facts).map((r) => r.name);
-      const names =
-        packNames.length > 0
-          ? packNames
-          : EMERGENCY_NUMBERS.map((x) =>
-              lang === "pt" ? x.label.pt.replace(/^(nos|no|na|em) /, "") : x.label[lang],
-            );
-      numberText = unknownCountryText(lang, false, names);
-    }
-  }
-  return {
-    region,
-    selfHarm: table.selfHarm,
-    coSymptoms: table.coSymptoms,
-    coHazard: table.coHazard,
-    numberText,
-    card,
-    crisis,
-  };
-}
-
-async function emergencyPhoto(lang: FactLang) {
-  // getEmergencyRegion ya cae a la región del dispositivo
-  // cuando no hay elección guardada; su null es honesto
-  // (ni elección ni región legible en la configuración).
-  const region = await getEmergencyRegion().catch(() => null);
-  const { regions, facts } = await loadAllPackFacts();
-  return {
-    region,
-    countries: emergencyRegions(lang, regions, facts),
-    card: region ? emergencyCard(region, lang, regions, facts) : null,
-    crisis: region ? crisisCard(region, lang, regions, facts) : null,
-  };
-}
-
-async function diskStats(): Promise<{ diskUsedBytes: number | null; diskTotalBytes: number | null }> {
-  try {
-    const { statfs } = await import("node:fs/promises");
-    const st = await statfs(app.getPath("userData"));
-    const total = Number(st.blocks) * Number(st.bsize);
-    const free = Number(st.bfree) * Number(st.bsize);
-    return { diskUsedBytes: total - free, diskTotalBytes: total };
-  } catch {
-    return { diskUsedBytes: null, diskTotalBytes: null };
-  }
-}
-
-const EXTERNAL_ALLOWLIST = [
-  "https://github.com/Nido007-cmyk/Nido008",
-  "https://github.com/Nido007-cmyk/Nido/releases",
-  "https://salvorapacks.com",
-];
-
-// ---------------------------------------------------------------------
-// Instalación de los canales
-// ---------------------------------------------------------------------
-
-// Puerta .ics/.vcf: la forma común de los dos resúmenes
-// del núcleo, para viajar al renderizador como DTO con
-// códigos. El núcleo describe en español; la superficie
-// compone en el idioma de la persona, así que cada
-// descarte conocido se clasifica por su razón exacta y
-// solo el desconocido viaja con el texto del núcleo
-// como caída. Los conteos viajan como números y los
-// grupos nombrados como cuenta entera con los primeros
-// 50 nombres: el núcleo los trae como listas sin
-// cortar, y el corte vive en este DTO.
-interface AgendaImportRawSummary {
-  rejected: string | null;
-  total: number;
-  enterCount: number;
-  recurring: number;
-  alreadyPresent: number;
-  merged: number;
-  discarded: Array<{ what: string; reason: string }>;
-  named: {
-    exdate: string[];
-    valarm: string[];
-    unboundedRrule: string[];
-    tzid: string[];
-    withoutUid: number;
-    truncatedFields: number;
-  } | null;
-}
-
-// H-8: los dos DTO de la importación se exportan para
-// su batería (agendaImportDto.test.ts), en la forma de
-// las exportaciones para batería que este fichero ya
-// tiene: el vocabulario entero del núcleo queda cobrado
-// código a código y una prosa nueva o cambiada rompe la
-// batería en vez de llegar a la pantalla.
-export function agendaDiscardedDto(what: string, reason: string): {
-  code: string;
-  label: string | null;
-  prop: string | null;
-  text: string;
-} {
-  const label = /«([^»]*)»/.exec(what)?.[1] ?? null;
-  let code = "other";
-  let prop: string | null = null;
-  if (reason === "sin DTSTART") code = "event-no-start";
-  else if (reason === "DTSTART fuera del subconjunto de v1") code = "event-start-out-of-subset";
-  else if (reason.startsWith("su recurrencia pasa de 2.000")) code = "event-too-many-occurrences";
-  else if (reason.startsWith("RRULE fuera del subconjunto")) code = "recurrence-out-of-subset";
-  else if (reason === "pasa de 64 KB desplegada") {
-    code = "property-too-large";
-    prop = /^la propiedad (\S+) de/.exec(what)?.[1] ?? null;
-  } else if (reason === "la ficha de NIDO no guarda fotos en v1") code = "photo-not-stored";
-  else if (reason === "sin FN") code = "card-no-name";
-  // Curas 5 y 9 de la ronda 5: las dos razones nuevas
-  // de los importadores ganan su código en la misma
-  // pasada en que nacen en el núcleo.
-  else if (reason === "fecha imposible") code = "card-bad-birthday";
-  else if (reason === "el fichero termina a mitad de bloque") code = "block-unclosed";
-  return { code, label, prop, text: `${what} — ${reason}` };
-}
-
-export function agendaImportSummaryDto(raw: AgendaImportRawSummary): {
-  rejectedCode: string | null;
-  rejectedText: string | null;
-  total: number;
-  enter: number;
-  alreadyPresent: number;
-  recurring: number;
-  merged: number;
-  discarded: ReturnType<typeof agendaDiscardedDto>[];
-  named: {
-    exdate: { count: number; names: string[] };
-    valarm: { count: number; names: string[] };
-    unboundedRrule: { count: number; names: string[] };
-    tzid: { count: number; names: string[] };
-    withoutUid: number;
-    truncatedFields: number;
-  } | null;
-} {
-  let rejectedCode: string | null = null;
-  let rejectedText: string | null = null;
-  if (raw.rejected) {
-    if (raw.rejected.includes("25 MB")) rejectedCode = "too-large";
-    else if (raw.rejected.includes("línea física")) rejectedCode = "line-too-long";
-    else if (raw.rejected.includes("20.000")) rejectedCode = "too-many";
-    else rejectedText = raw.rejected;
-  }
-  const capGroup = (names: string[]) => ({ count: names.length, names: names.slice(0, 50) });
-  return {
-    rejectedCode,
-    rejectedText,
-    total: raw.total,
-    enter: raw.enterCount,
-    alreadyPresent: raw.alreadyPresent,
-    recurring: raw.recurring,
-    merged: raw.merged,
-    discarded: raw.discarded.map((d) => agendaDiscardedDto(d.what, d.reason)),
-    named: raw.named
-      ? {
-          exdate: capGroup(raw.named.exdate),
-          valarm: capGroup(raw.named.valarm),
-          unboundedRrule: capGroup(raw.named.unboundedRrule),
-          tzid: capGroup(raw.named.tzid),
-          withoutUid: raw.named.withoutUid,
-          truncatedFields: raw.named.truncatedFields,
-        }
-      : null,
-  };
-}
-
-// La vista previa y el commit comparten el motor: el
-// núcleo con `confirmed: false` no escribe nada (su
-// resumen R4), y con `confirmed: true` guarda y arma
-// los avisos en la misma transacción de cada almacén.
-async function runAgendaImport(
-  kind: "ics" | "vcf",
-  text: string,
-  confirmed: boolean,
-): Promise<{ raw: AgendaImportRawSummary; inserted: number }> {
-  if (kind === "ics") {
-    const { importIcs } = await import("../../src/agent/memory/calendarIcs.js");
-    const { summary, inserted } = await importIcs(text, { confirmed });
-    return {
-      inserted,
-      raw: {
-        rejected: summary.rejected,
-        total: summary.totalEvents,
-        enterCount: summary.enter.length,
-        recurring: summary.enter.filter((d) => d.rrule !== null).length,
-        alreadyPresent: summary.alreadyPresent,
-        merged: 0,
-        discarded: summary.discarded,
-        named: summary.named,
-      },
-    };
-  }
-  const { importVcf } = await import("../../src/agent/memory/contactVcf.js");
-  const { summary, inserted } = await importVcf(text, { confirmed });
-  return {
-    inserted,
-    raw: {
-      rejected: summary.rejected,
-      total: summary.totalCards,
-      enterCount: summary.enter.length,
-      recurring: 0,
-      alreadyPresent: summary.alreadyPresent,
-      // Cura 3 de la ronda 5: el conteo de fusionadas
-      // viaja al renderizador, y con él los grupos de
-      // la cura 10 (la .vcf solo trae el de campos
-      // recortados; los demás viajan vacíos).
-      merged: summary.merged,
-      discarded: summary.discarded,
-      named: {
-        exdate: [],
-        valarm: [],
-        unboundedRrule: [],
-        tzid: [],
-        withoutUid: 0,
-        truncatedFields: summary.truncatedFields,
-      },
-    },
-  };
 }
 
 export async function installServices(): Promise<void> {
@@ -3493,209 +2554,9 @@ export async function installServices(): Promise<void> {
   // puerta. El idioma se cobra al desbloquear (onUnlocked), con
   // los proveedores ya registrados.
 
-  handle("nido:bootstrap", async () => ({
-    ok: true,
-    vault: { exists: vaultExists(), unlocked: session != null },
-    prefs,
-    strings: stringsFor(prefs.lang),
-    models: modelList(),
-    recommendation: recommendation(),
-    conversations: session
-      ? // C-3: «Recientes» ordena por actividad, no por creación.
-        // UI-5: las marcadas para borrar no se sirven:
-        // el pendiente esconde desde el principal.
-        [...conversations]
-          .filter((c) => !pendingDeletes.has(c.id))
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-          .map((c) => ({
-            id: c.id,
-            title: c.title,
-            createdAt: c.createdAt,
-            updatedAt: c.updatedAt,
-            turns: c.turns,
-            summary: c.summary,
-            // Editar respuestas: la frontera del resumen
-            // baja a la superficie, que solo ofrece la
-            // edición en los turnos que aún viven como
-            // texto (>= summarizedTurns).
-            summarizedTurns: c.summarizedTurns,
-          }))
-      : [],
-    about: await aboutData(),
-    library: await libraryData(),
-    // AJ-1: la foto de la sección Emergencia (la región
-    // vigente, sus países y sus tarjetas); sin sesión, null:
-    // la elección vive en los ajustes cifrados.
-    emergency: session ? await emergencyPhoto(prefs.lang).catch(() => null) : null,
-    // H-3: la foto de la superficie de emergencias con la
-    // bóveda bloqueada (la tabla fija y el número de la
-    // región gobernada, contenido público entero); con
-    // sesión va null y manda la foto de la sección.
-    emergencyLocked: session ? null : await lockedEmergencyPhoto(prefs.lang).catch(() => null),
-    memorySettings: session ? await getMemorySettings().catch(() => null) : null,
-    // Cargo 4 · P-A1: el canal del sistema, el dato que
-    // gobierna el despacho real (el sumidero que la
-    // carcasa registra al instalarse y el soporte de la
-    // plataforma), no el permiso de la Web API del
-    // renderizador. Se sirve siempre, como su fuente.
-    noticesOsChannel: osNotificationSinkRegistered() && osNotificationsSupported(),
-    noticesShowText: session ? await getNoticesShowText().catch(() => true) : true,
-    // E8 (paso 6): el residente (null = aún no decidido), el
-    // arranque leído de su fuente real del SO y la custodia
-    // de las horas de la agenda.
-    noticesResident: await getNoticesResident().catch(() => undefined) ?? null,
-    noticesAutostart: autostartEnabledNow(),
-    noticesCustody: noticeAgendaCustody(),
-    // E9 (paso 5): los tres gobiernos de la sección Voz.
-    voiceInputEnabled: session ? await getVoiceInputEnabled().catch(() => true) : true,
-    readAloudEnabled: session ? await getReadAloudEnabled().catch(() => false) : false,
-    voiceSystemReserveEnabled: session
-      ? await getVoiceSystemReserveEnabled().catch(() => true)
-      : true,
-    // E10 (paso 1): el modo de investigación profunda, leído de
-    // su ajuste (apagado por defecto, como en el móvil): la
-    // superficie lo enseña en su chip y lo honra en cada turno.
-    deepResearchMode: session ? await getDeepResearchMode().catch(() => false) : false,
-    // #118-B: las tres perillas del grupo Motor de la casa
-    // Evaluation viajan en la foto: sin superficie hasta
-    // hoy, su única casa es esa vista y la pinta desde
-    // aquí, como las demás.
-    routingPreset: session ? await getRoutingPreset().catch(() => "balanced" as const) : "balanced",
-    modelRoleAssignments: session ? await getModelRoleAssignments().catch(() => ({})) : {},
-    adaptiveRoutingEnabled: session ? await getAdaptiveRoutingEnabled().catch(() => false) : false,
-    // E11 (paso 1): la posición del ajuste de envío, leída
-    // de su ajuste (Intro envía por defecto): el composer
-    // y la hoja de atajos la honran en la posición vigente.
-    sendOnEnter: session ? await getSendOnEnter().catch(() => true) : true,
-    // E11 (paso 6): el escalón de tamaño del texto, leído
-    // del almacén: la superficie aplica su factor a
-    // --font-scale y el selector lo enseña en su sitio.
-    fontScaleStep: session ? await getFontScale().catch(() => "standard" as const) : "standard",
-    // E11 (O-1·E11): el desenlace de la rotación del
-    // último desbloqueo, para que Seguridad lo enseñe.
-    rotationOutcome,
-    // Cargo 4 · P-B1/P-B2: el desenlace de la cirugía de
-    // bóveda que falló tras el desmontaje, servido una
-    // vez y consumido al servirlo, solo con sesión.
-    surgeryOutcome: session ? await takeSurgeryOutcome().catch(() => null) : null,
-    // Canal D-1(a), paso 0: el arranque deshizo el diario
-    // de una restauración cortada. Se sirve también sin
-    // sesión: la puerta lo enseña antes de desbloquear.
-    restoreUndoneAtBoot,
-    personality: session ? await getPersonalityId().catch(() => null) : null,
-    guideVisited: session ? await getGuideVisited().catch(() => []) : [],
-    // Espejo de H-10: la foto sirve el conjunto en memoria (el
-    // que la compuerta obedece de verdad) y su estado: con la
-    // lista ilegible la foto dice «unreadable» y la tarjeta de
-    // permisos enseña su salida, no una lista vacía que se
-    // leería como «todo encendido».
-    disabledTools: session ? getDisabledTools() : [],
-    disabledToolsState: session ? getToolPermissionsState() : "pending",
-    // Espejo de H-3 del móvil: el tipo del bloqueo cuando la
-    // lista es ilegible («damaged» / «transient»), para que la
-    // tarjeta de permisos enseñe el texto que toca: con daño,
-    // bloquear y desbloquear no lo arregla y el texto lo dice.
-    disabledToolsUnreadableKind: session ? getToolPermissionsUnreadableKind() : null,
-    customSystemPrompt: session ? await getCustomSystemPrompt().catch(() => "") : "",
-    // AJ-breve (AJ-2/AJ-3/AJ-4): el aviso de ajustes
-    // restablecidos, el tope de tokens y la bandera del
-    // carrusel, leídos de sus ajustes bajo la misma guarda
-    // de sesión. La foto CONSUME el marcador de la
-    // recuperación (takeSettingsRecoveryNotice lo borra al
-    // servirlo): la foto es el «al montar» de PC, así que
-    // el aviso se sirve una sola vez, como en el móvil.
-    settingsRecoveredAt: session ? await takeSettingsRecoveryNotice().catch(() => null) : null,
-    maxTokens: session ? await getMaxTokens().catch(() => DEFAULT_MAX_TOKENS) : DEFAULT_MAX_TOKENS,
-    hidePromptIdeas: session ? await getHidePromptIdeas().catch(() => false) : false,
-    stats: {
-      ramUsedBytes: totalmem() - freemem(),
-      ramTotalBytes: totalmem(),
-      ...(await diskStats()),
-      lastGenRate,
-      // E11 (paso 5): las dos fuentes que el panel suma a
-      // las del pie: la fracción de contexto del último
-      // turno medido y la memoria de la propia app, leída
-      // en este principal al componer el bootstrap.
-      contextUsedFraction: lastContextFraction,
-      appMemoryBytes: process.memoryUsage().rss,
-    },
-  }));
+  nidoMessaging.install();
 
-  handle("nido:vault-create", async (_e, args: { password: string }) => {
-    if (vaultExists()) return { ok: false, reason: "already-exists" };
-    if (typeof args?.password !== "string" || [...args.password].length < 8) {
-      return { ok: false, reason: "password-too-short" };
-    }
-    // Cargo 4 · P-B2 (hueco medido en la ejecución): una
-    // cirugía de bóveda se lleva los directorios del censo
-    // (vault/ entre ellos) y, sin reinicio de por medio,
-    // crear caía con ENOENT al escribir el blob en un
-    // directorio borrado. La puerta de creación restablece
-    // los directorios que el arranque crea siempre, los
-    // mismos cuatro de installServices.
-    await mkdir(dirs().vault, { recursive: true });
-    await mkdir(dirs().store, { recursive: true });
-    await mkdir(dirs().knowledge, { recursive: true });
-    await mkdir(dirs().models, { recursive: true });
-    const provider = new PasswordCustodyProvider(args.password);
-    await initializeVault(dirs().vault, provider);
-    const sess = await VaultSession.unlock(dirs().vault, [provider], {
-      idleTimeoutMs: IDLE_TIMEOUT_MS,
-    });
-    await onUnlocked(sess);
-    return { ok: true };
-  });
-
-  handle("nido:vault-unlock", async (_e, args: { password: string }) => {
-    if (!vaultExists()) return { ok: false, reason: "no-vault" };
-    try {
-      const provider = new PasswordCustodyProvider(args.password);
-      const sess = await VaultSession.unlock(dirs().vault, [provider], {
-        idleTimeoutMs: IDLE_TIMEOUT_MS,
-      });
-      // E11 (O-1·E11): la recuperación y la rotación
-      // pedida se asientan aquí, antes de que onUnlocked
-      // abra ninguna base con la sesión.
-      await settlePendingRotation(sess, provider);
-      await onUnlocked(sess);
-      return { ok: true };
-    } catch (err) {
-      // Las causas no se funden (auditoría del arranque): un
-      // blob dañado no es una contraseña equivocada, y decirlo
-      // mal condena a la persona a reintentar para siempre.
-      if (err instanceof VaultBlobError) return { ok: false, reason: "vault-corrupt" };
-      return { ok: false, reason: "wrong-password" };
-    }
-  });
-
-  handle("nido:vault-lock", async () => {
-    session?.lock();
-    if (session == null) await onLocked();
-    return { ok: true };
-  });
-
-  handle("nido:prefs-set", async (_e, args: { patch: Partial<Prefs> }) => {
-    const patch = args?.patch ?? {};
-    if (patch.theme === "daylight" || patch.theme === "night") prefs.theme = patch.theme;
-    if (patch.lang === "es" || patch.lang === "en" || patch.lang === "pt") {
-      prefs.lang = patch.lang;
-      if (session) await setLanguageId(patch.lang).catch(() => undefined);
-    }
-    if (typeof patch.sidebarWidth === "number") {
-      prefs.sidebarWidth = Math.min(360, Math.max(240, patch.sidebarWidth));
-    }
-    if (typeof patch.sourcesPanelWidth === "number") {
-      prefs.sourcesPanelWidth = Math.min(480, Math.max(320, patch.sourcesPanelWidth));
-    }
-    if (typeof patch.sidebarCollapsed === "boolean") {
-      prefs.sidebarCollapsed = patch.sidebarCollapsed;
-    }
-    if (patch.pressFace === "serif" || patch.pressFace === "sans" || patch.pressFace === "mono") {
-      prefs.pressFace = patch.pressFace;
-    }
-    await savePrefs();
-    return { ok: true, prefs, strings: stringsFor(prefs.lang) };
-  });
+  registerVaultIpc();
 
   handle("nido:turn-send", async (event, args: never) => {
     // #118-B: con el banco de velocidad en curso, esta
@@ -3755,706 +2616,11 @@ export async function installServices(): Promise<void> {
     }
   });
 
-  // E-2 (curas de la auditoría de #118-B): la puerta de
-  // parada del banco, en la forma exacta de
-  // nido:turn-stop: sin guarda de sesión, porque parar es
-  // siempre seguro. La corrida asienta por la invocación
-  // original, que devuelve el resultado «sin medida».
-  handle("nido:speed-bench-stop", async () => {
-    benchAbort?.abort();
-    return { ok: true };
-  });
+  registerResearchIpc();
 
-  // E10 (paso 4): el plan de investigación de un turno, antes
-  // de enviarlo. La superficie lo pide con el modo activo: si
-  // el turno se serviría por otra ruta o la segunda red
-  // intercepta, el resultado lo dice y el envío corre normal;
-  // si hay plan, la persona lo ve, lo edita y el envío lo trae
-  // de vuelta en el payload de turn-send. Planear no crea
-  // conversación ni toca el historial.
-  handle("nido:research-plan", async (_event, args: { text: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (inFlightTurn) return { ok: false, reason: "turn-in-flight" };
-    const deps = await productionTurnDeps({
-      handlers: buildToolHandlers({
-        requestConfirm: async () => false,
-      }),
-      packFacts: async () => {
-        const all = await loadAllPackFacts();
-        return { regions: all.regions, facts: all.facts };
-      },
-    });
-    const outcome = await planTurn(
-      {
-        query: args.text,
-        lang: prefs.lang,
-        systemPrompt: "",
-        researchMode: true,
-      },
-      deps,
-    );
-    return { ok: true, outcome };
-  });
+  registerBackupIpc();
 
-  // Cura 1 de la ronda 8: la re-estimación del plan editado.
-  // El panel llama tras cada gesto discreto de edición
-  // (añadir o quitar una subpregunta) y pinta lo que el
-  // núcleo devuelve: la cobertura y el coste los calcula
-  // aquí, con las funciones puras de researchPlan y la tasa
-  // vigente, porque la aritmética y la tasa son del núcleo
-  // y el renderizador no las replica. Es aritmética pura:
-  // no toca el motor ni el turno, así que no lleva la
-  // comprobación de turno en vuelo del canal hermano; la
-  // guarda de sesión es la misma. Nace fuera de
-  // QUIET_CHANNELS: es un canal de gesto, como
-  // nido:research-plan, y rearma la inactividad como él.
-  // El presupuesto viaja en la foto que el propio plan
-  // trajo; si la foto no trae sus campos numéricos, se usa
-  // el de la clase vigente.
-  handle("nido:research-plan-reestimate", async (_event, args: { query: string; subQuestions: string[]; budget?: Partial<ResearchBudget> }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    const photo = args.budget;
-    const numeric = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-    const budget: ResearchBudget =
-      photo &&
-      numeric(photo.planMax) &&
-      numeric(photo.subAnswerTokens) &&
-      numeric(photo.contrastTokens) &&
-      numeric(photo.synthesisTokens) &&
-      numeric(photo.gapRounds) &&
-      numeric(photo.gapSubQuestions)
-        ? (photo as ResearchBudget)
-        : researchBudget();
-    const coverage = planCoverage(args.query, args.subQuestions);
-    const est = estimatePlanCost(
-      budget,
-      args.subQuestions.length,
-      currentRateForEstimate(budget, llamaEngine.getModelInfo()?.filename ?? null),
-    );
-    return { ok: true, coverage, estimatedTokens: est.tokens, estimatedSeconds: est.seconds };
-  });
-
-  // E10 (paso 5): la exportación del informe guardado, solo
-  // por acción explícita de la persona sobre su turno: lee el
-  // documento de la memoria cifrada y lo escribe como .md en
-  // sus Descargas, con nombre desduplicado como el entregador
-  // de colecciones. Nada se exporta solo.
-  handle("nido:research-report-export", async (_event, args: { id: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    const report = await getResearchReport(args.id).catch(() => null);
-    if (!report) return { ok: false, reason: "not-found" };
-    const downloads = app.getPath("downloads");
-    const stamp = report.createdAt.slice(0, 10);
-    let filename = `nido-investigacion-${stamp}.md`;
-    let n = 2;
-    while (existsSync(path.join(downloads, filename))) {
-      filename = `nido-investigacion-${stamp}-${n}.md`;
-      n += 1;
-    }
-    await writeFile(path.join(downloads, filename), report.document, "utf8");
-    return { ok: true, delivered: filename };
-  });
-
-  // E11 (paso 4): la exportación de la conversación, solo
-  // por acción expresa de la persona (R6). Tres gestos con
-  // su canal: el diálogo de guardar (la persona elige el
-  // destino; cancelar no escribe nada), la escritura en el
-  // destino elegido y el arrastre fuera (la carcasa
-  // necesita el fichero real en disco y su icono para
-  // empezar el arrastre del sistema). Nada se exporta
-  // solo, ni por temporizador ni como efecto de otro gesto.
-  // E11 (paso 7): la entrega del enlace retenido. La
-  // ventana dice el último número que ya aplicó; si el
-  // retenido es más nuevo, se resuelve contra el mundo de
-  // ahora y se devuelve con su número. Con la bóveda
-  // bloqueada la resolución es la retención misma: la
-  // ventana no lo marca aplicado y lo vuelve a pedir tras
-  // desbloquear, cuando el mundo ya puede dirimirlo.
-  // E11 (paso 9): la búsqueda global en las
-  // conversaciones, sobre el índice cifrado. Sin sesión
-  // (o sin su base) se niega con su razón: la superficie
-  // enseña el estado honesto, no una lista vacía fingida.
-  // E11 (O-1·E11): el respaldo de la bóveda, por gesto
-  // expreso en la sesión: el llamante de E2 cierra las
-  // bases gestionadas en un .nidbackup con su contraseña
-  // de respaldo (distinta de la de la bóveda; el destino
-  // lo eligió la persona en el diálogo de guardar).
-  handle("nido:backup-export", async (_e, args: { destPath: string; backupPassword: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.destPath !== "string" || args.destPath.length === 0) {
-      return { ok: false, reason: "no-dest" };
-    }
-    // El conteo es el del proveedor (cura 6 de la ronda
-    // 2, hallazgo 14): puntos de código contra la
-    // constante que wrap() impone, no unidades UTF-16.
-    // Lo que el canal deja pasar, la envoltura lo acepta.
-    if (typeof args?.backupPassword !== "string" || [...args.backupPassword].length < MIN_PASSWORD_CHARS) {
-      return { ok: false, reason: "backup-password-short" };
-    }
-    try {
-      const manifest = await exportVaultBackup({
-        dir: dirs().base,
-        dbNames: managedDbNamesFromBase(),
-        session,
-        destPath: args.destPath,
-        backupPassword: args.backupPassword,
-      });
-      return { ok: true, entries: manifest.entries.map((e) => e.path) };
-    } catch (err) {
-      return {
-        ok: false,
-        reason: "backup-failed",
-        message: err instanceof Error ? err.message : String(err),
-      };
-    }
-  });
-
-  // CPC-3: la memoria portable (nido-memory v1), por gesto
-  // expreso en la sesión, al lado del respaldo entero y sin
-  // tocarlo: su fichero es JSON legible dentro de age, cerrado
-  // con una clave nueva por exportación, no un .nidbackup. El
-  // destino lo eligió la persona en el diálogo de guardar, y
-  // la identidad viaja solo en la respuesta de este gesto,
-  // para enseñarla una vez: el principal no la guarda.
-  handle("nido:memory-export", async (_e, args: { destPath: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.destPath !== "string" || args.destPath.length === 0) {
-      return { ok: false, reason: "no-dest" };
-    }
-    try {
-      const out = await exportPortableMemory({ destPath: args.destPath });
-      return { ok: true, fileName: out.fileName, counts: out.counts, identity: out.identity };
-    } catch (err) {
-      return {
-        ok: false,
-        reason: "export-failed",
-        message: err instanceof Error ? err.message : String(err),
-      };
-    }
-  });
-
-  // CPC-3: la vista previa de importar la memoria portable:
-  // lee, descifra y valida el fichero entero y enseña qué
-  // trae, sin fusionar nada. Las razones son los códigos
-  // tipados de la pieza (MemoryImportError), uno a uno; lo
-  // que no es de la pieza es que el fichero no se pudo leer.
-  handle("nido:memory-import-preview", async (_e, args: { srcPath: string; keyText: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.srcPath !== "string" || args.srcPath.length === 0 || typeof args?.keyText !== "string") {
-      return { ok: false, reason: "bad-key" };
-    }
-    try {
-      const preview = previewPortableMemoryImport({ srcPath: args.srcPath, keyText: args.keyText });
-      return { ok: true, ...preview };
-    } catch (err) {
-      if (err instanceof MemoryImportError) return { ok: false, reason: err.code };
-      return { ok: false, reason: "read-failed" };
-    }
-  });
-
-  // CPC-3: importar la memoria portable, el gesto
-  // confirmado: vuelve a leer, descifrar y validar el
-  // fichero entero (entre la previa y el gesto pudo
-  // cambiar) y lo fusiona. La fusión nunca borra ni
-  // sustituye: es la de la pieza.
-  handle("nido:memory-import", async (_e, args: { srcPath: string; keyText: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.srcPath !== "string" || args.srcPath.length === 0 || typeof args?.keyText !== "string") {
-      return { ok: false, reason: "bad-key" };
-    }
-    try {
-      const counts = await importPortableMemory({ srcPath: args.srcPath, keyText: args.keyText });
-      return { ok: true, counts };
-    } catch (err) {
-      if (err instanceof MemoryImportError) return { ok: false, reason: err.code };
-      return { ok: false, reason: "import-failed" };
-    }
-  });
-
-  // E11 (O-1·E11): pedir la rotación de la clave. El
-  // gesto re-autentica aquí mismo (la credencial debe
-  // desenvolver la DEK de la sesión: si no, no se pide
-  // nada), deja la intención guardada y reinicia la app:
-  // la rotación se ejecuta en el próximo desbloqueo,
-  // antes de que se abra ninguna base, que es la única
-  // posición en la que ningún mango vivo guarda la clave
-  // vieja. La respuesta no vuelve: el proceso sale.
-  handle("nido:vault-rotate-request", async (_e, args: { password: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.password !== "string" || args.password.length === 0) {
-      return { ok: false, reason: "no-password" };
-    }
-    try {
-      const { dek } = await unlockVaultWith(dirs().vault, [
-        new PasswordCustodyProvider(args.password),
-      ]);
-      if (!dek.equals(session.dek)) return { ok: false, reason: "reauth-failed" };
-    } catch {
-      return { ok: false, reason: "reauth-failed" };
-    }
-    // Cura H-1 (ronda 13): la intención se asienta antes
-    // de salir, y su escritura manda: si no se confirma,
-    // la petición no ha ocurrido (la bandera vuelve a
-    // falsa en memoria, para que ningún guardado
-    // posterior la resucite) y la razón nueva lo dice,
-    // para que el gesto pinte la nota de la petición y
-    // no la de la re-autenticación. Tragar el error y
-    // salir igual dejaba a la persona ante un reinicio
-    // sin rotación y sin explicación: un recibo por una
-    // promesa que no quedó guardada.
-    prefs.pendingRotation = true;
-    try {
-      await savePrefs();
-    } catch {
-      prefs.pendingRotation = false;
-      return { ok: false, reason: "request-not-saved" };
-    }
-    // Cura H-2 (ronda 13): la salida va por el
-    // desmontaje, como en sus dos cirugías hermanas: el
-    // drenaje del turno en vuelo y el sellado del par
-    // retenido terminan antes de que el proceso salga.
-    // session.lock() a secas dejaba ese sellado
-    // compitiendo con app.exit(0) en el mismo acto.
-    await dismantleVaultForSurgery();
-    app.relaunch();
-    app.exit(0);
-    return { ok: true };
-  });
-
-  // Superficies de bóveda (S-1): la vuelta del respaldo.
-  // La tarjeta ya exportaba y rotaba, y su letra prometía
-  // restaurar; el motor de E2 estaba completo y probado
-  // pero ningún canal lo alcanzaba. La forma es la del
-  // móvil y la de la puerta .ics/.vcf: primero la vista
-  // previa (elegir el fichero y enseñar qué trae, sin
-  // escribir nada) y después el gesto confirmado.
-  handle("nido:backup-restore-preview", async (_e, args: { srcPath: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.srcPath !== "string" || args.srcPath.length === 0 || !existsSync(args.srcPath)) {
-      return { ok: false, reason: "unreadable" };
-    }
-    try {
-      // No escribe nada ni retiene nada: el gesto de
-      // restaurar vuelve a leer el fichero entero por la
-      // vía del núcleo, que verifica las huellas antes de
-      // tocar el destino; si el fichero cambia entre la
-      // vista previa y el gesto, manda la verificación
-      // del gesto.
-      return { ok: true, ...inspectVaultBackup(args.srcPath) };
-    } catch (err) {
-      if (err instanceof BackupTooNewError) return { ok: false, reason: "too-new" };
-      if (err instanceof BackupError) return { ok: false, reason: "corrupt" };
-      return { ok: false, reason: "unreadable" };
-    }
-  });
-
-  handle("nido:backup-restore", async (_e, args: { srcPath: string; backupPassword?: string; vaultPassword: string; noticeAccepted: boolean }) => {
-      if (!session) return { ok: false, reason: "locked" };
-      // La aceptación la exige el principal, antes de leer
-      // nada: no es un detalle de la interfaz.
-      if (args?.noticeAccepted !== true) return { ok: false, reason: "notice-required" };
-      if (typeof args?.srcPath !== "string" || args.srcPath.length === 0) {
-        return { ok: false, reason: "unreadable" };
-      }
-      // Re-autenticación, en la forma de la rotación: la
-      // credencial escrita debe desenvolver la DEK de la
-      // sesión; si no, no se pide nada más.
-      if (typeof args?.vaultPassword !== "string" || args.vaultPassword.length === 0) {
-        return { ok: false, reason: "reauth-failed" };
-      }
-      try {
-        const { dek } = await unlockVaultWith(dirs().vault, [
-          new PasswordCustodyProvider(args.vaultPassword),
-        ]);
-        if (!dek.equals(session.dek)) return { ok: false, reason: "reauth-failed" };
-      } catch {
-        return { ok: false, reason: "reauth-failed" };
-      }
-      // Pre-vuelo sin tocar el destino: el contenedor se
-      // lee y verifica entero (huellas incluidas), la
-      // versión se dirime y, en un v2, la contraseña de
-      // respaldo se prueba contra la envoltura AQUÍ, para
-      // que una contraseña mala falle antes del
-      // desmontaje y el destino quede intacto al byte; el
-      // núcleo re-verifica todo en el gesto mismo, así
-      // que lo que el pre-vuelo aprueba no se da por
-      // hecho: se vuelve a comprobar al sustituir.
-      try {
-        const { manifest } = readBackupContainer(args.srcPath);
-        if (manifest.version >= 2) {
-          if (typeof args?.backupPassword !== "string" || args.backupPassword.length === 0) {
-            return { ok: false, reason: "backup-password-required" };
-          }
-          try {
-            const dek = await unwrapBackupKey(manifest as BackupManifest, args.backupPassword);
-            dek.fill(0);
-          } catch {
-            // Cargo 4 · P-B1: la razón nombrada se asienta
-            // también en esta salida (la escena gobernada
-            // de la contraseña mala), en el piso de
-            // memoria: el pre-vuelo no desmonta nada y su
-            // batería cobra el destino byte-idéntico, así
-            // que este asiento no toca el disco.
-            seatSurgeryOutcomeMemory({ gesture: "restore", reason: "backup-password-wrong" });
-            return { ok: false, reason: "backup-password-wrong" };
-          }
-        }
-      } catch (err) {
-        if (err instanceof BackupTooNewError) return { ok: false, reason: "too-new" };
-        if (err instanceof BackupError) return { ok: false, reason: "corrupt" };
-        return { ok: false, reason: "unreadable" };
-      }
-      // El censo de huérfanas corre TAMBIÉN aquí, en el
-      // pre-vuelo (cura 4 de la ronda 2, H-12): es el
-      // mismo censo del núcleo, y un rechazo predecible
-      // no puede costar la sesión. Con huérfanas se
-      // responde con los nombres y el texto entero del
-      // núcleo, el desenlace se asienta en el piso de
-      // memoria (la sesión sigue viva, como en la
-      // contraseña mala de arriba) y la sesión queda
-      // intacta. El censo del núcleo no se retira: es la
-      // red bajo este pre-vuelo.
-      const orphanPreview = previewRestoreOrphans(args.srcPath, dirs().base);
-      if (orphanPreview.orphans.length > 0) {
-        seatSurgeryOutcomeMemory({
-          gesture: "restore",
-          reason: "orphans",
-          names: orphanPreview.orphans,
-        });
-        return {
-          ok: false,
-          reason: "orphans",
-          names: orphanPreview.orphans,
-          message: orphanPreview.message,
-        };
-      }
-      // Desmontaje entero: ningún mango vivo sobre los
-      // ficheros que se van a sustituir. La sesión se
-      // bloquea aquí y no vuelve en este proceso.
-      await dismantleVaultForSurgery();
-      try {
-        const result = await restoreVaultBackup({
-          dir: dirs().base,
-          vaultDir: dirs().vault,
-          srcPath: args.srcPath,
-          providers: [new PasswordCustodyProvider(args.vaultPassword)],
-          backupPassword: args.backupPassword,
-        });
-        // La salida de la rotación: la respuesta no
-        // vuelve, el proceso sale. Al reabrir, todo abre
-        // con la contraseña de siempre, porque la DEK
-        // restaurada quedó envuelta con la custodia local.
-        app.relaunch();
-        app.exit(0);
-        return { ok: true, legacy: result.legacyCleartextKey };
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        // Cargo 4 · P-B1: el desmontaje ya se llevó la
-        // sesión y las notas de la tarjeta; el desenlace
-        // se asienta en las prefs para que la foto lo
-        // sirva tras reabrir. Solo viajan la razón
-        // nombrada y los nombres: el mensaje crudo se
-        // queda en esta respuesta, nunca se persiste.
-        if (message.startsWith("la contraseña de respaldo no abre este respaldo")) {
-          await seatSurgeryOutcome({ gesture: "restore", reason: "backup-password-wrong" });
-          return { ok: false, reason: "backup-password-wrong" };
-        }
-        const ORPHAN_PREFIX = "el destino guarda bases que no vienen en el respaldo: ";
-        if (message.startsWith(ORPHAN_PREFIX)) {
-          const names = message.slice(ORPHAN_PREFIX.length).split(". Si se restaura")[0].split(", ");
-          await seatSurgeryOutcome({ gesture: "restore", reason: "orphans", names });
-          return { ok: false, reason: "orphans", names };
-        }
-        await seatSurgeryOutcome({ gesture: "restore", reason: "restore-failed" });
-        return { ok: false, reason: "restore-failed", message };
-      }
-  });
-
-  // Canal D-1(a) (decisión del dueño del 2026-11-26, D-1
-  // por la (a)): la vista previa de la vuelta con el
-  // respaldo, desde la puerta bloqueada. La guarda es
-  // contraria a la de la tarjeta: esta puerta solo existe
-  // SIN sesión (con la bóveda abierta manda la tarjeta de
-  // Ajustes) y sin bóveda no hay puerta que enseñar. El
-  // pre-vuelo lee y verifica el contenedor entero sin
-  // tocar un byte del destino y dirime el formato antes
-  // de pedir contraseña alguna: por esta puerta solo
-  // entra el formato 2, y el v1 muere aquí con su razón.
-  handle("nido:backup-recover-preview", async (_e, args: { srcPath: string }) => {
-      if (!vaultExists()) return { ok: false, reason: "no-vault" };
-      if (session) return { ok: false, reason: "session-open" };
-      if (typeof args?.srcPath !== "string" || args.srcPath.length === 0) {
-        return { ok: false, reason: "unreadable" };
-      }
-      try {
-        const { manifest } = readBackupContainer(args.srcPath);
-        if (manifest.version === 1) {
-          return {
-            ok: false,
-            reason: "legacy-not-admitted",
-            legacy: true,
-            version: 1,
-            createdAt: manifest.createdAt,
-            entries: manifest.entries.map((entry) => entry.path),
-          };
-        }
-        return {
-          ok: true,
-          version: manifest.version,
-          createdAt: manifest.createdAt,
-          entries: manifest.entries.map((entry) => entry.path),
-        };
-      } catch (err) {
-        if (err instanceof BackupTooNewError) return { ok: false, reason: "too-new" };
-        if (err instanceof BackupError) return { ok: false, reason: "corrupt" };
-        return { ok: false, reason: "unreadable" };
-      }
-  });
-
-  // El gesto de la vuelta (D-1(a)). El gobierno de la
-  // puerta, sin rebajarlo (revisión de seguridad de la
-  // tanda): la contraseña del respaldo es llave maestra
-  // al portador — fichero y contraseña son la vuelta
-  // total en cualquier máquina — y la puerta la gobierna
-  // con el aviso exigido en el principal ANTES de leer un
-  // byte, la verificación entera del pre-vuelo, y el
-  // rastro persistido de vueltas e intentos; sin atarla a
-  // la máquina y sin contador de intentos (el coste por
-  // intento es el scrypt sellado del núcleo). La
-  // contraseña NUEVA se dirime antes del pre-vuelo, en el
-  // orden de la prep: primero la coincidencia con su
-  // confirmación, después el mínimo B-7 contado en puntos
-  // de código contra la constante sellada. Las guardas
-  // (sin bóveda, con sesión, sin aviso, la nueva) no se
-  // asientan: no son intentos contra la puerta. El
-  // intento con la contraseña del respaldo mala SÍ se
-  // asienta, y persistido — diferencia nombrada con la
-  // vía de siempre, donde el pre-vuelo asienta solo en
-  // memoria porque la sesión sigue viva y su tarjeta
-  // enseña la nota en el acto; aquí el gesto corre ante
-  // nadie, la app puede cerrarse en la puerta y el dueño
-  // tiene que poder saberlo al desbloquear. En la puerta
-  // bloqueada no hay mangos que desmontar: la sesión es
-  // nula por la guarda, y el gesto no crea ninguna: la
-  // DEK restaurada queda envuelta bajo la contraseña
-  // nueva y el proceso se relanza bloqueado.
-  handle("nido:backup-recover", async (_e, args: { srcPath: string; backupPassword?: string; newPassword: string; newPasswordConfirm: string; noticeAccepted: boolean }) => {
-      if (!vaultExists()) return { ok: false, reason: "no-vault" };
-      if (session) return { ok: false, reason: "session-open" };
-      if (args?.noticeAccepted !== true) return { ok: false, reason: "notice-required" };
-      if (typeof args?.srcPath !== "string" || args.srcPath.length === 0) {
-        return { ok: false, reason: "unreadable" };
-      }
-      if (typeof args?.newPassword !== "string" || args.newPassword !== args.newPasswordConfirm) {
-        return { ok: false, reason: "new-password-mismatch" };
-      }
-      if ([...args.newPassword].length < MIN_PASSWORD_CHARS) {
-        return { ok: false, reason: "new-password-too-short" };
-      }
-      // Pre-vuelo sin tocar el destino, el espejo del de
-      // la tarjeta: el contenedor entero se verifica, el
-      // formato se dirime y la contraseña del respaldo se
-      // prueba contra la envoltura en memoria; el núcleo
-      // re-verifica todo en el gesto mismo.
-      let manifest: BackupManifest;
-      try {
-        manifest = readBackupContainer(args.srcPath).manifest as BackupManifest;
-      } catch (err) {
-        if (err instanceof BackupTooNewError) return { ok: false, reason: "too-new" };
-        if (err instanceof BackupError) return { ok: false, reason: "corrupt" };
-        return { ok: false, reason: "unreadable" };
-      }
-      if ((manifest as { version: number }).version === 1) {
-        return { ok: false, reason: "legacy-not-admitted", legacy: true };
-      }
-      if (typeof args?.backupPassword !== "string" || args.backupPassword.length === 0) {
-        return { ok: false, reason: "backup-password-required" };
-      }
-      try {
-        const dek = await unwrapBackupKey(manifest, args.backupPassword);
-        dek.fill(0);
-      } catch {
-        await seatSurgeryOutcome({ gesture: "restore", reason: "backup-password-wrong" });
-        return { ok: false, reason: "backup-password-wrong" };
-      }
-      const orphanPreview = previewRestoreOrphans(args.srcPath, dirs().base);
-      if (orphanPreview.orphans.length > 0) {
-        await seatSurgeryOutcome({
-          gesture: "restore",
-          reason: "orphans",
-          names: orphanPreview.orphans,
-        });
-        return {
-          ok: false,
-          reason: "orphans",
-          names: orphanPreview.orphans,
-          message: orphanPreview.message,
-        };
-      }
-      // El nivel de custodia de la bóveda perdida, leído
-      // antes de sustituir su blob: si la vuelta baja el
-      // nivel (de hardware a contraseña), el desenlace lo
-      // declara y la tarjeta lo enseña.
-      let prevCustody: CustodyLevel | null = null;
-      try {
-        prevCustody = readVaultBlob(dirs().vault).provider;
-      } catch {
-        prevCustody = null;
-      }
-      // Ningún mango vivo sobre los ficheros que se sustituyen,
-      // aunque no haya sesión (ver closeSurgeryHandles).
-      await closeSurgeryHandles();
-      try {
-        const result = await recoverVaultWithBackup({
-          dir: dirs().base,
-          vaultDir: dirs().vault,
-          srcPath: args.srcPath,
-          backupPassword: args.backupPassword,
-          newPassword: args.newPassword,
-        });
-        const custodyDropped =
-          prevCustody !== null &&
-          CUSTODY_LADDER.indexOf(result.custodyLevel) > CUSTODY_LADDER.indexOf(prevCustody);
-        await seatSurgeryOutcome({
-          gesture: "restore",
-          reason: "recovered-password-reset",
-          custodyLevel: result.custodyLevel,
-          ...(custodyDropped ? { custodyDropped: true } : {}),
-        });
-        app.relaunch();
-        app.exit(0);
-        return { ok: true, custodyLevel: result.custodyLevel, custodyDropped };
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        if (message.startsWith("la contraseña de respaldo no abre este respaldo")) {
-          await seatSurgeryOutcome({ gesture: "restore", reason: "backup-password-wrong" });
-          return { ok: false, reason: "backup-password-wrong" };
-        }
-        const ORPHAN_PREFIX = "el destino guarda bases que no vienen en el respaldo: ";
-        if (message.startsWith(ORPHAN_PREFIX)) {
-          const names = message.slice(ORPHAN_PREFIX.length).split(". Si se restaura")[0].split(", ");
-          await seatSurgeryOutcome({ gesture: "restore", reason: "orphans", names });
-          return { ok: false, reason: "orphans", names };
-        }
-        await seatSurgeryOutcome({ gesture: "restore", reason: "restore-failed" });
-        return { ok: false, reason: "restore-failed", message };
-      }
-  });
-
-  // Superficies de bóveda (PAQ-2): borrar todo. La
-  // aceptación del alcance y la re-autenticación las
-  // exige el principal; el desmontaje es el de
-  // restaurar; la primitiva es la extendida
-  // (vaultWipe.ts), nunca la de un solo fichero. Si
-  // quedan restos, la app NO se reinicia fingiendo
-  // éxito: el marcador queda puesto y el próximo
-  // arranque completa el borrado antes de enseñar nada.
-  handle("nido:vault-wipe", async (_e, args: { password: string; scopeAccepted: boolean }) => {
-      if (!vaultExists()) return { ok: false, reason: "no-vault" };
-      if (!session) return { ok: false, reason: "locked" };
-      if (args?.scopeAccepted !== true) return { ok: false, reason: "scope-required" };
-      if (typeof args?.password !== "string" || args.password.length === 0) {
-        return { ok: false, reason: "reauth-failed" };
-      }
-      try {
-        const { dek } = await unlockVaultWith(dirs().vault, [
-          new PasswordCustodyProvider(args.password),
-        ]);
-        if (!dek.equals(session.dek)) return { ok: false, reason: "reauth-failed" };
-      } catch {
-        return { ok: false, reason: "reauth-failed" };
-      }
-      await dismantleVaultForSurgery();
-      // #116: el borrado olvida también lo pendiente en
-      // memoria (el gancho de la primitiva): una pregunta
-      // del enrutador abierta antes del borrado no puede
-      // consumirse en el turno siguiente al borrado,
-      // dentro del mismo proceso.
-      const leftovers = wipeAllState(dirs().base, undefined, {
-        forgetInMemoryState: () => resetConversationState(),
-      });
-      // H-1 (ronda 9): el borrado se lleva los dos registros
-      // (el del CrashGuard y el de sesión nativa) con models/;
-      // las copias en proceso de la fachada se olvidan aquí,
-      // inmediatamente tras el borrado, o resucitarían los
-      // ficheros borrados en la siguiente carga (la forma del
-      // móvil).
-      llamaEngine.resetCrashGuardMemory();
-      llamaEngine.resetNativeSessionMemory();
-      if (leftovers.length > 0) {
-        // Cargo 4 · P-B2: el asiento se escribe DESPUÉS
-        // del borrado (el fichero de prefs está en su
-        // censo: un asiento previo caería con él), para
-        // que la foto lo sirva a la bóveda nueva.
-        await seatSurgeryOutcome({ gesture: "wipe", reason: "wipe-incomplete", names: leftovers });
-        return { ok: false, reason: "wipe-incomplete", names: leftovers };
-      }
-      // Al reabrir no hay bóveda: la app enseña su primer
-      // día, el flujo de creación que ya existe.
-      app.relaunch();
-      app.exit(0);
-      return { ok: true };
-  });
-
-  handle("nido:conversation-search", async (_e, args: { query: string }) => {
-    if (!session || !searchDb) return { ok: false, reason: "locked" };
-    const hits = searchConversationIndex(
-      searchDb,
-      typeof args?.query === "string" ? args.query : "",
-    ).filter((h) => !pendingDeletes.has(h.conversationId));
-    return { ok: true, hits };
-  });
-
-  handle("nido:link-pending", async (_e, args: { afterSeq?: number }) => {
-    const after = typeof args?.afterSeq === "number" ? args.afterSeq : 0;
-    if (!pendingLink || pendingLink.seq <= after) {
-      return { ok: true, seq: linkSeq, resolution: null };
-    }
-    const r = resolvePendingLink();
-    return { ok: true, seq: r?.seq ?? linkSeq, resolution: r?.resolution ?? null };
-  });
-
-  handle("nido:export-save-dialog", async (event, args: { defaultName: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    const win = BrowserWindow.fromWebContents(event.sender) ?? undefined;
-    const opts = {
-      defaultPath: typeof args?.defaultName === "string" ? args.defaultName : "conversacion.md",
-    };
-    const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
-    return { ok: true, path: r.canceled || !r.filePath ? null : r.filePath };
-  });
-
-  handle("nido:export-write", async (_e, args: { path: string; content: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.path !== "string" || args.path.length === 0) {
-      return { ok: false, reason: "no-path" };
-    }
-    if (typeof args?.content !== "string") return { ok: false, reason: "no-content" };
-    await writeFile(args.path, args.content, "utf8");
-    return { ok: true };
-  });
-
-  handle("nido:export-drag-start", async (event, args: { fileName: string; content: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.fileName !== "string" || typeof args?.content !== "string") {
-      return { ok: false, reason: "bad-payload" };
-    }
-    const safeName = path.basename(args.fileName);
-    const dir = path.join(app.getPath("userData"), "export-tmp");
-    await mkdir(dir, { recursive: true });
-    const file = path.join(dir, safeName);
-    await writeFile(file, args.content, "utf8");
-    const iconCandidates = [
-      path.join(app.getAppPath(), "public", "mascot-nido.png"),
-      path.join(app.getAppPath(), "dist", "mascot-nido.png"),
-    ];
-    const iconPath = iconCandidates.find((p) => existsSync(p));
-    if (!iconPath) return { ok: false, reason: "no-icon" };
-    const icon = nativeImage.createFromPath(iconPath);
-    if (icon.isEmpty()) return { ok: false, reason: "no-icon" };
-    event.sender.startDrag({ file, icon });
-    return { ok: true };
-  });
+  registerExportIpc();
 
   // Press: «Guardar como PDF», la tercera salida del menú
   // de exportar. El compositor puro (src/desktop/prensa.ts)
@@ -4554,214 +2720,9 @@ export async function installServices(): Promise<void> {
     }
   });
 
-  // E10 (paso 6): las sesiones de investigación guardadas:
-  // la lista para la superficie (reanudar o borrar) y el
-  // borrado, que la superficie confirma con la misma puerta
-  // de doble toque del chat antes de llamar aquí.
-  handle("nido:research-sessions", async () => {
-    if (!session) return { ok: false, reason: "locked" };
-    const sessions = await listResearchSessions().catch(() => []);
-    return { ok: true, sessions };
-  });
+  registerConversationIpc();
 
-  handle("nido:research-session-delete", async (_event, args: { id: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    await deleteResearchSession(args.id).catch(() => undefined);
-    return { ok: true };
-  });
-
-  ipcMain.on("nido:confirm-response", (event, args: { id: string; approved: boolean }) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
-    if (!win || win.isDestroyed() || !isAppUrl(event.sender.getURL())) return;
-    const resolve = pendingConfirms.get(args?.id);
-    if (resolve) {
-      pendingConfirms.delete(args.id);
-      resolve(args.approved === true);
-    }
-  });
-
-  // El borrado inmediato «nido:conversation-delete» se retiró
-  // (2026-12-05, auditoría de cableado de la UI): la interfaz
-  // borra solo por el pendiente con deshacer (los dos canales de
-  // arriba), y aquel canal quedaba expuesto en el puente sin que
-  // nada lo usara, como una puerta que saltaba el deshacer. Sus
-  // guardas siguen en el camino real: el pendiente cobra sesión y
-  // existencia, la expiración espera mientras haya un turno en
-  // vuelo y finalizeConversationDelete lo vuelve a comprobar.
-  // Editar respuestas: el canal de la edición a mano de
-  // una respuesta guardada, en la forma exacta del de
-  // borrado. La pieza pura valida el resto y compone el
-  // array nuevo (solo cambian el texto y la marca del
-  // turno tocado; la tarjeta queda byte a byte). Antes
-  // de guardar, la conversación sale del índice y su
-  // conteo se olvida: el mismo saveConversations la
-  // re-indexa entera, porque el índice solo añade desde
-  // el conteo y una edición en sitio dejaría el texto
-  // viejo encontrable para siempre.
-  handle("nido:conversation-edit-answer", async (_e, args: { conversationId: string; turnIndex: number; text: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (inFlightTurn) return { ok: false, reason: "turn-in-flight" };
-    const conv = conversations.find((c) => c.id === args?.conversationId);
-    if (!conv || typeof args?.text !== "string") {
-      return { ok: false, reason: "not-found" };
-    }
-    const edited = editAnswerText(conv, args.turnIndex, args.text, new Date().toISOString());
-    if (!edited.ok) return { ok: false, reason: edited.reason };
-    conv.turns = edited.turns;
-    conv.updatedAt = new Date().toISOString();
-    if (searchDb) {
-      dropConversationFromIndex(searchDb, conv.id);
-      searchCounts.delete(conv.id);
-    }
-    await saveConversations();
-    return { ok: true };
-  });
-
-  // Reportar una respuesta (espejo del móvil, tanda 2 de su
-  // cierre Play): la marca persistida y el borrador de correo.
-  // La pieza pura valida y compone el array nuevo; el canal
-  // guarda primero — como el móvil, que pone la marca antes
-  // de intentar abrir el correo — y abre el borrador desde
-  // el principal (el canal de enlaces externos del
-  // renderizador tiene una lista cerrada https y un mailto:
-  // no pasaría). La app no envía nada: la persona revisa el
-  // borrador en su correo y decide.
-  handle("nido:conversation-report-answer", async (_e, args: { conversationId: string; turnIndex: number }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (inFlightTurn) return { ok: false, reason: "turn-in-flight" };
-    const conv = conversations.find((c) => c.id === args?.conversationId);
-    if (!conv) return { ok: false, reason: "not-found" };
-    const marked = markAnswerReported(conv, args?.turnIndex, new Date().toISOString());
-    if (!marked.ok) return { ok: false, reason: marked.reason };
-    if (marked.alreadyReported) return { ok: true, alreadyReported: true };
-    conv.turns = marked.turns;
-    await saveConversations();
-    const turn = conv.turns[args.turnIndex];
-    const mailto = buildAnswerReportMailto({
-      question: questionBefore(conv.turns, args.turnIndex),
-      answer: turn.text,
-      lang: prefs.lang,
-      version: app.getVersion(),
-    });
-    try {
-      await shell.openExternal(mailto);
-    } catch {
-      return { ok: false, reason: "no-mail", reported: true };
-    }
-    return { ok: true };
-  });
-
-  // UI B · UI-5: el borrado con deshacer. El pendiente
-  // vive en el principal (la verdad única: el bootstrap
-  // y la búsqueda lo excluyen por el conjunto) y al
-  // expirar su ventana el principal ejecuta el borrado
-  // de siempre. Deshacer es desmarcar.
-  handle("nido:conversation-delete-pending", async (_e, args: { id: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (!conversations.some((c) => c.id === args.id)) {
-      return { ok: false, reason: "not-found" };
-    }
-    schedulePendingDelete(args.id);
-    return { ok: true, undoWindowMs: deleteUndoWindowMs };
-  });
-
-  handle("nido:conversation-delete-undo", async (_e, args: { id: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (!pendingDeletes.has(args.id)) return { ok: false, reason: "not-pending" };
-    cancelPendingDelete(args.id);
-    return { ok: true };
-  });
-
-  handle("nido:models-list", async (_e, args?: { light?: boolean }) =>
-    modelManagerData(args?.light === true),
-  );
-  handle("nido:model-download", async (_e, args: { id: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    const entry = DESKTOP_CATALOG.find((e) => e.id === args.id);
-    if (!entry) return { ok: false, reason: "unknown-model" };
-    const m = await manager();
-    try {
-      await m.download(args.id);
-      // A-U4 (pieza 5): si lo que acaba de llegar es un
-      // modelo de búsqueda, los trozos que entraron sin
-      // vector (la importación degradada de la pieza 1 y
-      // cualquier paquete a medio incrustar) se completan
-      // solos: el motor recibe la llamada de residencia y
-      // el re-embedido corre en segundo plano, sin bloquear
-      // la respuesta de la tarjeta. reembedMissing es de
-      // vuelo único, respeta la época de la bóveda y es
-      // seguro en vacío; si la bóveda se bloqueara entre la
-      // descarga y el completado, el intento muere en
-      // silencio y el completado queda para la siguiente
-      // apertura, sin residuo.
-      if (entry.kind === "embedding") {
-        void (async () => {
-          const loaded = await embeddingEngine.ensureLoaded().catch(() => false);
-          if (loaded) await reembedMissing().catch(() => undefined);
-        })();
-      }
-      return await modelManagerData(true);
-    } catch (err) {
-      // Pausar no es fallar: la tarjeta queda en su estado.
-      if (err instanceof DownloadPaused) {
-        return { ...(await modelManagerData(true)), paused: true };
-      }
-      return {
-        ok: false,
-        reason: "download-failed",
-        error: err instanceof Error ? err.message : String(err),
-        ...(await modelManagerData(true)),
-      };
-    }
-  });
-  handle("nido:model-download-pause", async (_e, args: { id: string }) => {
-    // La guarda de sesión de su familia (cura 5 de la
-    // caza post-E12, ronda 1): sin ella, pausar sin
-    // sesión abría el gestor en pleno bloqueo.
-    if (!session) return { ok: false, reason: "locked" };
-    const m = await manager();
-    m.pauseDownload(args.id);
-    return { ok: true };
-  });
-  handle("nido:model-discard", async (_e, args: { id: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    const m = await manager();
-    await m.discard(args.id);
-    return await modelManagerData(true);
-  });
-  handle("nido:model-delete", async (_e, args: { id: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    const entry = DESKTOP_CATALOG.find((e) => e.id === args.id);
-    if (!entry) return { ok: false, reason: "unknown-model" };
-    // Borrar el residente en plena generación lo
-    // descargaría bajo el turno: la misma puerta que
-    // la carga (model-load) ya cobra.
-    const m = await manager();
-    const card = m.cards().find((c) => c.entry.id === args.id);
-    if (card?.resident && currentAbort) {
-      return { ok: false, reason: "turn-in-flight" };
-    }
-    // E-1 (curas de la auditoría de #118-B, barrido del
-    // acto 0): con el banco en curso, el residente es el
-    // modelo medido: borrarlo lo descargaría bajo la
-    // generación del banco y se llevaría sus ficheros.
-    if (card?.resident && benchInFlight) {
-      return { ok: false, reason: "bench-in-flight" };
-    }
-    if (entry.kind === "embedding") {
-      await embeddingEngine.unload().catch(() => undefined);
-    }
-    try {
-      await m.deleteInstalled(args.id);
-    } catch (err) {
-      if (err instanceof ModelDeleteRefusal) {
-        return { ok: false, reason: err.reason };
-      }
-      throw err;
-    }
-    await clearActiveModelId(entry.kind === "llm" ? "llm" : "embedding", args.id);
-    return await modelManagerData(true);
-  });
+  registerModelIpc();
   handle("nido:model-load", async (_e, args: { id: string }) => {
     if (!session) return { ok: false, reason: "locked" };
     const entry = DESKTOP_CATALOG.find((e) => e.id === args.id);
@@ -5054,65 +3015,7 @@ export async function installServices(): Promise<void> {
     return { ok: true };
   });
 
-  // Las marcas de visto de la guía (pasada de la guía): viven en
-  // los ajustes cifrados, cosméticas si se pierden; la escritura
-  // exige la sesión viva, como las demás escrituras selladas.
-  handle("nido:guide-mark", async (_e, args: { key?: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.key !== "string" || args.key.length === 0) {
-      return { ok: false, reason: "bad-key" };
-    }
-    await markGuideVisited(args.key);
-    return { ok: true, guideVisited: await getGuideVisited().catch(() => []) };
-  });
-
-  // El espejo de lectura de la marca (A-U3): la foto del
-  // bootstrap se compone una vez por arranque y envejece
-  // dentro de la sesión; la sección de Aprende lee la
-  // verdad al montar por este canal, como el móvil lee su
-  // almacén al montar su pantalla de la guía.
-  handle("nido:guide-visited", async () => {
-    if (!session) return { ok: false, reason: "locked" };
-    return { ok: true, guideVisited: await getGuideVisited().catch(() => []) };
-  });
-
-  // La sección de paquetes de Ajustes (paso 8 de E5): la lista
-  // se deriva en cada gesto desde las tres fuentes por la
-  // derivación del núcleo, y las acciones corren por la puerta
-  // real (descarga verificada, importación con confirmación que
-  // nombra el origen verificado, retirada con sus tres
-  // borrados). La carcasa no implementa descarga ni verifica
-  // nada por su cuenta.
-  handle("nido:packs-list", async () => {
-    if (!session) return { ok: false, reason: "locked" };
-    return { ok: true, ...(await packsData()) };
-  });
-
-  // El lector de guías de la Biblioteca (B-1 del bloque de
-  // cableado): el índice y el documento se componen desde el
-  // núcleo (listPackGuides / readPackGuide), que nunca carga
-  // un motor; un paquete sin guías no abre sección, como en
-  // la pantalla del móvil. Y el canal de B-4 en su rama β
-  // dirimida: la tarjeta de paquetes deriva su foto al
-  // entrar desde el mismo libraryData() que el bootstrap
-  // compone, con boot.library como foto inicial.
-  handle("nido:pack-guides", async () => {
-    if (!session) return { ok: false, reason: "locked" };
-    return { ok: true, sections: await packGuideSections() };
-  });
-
-  handle("nido:pack-guide-read", async (_e, args: { packId?: string; guideId?: number }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.packId !== "string" || typeof args?.guideId !== "number") {
-      return { ok: true, doc: null };
-    }
-    return { ok: true, doc: await readPackGuide(args.packId, args.guideId) };
-  });
-
-  handle("nido:library-data", async () => {
-    if (!session) return { ok: false, reason: "locked" };
-    return { ok: true, ...(await libraryData()) };
-  });
+  registerLibraryIpc();
 
   handle("nido:pack-install", async (_e, args: { id: string }) => {
     if (!session) return { ok: false, reason: "locked" };
@@ -5212,142 +3115,7 @@ export async function installServices(): Promise<void> {
     }
   });
 
-  // E6 (paso 7): la importación de documentos personales. Las
-  // rutas llegan del renderizador (su input de fichero,
-  // resuelto por webUtils en el preload), como las de los
-  // paquetes: el proceso principal no abre ningún selector
-  // libre. El lote entra como UNA colección con el nombre del
-  // primer fichero (o el que la superficie pase), y el
-  // resultado lleva sus avisos por fichero en su vocabulario.
-  // Segunda auditoría (F-21, mapeo dirimido en §B-296): el código
-  // de error de una llamada que no entró viaja en los avisos de la
-  // tanda con la razón de su mismo nombre. Seis códigos ya tenían
-  // su razón gemela en ImportWarningReason; tooLarge,
-  // tooManyChunks y scannedNoOcr la estrenan ahí y solo nacen en
-  // la respuesta de este canal: ninguna llamada los persiste como
-  // aviso. tooLarge nunca se mapea a imageTooManyPixels (esa razón
-  // es del tope de píxeles, no del de tamaño).
-  const warningReasonForCode = (code: DocImportErrorCode): ImportWarningReason => code;
-
-  handle("nido:documents-import", async (_e, args: { paths: string[]; name?: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    const paths = Array.isArray(args?.paths)
-      ? args.paths.filter((p): p is string => typeof p === "string" && p.length > 0)
-      : [];
-    if (paths.length === 0) return { ok: false, reason: "no-paths" };
-    const files: PickedDocumentFile[] = [];
-    for (const p of paths) {
-      const st = await stat(p).catch(() => null);
-      files.push({ uri: p, name: p.split(/[\\/]/).pop() ?? p, size: st ? st.size : null });
-    }
-    const fallback = files[0].name.replace(/\.[^.]+$/, "");
-    const explicit = typeof args?.name === "string" && args.name.trim().length > 0 ? args.name.trim() : null;
-    try {
-      // Auditoría final (F-14): sin nombre explícito y con
-      // varios ficheros, cada fichero es su propia colección
-      // con su nombre. Antes la tanda entera entraba como
-      // una sola colección llamada como el primer fichero y
-      // los demás quedaban dentro sin nombre propio (la
-      // lista enseñaba dos colecciones con el mismo nombre
-      // y el segundo fichero, ofrecido solo después, salía
-      // «ya está en tu biblioteca» sin estarlo a su nombre).
-      // Con nombre explícito o un solo fichero manda la
-      // forma de siempre: una colección con ese nombre.
-      if (!explicit && files.length > 1) {
-        const createdAll = [];
-        // Segunda auditoría (F-21): cada fichero se captura por
-        // separado, en la forma de las dos hermanas de la casa
-        // (los adjuntos del chat en composeTurnMaterial y la cola
-        // de descargas de modelos). Antes el bucle no capturaba:
-        // si un fichero tardío lanzaba, lo ya importado se
-        // descartaba de la respuesta y la tarjeta servía «No
-        // entró ningún documento» mintiendo: los anteriores sí
-        // entraron y los posteriores nunca se intentaron. Ahora
-        // el fracaso de un fichero viaja en los avisos con su
-        // nombre y su razón, y la tanda solo fracasa entera
-        // cuando nada entró (un duplicado cuenta como entrada:
-        // su aviso alreadyImported viaja en la respuesta).
-        const failedWarnings: { name: string; reason: ImportWarningReason }[] = [];
-        let firstError: unknown = null;
-        for (const f of files) {
-          try {
-            createdAll.push(await importDocuments([f], f.name.replace(/\.[^.]+$/, "")));
-          } catch (e) {
-            // Solo los errores con código del importador se
-            // capturan por fichero; un lanzamiento sin código se
-            // relanza a la captura de fuera, como hasta hoy.
-            if (!(e instanceof DocImportError)) throw e;
-            if (firstError === null) firstError = e;
-            failedWarnings.push({ name: f.name, reason: warningReasonForCode(e.code) });
-          }
-        }
-        // Nada entró: el fracaso es verdadero y lleva el código
-        // de la escalera del primer error, por la captura de
-        // fuera de siempre.
-        if (createdAll.length === 0 && firstError !== null) throw firstError;
-        return {
-          ok: true,
-          name: createdAll.map((c) => c.name).join(", "),
-          chunkCount: createdAll.reduce((n, c) => n + c.chunkCount, 0),
-          warnings: [...createdAll.flatMap((c) => c.importWarnings ?? []), ...failedWarnings],
-          searchPending: createdAll.some((c) => c.searchPending),
-          evictedNames: createdAll.flatMap((c) => c.evictedNames ?? []),
-        };
-      }
-      const name = explicit ?? fallback;
-      const created = await importDocuments(files, name);
-      return {
-        ok: true,
-        name: created.name,
-        chunkCount: created.chunkCount,
-        warnings: created.importWarnings ?? [],
-        // A-U4 (pieza 2): el hecho de la degradación por el
-        // modelo ausente cruza en la respuesta, para que la
-        // tarjeta nombre el hecho y su remedio en vez de
-        // culpar al archivo (la letra es docsImportedNoSearch).
-        searchPending: created.searchPending,
-        // Ronda 15 (H-2): las colecciones que la pasada de
-        // presupuesto expulsó para hacer sitio a esta
-        // importación, nombradas en la misma respuesta.
-        evictedNames: created.evictedNames ?? [],
-      };
-    } catch (e) {
-      const code = (e as { code?: unknown })?.code;
-      return {
-        ok: false,
-        reason: typeof code === "string" ? code : "import-failed",
-        message: e instanceof Error ? e.message : String(e),
-      };
-    }
-  });
-
-  // E6 (paso 8): la Biblioteca de documentos personales. La
-  // lista lleva la medida real de cada colección (la suma
-  // viva de M-32, nunca la estimación del selector), sus
-  // documentos desde el registro y sus vectores pendientes
-  // de reindexado; activar, borrar y exportar devuelven la
-  // lista fresca para que la superficie enseñe el estado
-  // nuevo sin otra vuelta.
-  handle("nido:documents-list", async () => {
-    if (!session) return { ok: false, reason: "locked" };
-    return { ok: true, ...(await listLibraryCollections()) };
-  });
-
-  handle("nido:documents-set-active", async (_e, args: { id: string; active: boolean }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.id !== "string" || typeof args?.active !== "boolean") {
-      return { ok: false, reason: "bad-args" };
-    }
-    await setCustomCollectionActive(args.id, args.active);
-    return { ok: true, ...(await listLibraryCollections()) };
-  });
-
-  handle("nido:documents-delete", async (_e, args: { id: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.id !== "string") return { ok: false, reason: "bad-args" };
-    await deleteCustomCollection(args.id);
-    return { ok: true, ...(await listLibraryCollections()) };
-  });
+  registerDocumentIpc();
 
   handle("nido:documents-export", async (_e, args: { id: string }) => {
     if (!session) return { ok: false, reason: "locked" };
@@ -5361,633 +3129,9 @@ export async function installServices(): Promise<void> {
     return { ok: true, delivered: dest ? dest.split(/[\\/]/).pop() : null };
   });
 
-  // §2 del bloque del loop (H-LOOP-5): la lista de la memoria.
-  // Lo guardado por el chat vive en el almacén que los handlers
-  // de herramientas ya despachan; estos dos canales son su
-  // puente a la sección Memoria, con las filas en la forma del
-  // almacén (los hechos enteros desde la cura 14 de la ronda
-  // 2; notas 50 y recordatorios 50 como en el móvil, personas
-  // todas). La
-  // fecha del recordatorio se compone AQUÍ, con la misma
-  // `reminderWhen` del chat y el idioma de la sesión, porque el
-  // renderizador es un paquete aparte y no debe arrastrar el
-  // enrutador entero: la fila trae su `dueLabel` lista para
-  // pintar (recortada y con la primera letra en mayúscula,
-  // como la pinta el móvil).
-  handle("nido:memory-list", async () => {
-    if (!session) return { ok: false, reason: "locked" };
-    // Cura 14 de la ronda 2 (H-16): los hechos se sirven
-    // ENTEROS. El 100 del móvil es el tamaño de SU
-    // pantalla, no un tope de datos; la sección Memoria
-    // de PC es la superficie de gestión (ver y borrar) y
-    // un hecho que existe y no aparece en ella es el
-    // defecto. Ronda 16 (H-2 de la caza post-E12 16): la
-    // misma regla gobierna la superficie ENTERA — notas
-    // y recordatorios también se sirven enteros, porque
-    // una nota que existe y no aparece no tiene ningún
-    // otro camino de lectura ni de borrado. Los topes
-    // que quedan son de presupuesto y viven declarados
-    // en cada llamador (el turno y las tareas
-    // programadas piden 50; la herramienta list_notes,
-    // 20; las búsquedas por id, 200). Cambio de contrato
-    // de superficie, deliberado y nombrado.
-    const [facts, notes, people, reminders] = await Promise.all([
-      getFacts(),
-      listNotes(),
-      getPeople(),
-      listReminders(),
-    ]);
-    return {
-      ok: true,
-      facts,
-      notes,
-      people,
-      reminders: reminders.map((r) => {
-        const when = r.due_at ? reminderWhen(r.due_at, prefs.lang).trim() : "";
-        return {
-          ...r,
-          dueLabel: when ? when.charAt(0).toUpperCase() + when.slice(1) : null,
-        };
-      }),
-    };
-  });
+  registerMemoryIpc();
 
-  handle("nido:memory-delete", async (_e, args: { kind?: string; id?: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.id !== "string" || args.id === "") {
-      return { ok: false, reason: "bad-args" };
-    }
-    switch (args?.kind) {
-      case "fact":
-        await deleteFact(args.id);
-        break;
-      case "note":
-        await deleteNote(args.id);
-        break;
-      case "person": {
-        // E7 paso 4: la fila de la costura puede tener su ficha
-        // en la agenda; borrar a la persona borra también la
-        // ficha y desarma su aviso de cumpleaños, para que las
-        // dos vistas no diverjan.
-        const personRow = (await getPeople()).find((p) => p.id === args.id);
-        await deletePerson(args.id);
-        if (personRow) {
-          const { findContactsByName, deleteContact } = await import(
-            "../../src/agent/memory/contactStore.js"
-          );
-          // Cura 8 de la ronda 5: con varias fichas
-          // homónimas no se borra ninguna. La fila de la
-          // persona sí se borra (es la que la persona
-          // señaló); adivinar cuál ficha es dejaría el
-          // aviso de cumpleaños de otra persona desarmado
-          // o la ficha de otra persona borrada. La ficha
-          // que sobrevive es el residuo nombrado de la
-          // cura: se recoge a mano desde Contactos.
-          const fichas = await findContactsByName(personRow.name).catch(() => []);
-          if (fichas.length === 1) {
-            await deleteContact(fichas[0].id).catch(() => undefined);
-          }
-        }
-        break;
-      }
-      case "reminder": {
-        // Cargo 4 · P-M1: borrar el recordatorio desarma su
-        // aviso en la misma operación, el espejo exacto de
-        // la vía del agente (handlers.ts, deleteReminder-
-        // Handler): primero se cobra la fila, se cancela el
-        // aviso del sistema por su enlace y se desarma el
-        // de la cola por texto y hora, y después se borra.
-        // Sin la fila no hay texto ni hora que desarmar:
-        // el borrado sigue como hoy.
-        const reminderRow = (await listReminders(200)).find((r) => r.id === args.id);
-        if (reminderRow) {
-          // La forma de borrado de la capa compartida
-          // (cura 6b de la ronda 4): si el recordatorio
-          // tiene un gemelo vivo, el aviso compartido
-          // pasa a él en vez de desarmarse.
-          try {
-            const { cancelReminderNotificationForDelete } = await import(
-              "../../src/notify/notifications.js"
-            );
-            const { toBaseLocal } = await import("../../src/agent/memory/noticeStore.js");
-            await cancelReminderNotificationForDelete(
-              args.id,
-              reminderRow.text,
-              reminderRow.due_at ? toBaseLocal(new Date(reminderRow.due_at)) : null,
-            );
-          } catch {
-            // Sin módulo de notificaciones disponible: el borrado sigue.
-          }
-        }
-        await deleteReminder(args.id);
-        break;
-      }
-      default:
-        return { ok: false, reason: "unknown-kind" };
-    }
-    return { ok: true };
-  });
-
-  // E7 (paso 6): los canales de la sección Agenda, sobre los
-  // mismos almacenes que el chat usa (calendarStore,
-  // contactStore y la cola de noticeStore): guardar por la
-  // superficie es guardar por el almacén, con su aviso armado
-  // o desarmado en la misma operación. La ventana de eventos
-  // que se sirve es la de la agenda personal (un año vista,
-  // un mes atrás); la ficha viaja con el instante de su
-  // próximo aviso armado, para enseñarlo en su fila.
-  handle("nido:agenda-data", async () => {
-    if (!session) return { ok: false, reason: "locked" };
-    const { listEvents } = await import("../../src/agent/memory/calendarStore.js");
-    const { listContacts } = await import("../../src/agent/memory/contactStore.js");
-    const { listArmed, listNoticeView } = await import("../../src/agent/memory/noticeStore.js");
-    const { readNoticeAgenda } = await import("../../src/agent/memory/noticeAgenda.js");
-    const { noticeOwnText } = await import("../../src/agent/memory/noticeDispatcher.js");
-    const now = Date.now();
-    const fromMs = now - 31 * 86400_000;
-    const toMs = now + 366 * 86400_000;
-    // CARGO-2: la ventana enseñada es la de siempre; lo
-    // que cambia es que las series se expanden dentro de
-    // ella (el motor único de eventSeries) y cada fila
-    // declara la clave de su repetición, para que la
-    // vista la pinte sin interpretar la RRULE.
-    // Cura 2 de la caza post-E12 (ronda 1): las filas se
-    // traen desde el origen, no desde el borde de la
-    // ventana: el SQL filtra por starts_at, que en una
-    // serie es su ANCLA, y una serie anclada hace más de
-    // 31 días nunca llegaba a la expansión (sus avisos
-    // sonaban y su fila no existía). La ventana enseñada
-    // no cambia; la expansión decide dentro de ella, en
-    // la forma que el chat y la exportación ya usan.
-    const { expandEvents, parseStoredRule } = await import("../../src/agent/memory/eventSeries.js");
-    const repeatKeyByRepeat = { day: "repeatDay", week: "repeatWeek", month: "repeatMonth", year: "repeatYear" } as const;
-    const events = expandEvents(await listEvents(0, toMs), fromMs, toMs).events.map((e) => {
-      const rule = parseStoredRule(e.rrule);
-      return { ...e, repeatKey: rule ? repeatKeyByRepeat[rule.repeat] : null };
-    });
-    const armed = await listArmed();
-    const nextByRef = new Map<string, number>();
-    for (const n of armed) {
-      if (n.refId && !nextByRef.has(n.refId)) nextByRef.set(n.refId, n.nextFireAt);
-    }
-    const contacts = (await listContacts()).map((c) => ({
-      ...c,
-      nextNoticeAt: nextByRef.get(c.id) ?? null,
-    }));
-    // E8 (paso 4): el canal interno de los avisos. La lista
-    // entera que no está cerrada, con lo que la vista necesita
-    // para enseñarla y actuar sobre ella; `pending` marca los
-    // que sonaron con la bóveda bloqueada (la lista pending de
-    // la agenda), que la pasada de desbloqueo ya presentó.
-    const pending = new Set((await readNoticeAgenda().catch(() => ({ pending: [] as string[] }))).pending);
-    const notices = (await listNoticeView()).map((n) => ({
-      id: n.id,
-      kind: n.kind,
-      refId: n.refId,
-      text: noticeOwnText(n),
-      state: n.state,
-      baseLocal: n.baseLocal,
-      repeat: n.repeat,
-      nextFireAt: n.nextFireAt,
-      snoozeUntil: n.snoozeUntil,
-      lastFiredAt: n.lastFiredAt,
-      missedCount: n.missedCount,
-      snoozeCount:
-        n.body && typeof n.body === "object" && typeof (n.body as { snoozeCount?: unknown }).snoozeCount === "number"
-          ? ((n.body as { snoozeCount: number }).snoozeCount as number)
-          : 0,
-      seriesId:
-        n.body && typeof n.body === "object" && typeof (n.body as { seriesId?: unknown }).seriesId === "string"
-          ? ((n.body as { seriesId: string }).seriesId as string)
-          : null,
-      // E8 (paso 5): el fin absoluto y el restante en pausa
-      // del temporizador, para su línea y sus botones.
-      endsAt: n.endsAt,
-      remainingMs:
-        n.body && typeof n.body === "object" && typeof (n.body as { remainingMs?: unknown }).remainingMs === "number"
-          ? ((n.body as { remainingMs: number }).remainingMs as number)
-          : null,
-      pending: pending.has(n.id),
-    }));
-    return { ok: true, events, contacts, notices };
-  });
-
-  handle("nido:notice-act", async (_e, args: {
-    id?: string;
-    action?: string;
-    snoozeMinutes?: number;
-    at?: number;
-  }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.id !== "string" || args.id === "") return { ok: false, reason: "bad-args" };
-    const store = await import("../../src/agent/memory/noticeStore.js");
-    const now = Date.now();
-    let done = false;
-    if (args.action === "done" || args.action === "discard") {
-      done = await store.markDone(args.id);
-    } else if (args.action === "snooze") {
-      const target =
-        typeof args.at === "number"
-          ? args.at
-          : now + (typeof args.snoozeMinutes === "number" ? args.snoozeMinutes : 10) * 60_000;
-      done = (await store.snoozeNotice(args.id, target, now)) !== null;
-    } else if (args.action === "reschedule" && typeof args.at === "number") {
-      done = await store.rescheduleNotice(args.id, store.toBaseLocal(new Date(args.at)), now);
-    } else if (args.action === "timer-pause") {
-      done = (await store.pauseTimer(args.id, now)) !== null;
-    } else if (args.action === "timer-resume") {
-      done = (await store.resumeTimer(args.id, now)) !== null;
-    } else {
-      return { ok: false, reason: "bad-args" };
-    }
-    if (!done) return { ok: false, reason: "not-actionable" };
-    // La vista relee por nido:agenda-data tras cada acción.
-    return { ok: true };
-  });
-
-  // E8 (paso 8): las tareas programadas, con la misma forma
-  // que los canales de agenda (sesión primero, fallo cerrado).
-  handle("nido:tasks-list", async () => {
-    if (!session) return { ok: false, reason: "locked" };
-    const { listTasks, getTaskRuns } = await import("../../src/agent/scheduled/taskStore.js");
-    // E-EST-13 (el dato): la tarea en curso viaja en la
-    // fila. El accesor es el del mismo ejecutor que corre
-    // las pasadas en este proceso (la misma instancia de
-    // módulo), así que el dato es el vivo, no una copia.
-    const { currentRunningTaskId } = await import("../../src/agent/scheduled/runner.js");
-    const tasks = await listTasks();
-    const rows = [];
-    for (const task of tasks) {
-      const runs = await getTaskRuns(task.id, 1).catch(() => []);
-      const last = runs[0];
-      rows.push({
-        ...task,
-        running: currentRunningTaskId() === task.id,
-        lastRun: last
-          ? { success: last.success, completedAt: last.completedAt, summary: last.summary, error: last.error ?? null }
-          : null,
-      });
-    }
-    // Cargo 4 · P-T3: la lista sirve también si hay un
-    // modelo cargado y listo, cobrado del mismo motor
-    // que el ejecutor consulta (llamaEngine.isLoaded):
-    // la tarjeta lo necesita para decir la verdad cuando
-    // una tarea activa ya pasó su hora sin modelo.
-    return { ok: true, tasks: rows, modelReady: llamaEngine.isLoaded };
-  });
-
-  handle("nido:tasks-save", async (_e, args: {
-    id?: string; name?: string; schedule?: string; instruction?: string;
-    enabled?: boolean; allowedTools?: string[]; notifyOnComplete?: boolean;
-  }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (
-      typeof args?.name !== "string" || typeof args?.schedule !== "string" ||
-      typeof args?.instruction !== "string"
-    ) {
-      return { ok: false, reason: "bad-args" };
-    }
-    const store = await import("../../src/agent/scheduled/taskStore.js");
-    const pure = await import("../../src/agent/scheduled/scheduledTasks.js");
-    const enabled = args.enabled ?? true;
-    const fields = {
-      name: args.name,
-      schedule: args.schedule,
-      instruction: args.instruction,
-      enabled,
-      allowedTools: Array.isArray(args.allowedTools) && args.allowedTools.length > 0
-        ? args.allowedTools
-        : [...pure.DEFAULT_TASK_TOOLS],
-      notifyOnComplete: args.notifyOnComplete ?? true,
-    };
-    let task: import("../../src/agent/scheduled/scheduledTasks.js").ScheduledTask | null = null;
-    if (typeof args.id === "string" && args.id !== "") {
-      const existing = await store.getTask(args.id);
-      if (!existing) return { ok: false, reason: "not-found" };
-      const check = pure.validateTask(fields);
-      if (!check.valid) return { ok: false, reason: "invalid", errors: check.errors };
-      task = {
-        ...existing,
-        ...fields,
-        nextRunAt: enabled ? pure.getNextRunTime(fields.schedule, Date.now()) : null,
-      };
-    } else {
-      const existing = await store.listTasks();
-      if (existing.length >= 10) return { ok: false, reason: "limit" };
-      const made = pure.createTask(fields);
-      if (!made.task) return { ok: false, reason: "invalid", errors: made.errors };
-      task = made.task;
-    }
-    await store.saveTask(task);
-    // El aviso de la próxima ejecución se (re)arma o se
-    // desarma con la tarea, por la misma costura de siempre.
-    const { scheduleTaskReminder } = await import("../../src/agent/scheduled/runScheduled.js");
-    await scheduleTaskReminder(task, task.nextRunAt, taskRunStringsFromStrings(stringsFor(prefs.lang))).catch(() => undefined);
-    return { ok: true, task };
-  });
-
-  handle("nido:tasks-delete", async (_e, args: { id?: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.id !== "string" || args.id === "") return { ok: false, reason: "bad-args" };
-    const { deleteTask } = await import("../../src/agent/scheduled/taskStore.js");
-    await deleteTask(args.id);
-    const { cancelTaskNotification } = await import("../../src/notify/notifications.js");
-    await cancelTaskNotification(args.id).catch(() => undefined);
-    return { ok: true };
-  });
-
-  // O-12: el historial de acciones del agente, con la misma
-  // forma que los canales de memoria y tareas (sesión primero,
-  // fallo cerrado). La lista es la guardada en la base cifrada;
-  // el deshacer cobra sobre la entrada guardada; el borrado
-  // vacía el historial y no toca notas ni recordatorios.
-  handle("nido:action-log-list", async () => {
-    if (!session) return { ok: false, reason: "locked" };
-    const { listActions } = await import("../../src/agent/actionLogStore.js");
-    return { ok: true, actions: await listActions() };
-  });
-
-  // D-8: la foto del registro de red para su tarjeta, con
-  // la guarda de sesión de su familia. Devuelve el total
-  // entero y las 30 entradas que la tarjeta pinta, la más
-  // reciente primero y ya serializadas (el error solo
-  // viaja en las fallidas: la forma del almacén lo trae
-  // solo ahí). El canal nace en QUIET_CHANNELS: refrescar
-  // la tarjeta al recuperar el foco no es actividad de la
-  // persona y no puede rearmar el bloqueo.
-  handle("nido:network-log", async () => {
-    if (!session) return { ok: false, reason: "locked" };
-    const { networkAudit } = await import("../../src/privacy/networkAudit.js");
-    await networkAudit.hydrate();
-    const all = networkAudit.list();
-    return {
-      ok: true,
-      total: all.length,
-      entries: all.slice(0, 30).map((e) => ({ ...e })),
-    };
-  });
-
-  handle("nido:action-log-undo", async (_e, args: { id?: number }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.id !== "number") return { ok: false, reason: "bad-args" };
-    const { listActions, undoAction } = await import("../../src/agent/actionLogStore.js");
-    const entry = (await listActions(500)).find((a) => a.id === args.id);
-    if (!entry) return { ok: false, reason: "not-found" };
-    const done = await undoAction(entry);
-    return done ? { ok: true } : { ok: false, reason: "not-actionable" };
-  });
-
-  handle("nido:action-log-clear", async () => {
-    if (!session) return { ok: false, reason: "locked" };
-    const { clearActions } = await import("../../src/agent/actionLogStore.js");
-    await clearActions();
-    // Como en el móvil: el registro en memoria se vacía con el
-    // guardado, para que las dos vistas del historial coincidan.
-    const { actionLog } = await import("../../src/agent/actionLog.js");
-    actionLog.clear();
-    return { ok: true };
-  });
-
-  handle("nido:agenda-event-save", async (_e, args: {
-    id?: string; title?: string; notes?: string; location?: string;
-    startsAt?: number; endsAt?: number; allDay?: boolean;
-    alertOffsetMin?: number | null;
-  }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.title !== "string" || typeof args?.startsAt !== "number" || typeof args?.endsAt !== "number") {
-      return { ok: false, reason: "bad-args" };
-    }
-    // Los rangos tras los tipos (cura 6 de la caza
-    // post-E12, ronda 1): el typeof dejaba pasar NaN, un
-    // fin anterior al inicio y un aviso «antes» negativo
-    // que sonaría después del evento en silencio. El fin
-    // igual al inicio sigue legal. alertOffsetMin se
-    // acota por abajo y no por arriba: no existe tope
-    // gobernado en la casa y poner uno sería inventar
-    // un umbral.
-    if (!Number.isFinite(args.startsAt) || !Number.isFinite(args.endsAt)
-      || args.endsAt < args.startsAt) {
-      return { ok: false, reason: "bad-args" };
-    }
-    if (args.alertOffsetMin != null
-      && (!Number.isInteger(args.alertOffsetMin) || args.alertOffsetMin < 0)) {
-      return { ok: false, reason: "bad-args" };
-    }
-    const store = await import("../../src/agent/memory/calendarStore.js");
-    const input = {
-      title: args.title,
-      notes: args.notes ?? "",
-      location: args.location ?? "",
-      startsAt: args.startsAt,
-      endsAt: args.endsAt,
-      allDay: args.allDay ?? false,
-      alertOffsetMin: args.alertOffsetMin ?? null,
-    };
-    const event = typeof args.id === "string" && args.id
-      ? await store.updateEvent(args.id, input)
-      : await store.createEvent({ ...input, origin: "ui" });
-    if (!event) return { ok: false, reason: "not-found" };
-    return { ok: true, event };
-  });
-
-  handle("nido:agenda-event-delete", async (_e, args: { id?: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.id !== "string" || args.id === "") return { ok: false, reason: "bad-args" };
-    const { deleteEvent } = await import("../../src/agent/memory/calendarStore.js");
-    await deleteEvent(args.id);
-    return { ok: true };
-  });
-
-  handle("nido:agenda-contact-save", async (_e, args: {
-    id?: string; name?: string; relation?: string;
-    birthdayMonth?: number | null; birthdayDay?: number | null; birthdayYear?: number | null;
-    phones?: Array<{ label: string; number: string }>;
-    emails?: Array<{ label: string; address: string }>;
-    notes?: string; alertLeadDays?: number;
-  }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.name !== "string" || args.name.trim() === "") {
-      return { ok: false, reason: "bad-args" };
-    }
-    // El cumpleaños en rango (cura 6 de la caza post-E12,
-    // ronda 1): mes y día van juntos o no van (el almacén
-    // solo arma el aviso con los dos, y la mitad suelta
-    // era un dato muerto en silencio), y cada uno dentro
-    // de su mes. Febrero cuenta 29: el 29 de febrero es
-    // un cumpleaños real que la casa honra. El año queda
-    // fuera deliberadamente: se guarda literal y ninguna
-    // construcción Date lo rueda.
-    const bm = args.birthdayMonth ?? null;
-    const bd = args.birthdayDay ?? null;
-    if ((bm == null) !== (bd == null)) {
-      return { ok: false, reason: "bad-args" };
-    }
-    if (bm != null && bd != null) {
-      if (!Number.isInteger(bm) || bm < 1 || bm > 12) {
-        return { ok: false, reason: "bad-args" };
-      }
-      const daysInMonth = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][bm - 1];
-      if (!Number.isInteger(bd) || bd < 1 || bd > daysInMonth) {
-        return { ok: false, reason: "bad-args" };
-      }
-    }
-    const store = await import("../../src/agent/memory/contactStore.js");
-    const input = {
-      name: args.name,
-      relation: args.relation ?? "",
-      birthdayMonth: args.birthdayMonth ?? null,
-      birthdayDay: args.birthdayDay ?? null,
-      birthdayYear: args.birthdayYear ?? null,
-      phones: Array.isArray(args.phones) ? args.phones : [],
-      emails: Array.isArray(args.emails) ? args.emails : [],
-      notes: args.notes ?? "",
-      alertLeadDays: typeof args.alertLeadDays === "number" ? args.alertLeadDays : 0,
-    };
-    const contact = typeof args.id === "string" && args.id
-      ? await store.updateContact(args.id, input)
-      : await store.createContact({ ...input, origin: "ui" });
-    if (!contact) return { ok: false, reason: "not-found" };
-    return { ok: true, contact };
-  });
-
-  handle("nido:agenda-contact-delete", async (_e, args: { id?: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.id !== "string" || args.id === "") return { ok: false, reason: "bad-args" };
-    const { deleteContact } = await import("../../src/agent/memory/contactStore.js");
-    await deleteContact(args.id);
-    return { ok: true };
-  });
-
-  // Puerta .ics/.vcf: la importación por fichero de la
-  // Agenda (el CARGO 1 de AUDIT-CABLEADO-E7E8: los
-  // motores existían sin ningún llamante). La persona
-  // elige el fichero en el renderizador y su ruta llega
-  // por el argumento, como en documentos y paquetes;
-  // el principal lo lee él mismo, con el tope aplicado
-  // durante la lectura (el tamaño se mira antes de
-  // leer), y retiene el texto en el hueco de su clase
-  // con un testigo de un solo uso: el commit guarda
-  // exactamente lo que el resumen anunció.
-  handle("nido:agenda-import-preview", async (_e, args: { kind?: string; path?: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    const kind = args?.kind === "ics" || args?.kind === "vcf" ? args.kind : null;
-    if (!kind || typeof args?.path !== "string" || args.path.length === 0) {
-      return { ok: false, reason: "bad-args" };
-    }
-    const { ICS_LIMITS } = await import("../../src/agent/memory/calendarIcs.js");
-    const st = await stat(args.path).catch(() => null);
-    if (!st || !st.isFile()) return { ok: false, reason: "unreadable" };
-    if (st.size > ICS_LIMITS.maxBytes) {
-      // El mismo veredicto que el núcleo da sobre el
-      // texto, sin leer un solo byte del fichero.
-      pendingAgendaImports.delete(kind);
-      return {
-        ok: true,
-        token: null,
-        summary: agendaImportSummaryDto({
-          rejected: "El fichero pasa de 25 MB: no se importó nada.",
-          total: 0,
-          enterCount: 0,
-          recurring: 0,
-          alreadyPresent: 0,
-          merged: 0,
-          discarded: [],
-          named: null,
-        }),
-      };
-    }
-    // Cura 1 de la ronda 5: la puerta lee con el lector
-    // estricto de la casa (el de importar documentos),
-    // no con readFile en utf8 con pérdida: la BOM se
-    // retira antes de decodificar y lo que no es UTF-8
-    // estricto se nombra como no decodificable en vez
-    // de entrar con caracteres de sustitución comiéndose
-    // la primera ficha o el primer evento.
-    const read = await readTextFileCapped(args.path, ICS_LIMITS.maxBytes).catch(() => null);
-    if (read === null) return { ok: false, reason: "unreadable" };
-    if (read.kind === "tooLarge") {
-      // El fichero creció entre el stat y la lectura:
-      // el mismo veredicto de tamaño, construido a mano
-      // como el de la rama del stat.
-      pendingAgendaImports.delete(kind);
-      return {
-        ok: true,
-        token: null,
-        summary: agendaImportSummaryDto({
-          rejected: "El fichero pasa de 25 MB: no se importó nada.",
-          total: 0,
-          enterCount: 0,
-          recurring: 0,
-          alreadyPresent: 0,
-          merged: 0,
-          discarded: [],
-          named: null,
-        }),
-      };
-    }
-    if (read.kind === "undecodable") {
-      // El DTO se construye a mano en la misma forma:
-      // ningún núcleo vio el fichero, así que ningún
-      // resumen del núcleo puede describirlo. No se
-      // retiene testigo ninguno.
-      pendingAgendaImports.delete(kind);
-      return {
-        ok: true,
-        token: null,
-        summary: {
-          rejectedCode: "undecodable",
-          rejectedText: null,
-          total: 0,
-          enter: 0,
-          alreadyPresent: 0,
-          recurring: 0,
-          merged: 0,
-          discarded: [],
-          named: null,
-        },
-      };
-    }
-    const text = read.text;
-    const { raw } = await runAgendaImport(kind, text, false);
-    const summary = agendaImportSummaryDto(raw);
-    if (summary.rejectedCode || summary.rejectedText) {
-      pendingAgendaImports.delete(kind);
-      return { ok: true, token: null, summary };
-    }
-    const token = randomUUID();
-    pendingAgendaImports.set(kind, { token, text });
-    return { ok: true, token, summary };
-  });
-
-  handle("nido:agenda-import-commit", async (_e, args: { kind?: string; token?: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    const kind = args?.kind === "ics" || args?.kind === "vcf" ? args.kind : null;
-    if (!kind || typeof args?.token !== "string") return { ok: false, reason: "bad-token" };
-    const pending = pendingAgendaImports.get(kind);
-    if (!pending || pending.token !== args.token) return { ok: false, reason: "bad-token" };
-    pendingAgendaImports.delete(kind);
-    const { raw, inserted } = await runAgendaImport(kind, pending.text, true);
-    return { ok: true, inserted, summary: agendaImportSummaryDto(raw) };
-  });
-
-  // La exportación simétrica: el fichero entero de la
-  // clase, compuesto por el núcleo, para guardarlo por
-  // los canales de guardado ya expuestos.
-  handle("nido:agenda-export", async (_e, args: { kind?: string }) => {
-    if (!session) return { ok: false, reason: "locked" };
-    const kind = args?.kind === "ics" || args?.kind === "vcf" ? args.kind : null;
-    if (!kind) return { ok: false, reason: "bad-args" };
-    if (kind === "ics") {
-      const { listEvents } = await import("../../src/agent/memory/calendarStore.js");
-      const { exportIcs } = await import("../../src/agent/memory/calendarIcs.js");
-      const events = await listEvents(0, Date.UTC(2100, 0, 1));
-      return { ok: true, content: exportIcs(events), defaultName: "nido-calendario.ics" };
-    }
-    const { listContacts } = await import("../../src/agent/memory/contactStore.js");
-    const { exportVcf } = await import("../../src/agent/memory/contactVcf.js");
-    const contacts = await listContacts();
-    return { ok: true, content: exportVcf(contacts), defaultName: "nido-contactos.vcf" };
-  });
+  registerAgendaIpc();
 
   handle("nido:pack-remove", async (_e, args: { filename: string }) => {
     if (!session) return { ok: false, reason: "locked" };
@@ -6020,273 +3164,5 @@ export async function installServices(): Promise<void> {
     }
   });
 
-  handle("nido:copy", async (_e, args: { text: string }) => {
-    // La guarda de sesión de su familia (cura 5 de la
-    // caza post-E12, ronda 1): sin sesión no se escribe
-    // en el portapapeles del sistema. Su único llamador
-    // vive en la pestaña «Acerca de», dentro de la
-    // carcasa desbloqueada.
-    if (!session) return { ok: false, reason: "locked" };
-    if (typeof args?.text === "string") clipboard.writeText(args.text);
-    return { ok: true };
-  });
-
-  handle("nido:open-external", async (_e, args: { url: string }) => {
-    // La guarda de sesión de su familia (ronda 17,
-    // cura H-5 de la caza post-E12): sin sesión no se
-    // abre nada fuera de la app, como su hermano de
-    // pestaña nido:copy desde la cura 5 de la ronda 1.
-    // Sus llamadores viven en la pestaña «Acerca de»,
-    // dentro de la carcasa desbloqueada.
-    if (!session) return { ok: false, reason: "locked" };
-    const url = typeof args?.url === "string" ? args.url : "";
-    if (!EXTERNAL_ALLOWLIST.some((p) => url === p || url.startsWith(p + "/") || url.startsWith(p + "?"))) {
-      return { ok: false, reason: "not-allowed" };
-    }
-    await shell.openExternal(url);
-    return { ok: true };
-  });
-
-  // -------------------------------------------------------------------
-  // La voz (E9 paso 1): el dictado vive en su proceso propio
-  // (voiceProcess.ts); estos canales son su única puerta. El
-  // audio viaja del renderizador al gestor en muestras Float32
-  // a 16 kHz por el canal de envío (sin respuesta, como
-  // confirm-response), y los eventos de la sesión vuelven por
-  // nido:voice-event al remitente que abrió la sesión. Nada de
-  // esto toca el cauce del turno: el texto dictado aterriza en
-  // el borrador del composer y entra, si la persona lo envía,
-  // por la puerta del turno como cualquier texto tecleado.
-  // -------------------------------------------------------------------
-  handle("nido:voice-engine-state", async () => {
-    // Cura V11 (ronda 7): la guarda de sesión de su familia,
-    // como sus hermanos de arranque, síntesis e instalación.
-    if (!session) return { ok: false, reason: "locked" };
-    return {
-      ok: true,
-      state: await voiceManager().engineState(),
-    };
-  });
-
-  handle("nido:voice-dictation-start", async (event) => {
-    if (!session) return { ok: false, reason: "locked" };
-    // Cura V1 (ronda 6): el gobierno del dictado se impone
-    // también en el principal, no solo en el renderizador:
-    // la relectura junto a la guarda de sesión, la forma de
-    // la compuerta de herramientas.
-    if (!(await getVoiceInputEnabled())) {
-      return { ok: false, reason: "voice-input-disabled" };
-    }
-    const sender = event.sender;
-    await voiceManager().startSession((voiceEvent) => {
-      if (!sender.isDestroyed()) sender.send("nido:voice-event", voiceEvent);
-    });
-    return { ok: true };
-  });
-
-  handle("nido:voice-dictation-stop", async () => {
-    voiceManager().stopSession();
-    return { ok: true };
-  });
-
-  ipcMain.on("nido:voice-dictation-audio", (event, chunk: unknown) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
-    if (!win || win.isDestroyed() || !isAppUrl(event.sender.getURL())) return;
-    // La sesión manda (cura 3): con la bóveda bloqueada el
-    // audio se descarta en la puerta.
-    if (!session) return;
-    // Solo muestras Float32 enteras: una longitud que no es
-    // múltiplo de 4 haría lanzar al constructor de la vista
-    // dentro del proceso principal (cura 4).
-    if (chunk instanceof ArrayBuffer && chunk.byteLength % 4 === 0) {
-      voiceManager().pushAudio(new Float32Array(chunk));
-    }
-  });
-
-  // -------------------------------------------------------------------
-  // La lectura (E9 paso 2): Kokoro vive en el mismo proceso de
-  // voz. La síntesis es por frases y vuelve en muestras por la
-  // invocación (la orquestación y la reproducción son del
-  // renderizador: src/voice/tts.ts y su adaptador); la suelta
-  // la pide la superficie al terminar o detener la lectura.
-  // -------------------------------------------------------------------
-  handle("nido:voice-speak-state", async () => {
-    // Cura V11 (ronda 7): la guarda de sesión de su familia.
-    if (!session) return { ok: false, reason: "locked" };
-    return {
-      ok: true,
-      state: await voiceManager().speechState(),
-    };
-  });
-
-  handle("nido:voice-synth", async (_event, args: unknown) => {
-    if (!session) return { ok: false, reason: "locked" };
-    const a = (args ?? {}) as { text?: unknown; lang?: unknown; auto?: unknown };
-    if (typeof a.text !== "string" || a.text.trim() === "") {
-      return { ok: false, reason: "bad-request" };
-    }
-    // Cura V1 (ronda 6): el gobierno de la lectura automática
-    // se impone también en el principal. El canal sirve a la
-    // vez la lectura manual (el altavoz, ofrecido con la
-    // automática apagada) y la automática, así que la
-    // relectura solo cobra bajo el origen declarado: con
-    // auto === true y el ajuste apagado, la frase se salta
-    // (el adaptador devuelve null ante esta razón) y una
-    // lectura automática en curso se calla sin gesto feo si
-    // el ajuste se apagó a mitad.
-    if (a.auto === true && !(await getReadAloudEnabled())) {
-      return { ok: false, reason: "read-aloud-disabled" };
-    }
-    const audio = await voiceManager().synthesize(
-      a.text,
-      typeof a.lang === "string" ? a.lang : "",
-    );
-    if (!audio) {
-      // Cura V4 (ronda 7): la razón distingue la causa que
-      // la letra de la reserva anuncia. La presencia es la
-      // ligera (existencia y tamaños, la misma que alimenta
-      // el estado de la sección) y se cobra solo en el
-      // fallo, una vez por frase fallida: Kokoro ausente es
-      // "not-installed" (el único caso en el que la reserva
-      // del sistema puede sonar); Kokoro presente con otro
-      // fallo es "unavailable" y la frase se salta.
-      const state = await voiceManager().speechState();
-      return {
-        ok: false,
-        reason: state === "onDevice" ? "unavailable" : "not-installed",
-      };
-    }
-    return {
-      ok: true,
-      samples: audio.samples.buffer as ArrayBuffer,
-      sampleRate: audio.sampleRate,
-    };
-  });
-
-  handle("nido:voice-speak-release", async () => {
-    await voiceManager().releaseSpeech();
-    return { ok: true };
-  });
-
-  // -------------------------------------------------------------------
-  // La tarjeta de activos de voz (E9 paso 5, firma 3): vive
-  // en la sección Voz de Ajustes, no en el gestor de
-  // modelos. Enseña cada activo con su tamaño ANTES de
-  // descargar (la cuenta de H-7) y su estado del censo; la
-  // instalación baja por la puerta del paso 0
-  // (downloadAsset) al directorio de activos, con su
-  // progreso empujado al remitente.
-  // -------------------------------------------------------------------
-  handle("nido:voice-assets", async () => {
-    // Cura V11 (ronda 7): la guarda de sesión de su familia.
-    if (!session) return { ok: false, reason: "locked" };
-    const census = await censusAssets(dirs().assets).catch(() => null);
-    // Cura V5 (ronda 7): la tarjeta sirve solo el conjunto
-    // de superficie (los activos con función); el catálogo
-    // entero queda para el banco y el gestor.
-    const rows = ASSET_CATALOG.filter((entry) =>
-      SURFACE_VOICE_ASSET_IDS.includes(entry.id),
-    ).map((entry) => {
-      const state = census?.get(entry.id)?.state;
-      return {
-        id: entry.id,
-        label: entry.label,
-        kind: entry.kind,
-        license: entry.license,
-        archiveBytes: entry.archiveBytes,
-        state: state?.kind ?? "absent",
-        verified: state?.kind === "installed" ? state.verified : false,
-      };
-    });
-    return { ok: true, rows };
-  });
-
-  const voiceInstallsInFlight = new Set<string>();
-  handle("nido:voice-asset-install", async (event, args: unknown) => {
-    if (!session) return { ok: false, reason: "locked" };
-    const id = (args as { id?: unknown })?.id;
-    // Cura V5 (ronda 7): la admisión busca solo dentro del
-    // conjunto de superficie; un id fuera de él contesta la
-    // razón de siempre, unknown-asset, antes de tocar la
-    // descarga (la superficie ya pinta esa razón con su
-    // letra: ya no está en el catálogo de esta versión).
-    const entry = ASSET_CATALOG.find(
-      (e) => e.id === id && SURFACE_VOICE_ASSET_IDS.includes(e.id),
-    );
-    if (!entry) return { ok: false, reason: "unknown-asset" };
-    if (voiceInstallsInFlight.has(entry.id)) {
-      return { ok: false, reason: "already-installing" };
-    }
-    voiceInstallsInFlight.add(entry.id);
-    // Ronda 13 (H-3): el controlador nace en el mismo
-    // tramo síncrono que el alta en el conjunto y entra
-    // en el registro de módulo que el bloqueo aborta:
-    // sin ventana en la que una instalación quede fuera
-    // del alcance de la pausa.
-    const controller = new AbortController();
-    voiceInstallAborts.add(controller);
-    const sender = event.sender;
-    // D-8: el tercer productor del registro de red. El
-    // start se asienta al aceptar la instalación; el
-    // complete, al volver la descarga; el failed, con la
-    // razón del propio manejador. La pausa por bloqueo no
-    // asienta failed: no es un resultado de red, como en
-    // los otros dos productores.
-    const { networkAudit, sanitizeEndpoint } = await import(
-      "../../src/privacy/networkAudit.js"
-    );
-    let voiceBytesReceived = 0;
-    networkAudit.log({
-      kind: "download_start",
-      endpoint: sanitizeEndpoint(entry.sourceUrl),
-      assetId: entry.id,
-      bytesExpected: entry.archiveBytes,
-      bytesReceived: 0,
-    });
-    try {
-      await downloadAsset(entry, dirs().assets, {
-        signal: controller.signal,
-        onProgress: (done, total) => {
-          voiceBytesReceived = done;
-          if (!sender.isDestroyed()) {
-            sender.send("nido:voice-asset-progress", { id: entry.id, done, total });
-          }
-        },
-      });
-      networkAudit.log({
-        kind: "download_complete",
-        endpoint: sanitizeEndpoint(entry.sourceUrl),
-        assetId: entry.id,
-        bytesExpected: entry.archiveBytes,
-        bytesReceived: entry.archiveBytes,
-      });
-      return { ok: true };
-    } catch (err) {
-      // La pausa por bloqueo se nombra locked, no
-      // install-failed: el temporal quedó para reanudar
-      // y la superficie ya pinta esa razón con su letra.
-      // (La clase es la de esta sede: downloadAsset es el
-      // de la copia de la carcasa, el mismo que services
-      // importa.)
-      if (err instanceof DownloadPaused) {
-        return { ok: false, reason: "locked" };
-      }
-      networkAudit.log({
-        kind: "download_failed",
-        endpoint: sanitizeEndpoint(entry.sourceUrl),
-        assetId: entry.id,
-        bytesExpected: entry.archiveBytes,
-        bytesReceived: voiceBytesReceived,
-        error: "install-failed",
-      });
-      return {
-        ok: false,
-        reason: "install-failed",
-        error: err instanceof Error ? err.message : String(err),
-      };
-    } finally {
-      voiceInstallsInFlight.delete(entry.id);
-      voiceInstallAborts.delete(controller);
-    }
-  });
+  registerVoiceIpc();
 }

@@ -324,7 +324,11 @@ describe("runAgentLoop", () => {
         throw new Error("db rota");
       },
     });
-    expect(result.response).toBe("Hola.");
+    // Auditoría 0.1.146 del móvil (A-02), traída a PC: sigue sin ella,
+    // pero ya no en silencio: la respuesta avisa y la traza lo registra.
+    expect(result.response.startsWith("Hola.")).toBe(true);
+    expect(result.response).toMatch(/no pude leer tu memoria guardada/);
+    expect(result.routing?.memoryUnreadable).toBe(true);
   });
 });
 
@@ -737,6 +741,23 @@ describe("P1.3 system-prompt diet", () => {
     expect(estimatePromptTokens(buildSystemPrompt("actuar", ""))).toBeLessThan(1850);
   });
 
+  // Gemela del móvil (barrido del peor día): la fecha larga del prompt
+  // cambia de largo con el día de la semana y el mes, así que la cota
+  // de actuar se mide en los 365 días del año y no solo en el de hoy.
+  it("el presupuesto de actuar vale en el peor día del año, no solo hoy", () => {
+    vi.useFakeTimers();
+    try {
+      let worst = 0;
+      for (let i = 0; i < 365; i++) {
+        vi.setSystemTime(new Date(2027, 0, 1 + i, 12, 0, 0));
+        worst = Math.max(worst, estimatePromptTokens(buildSystemPrompt("actuar", "")));
+      }
+      expect(worst).toBeLessThan(1850);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("la dieta es sustancial vs el prompt anterior", () => {
     // Old prompt: full 24-tool verbose list on every turn (~2020 tokens
     // by the same heuristic). Lean paths must be well under half of that.
@@ -808,7 +829,7 @@ describe("runAgentLoop — contactos deterministas y respaldos honestos", () => 
     });
     expect(engine.calls).toHaveLength(0);
     expect(result.deterministic).toBe(true);
-    expect(result.response).toContain("Rubén — 555 111 2222");
+    expect(result.response).toContain("Rubén: 555 111 2222");
   });
 
   it('"llama a Ruben" → enseña el número sin confirmar ni despachar nada', async () => {

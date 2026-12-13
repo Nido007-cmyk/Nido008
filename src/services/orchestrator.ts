@@ -385,16 +385,16 @@ const SYNTH_TEXT: Record<
     synthesizing: " You are synthesizing multiple research perspectives into one answer.",
     perspective: (n, subQuestion) => `Perspective ${n} (${subQuestion})`,
     sourcesTag: (n) => `[sources: ${n}]`,
-    noSourcesTag: `[sources: none — generated without local sources]`,
+    noSourcesTag: `[sources: none; generated without local sources]`,
     verdictTag: (v, n) =>
       v.status === "no-sources"
-        ? `[judged: sources: none — generated without local sources]`
+        ? `[judged: sources: none; generated without local sources]`
         : v.status === "supported"
-          ? `[judged: supported — sources: ${n}]`
-          : `[judged: partial — ${v.kept} kept, ${v.removed} removed — sources: ${n}]`,
+          ? `[judged: supported; sources: ${n}]`
+          : `[judged: partial; ${v.kept} kept, ${v.removed} removed; sources: ${n}]`,
     citationInstruction:
       ` Cite sources as [n] ONLY for claims that a perspective itself ` +
-      `sourced — copy each citation number exactly as it appears in that ` +
+      `sourced; copy each citation number exactly as it appears in that ` +
       `perspective (citation numbers are already global across all ` +
       `perspectives): never invent citation numbers and never renumber ` +
       `them. A perspective ` +
@@ -420,7 +420,7 @@ const SYNTH_TEXT: Record<
         }
       }
       if (gaps.length > 0) {
-        lines.push(`Declared gaps — the local sources did not cover these; say so plainly in the report and do not fill them:`);
+        lines.push(`Declared gaps (the local sources did not cover these): say so plainly in the report and do not fill them:`);
         for (const g of gaps) lines.push(`- ${g}`);
       }
       return lines.length > 0 ? `\n\nContrast findings:\n${lines.join("\n")}` : "";
@@ -443,16 +443,16 @@ const SYNTH_TEXT: Record<
     synthesizing: " Estás sintetizando varias perspectivas de investigación en una sola respuesta.",
     perspective: (n, subQuestion) => `Perspectiva ${n} (${subQuestion})`,
     sourcesTag: (n) => `[fuentes: ${n}]`,
-    noSourcesTag: `[fuentes: ninguna — generada sin fuentes locales]`,
+    noSourcesTag: `[fuentes: ninguna; generada sin fuentes locales]`,
     verdictTag: (v, n) =>
       v.status === "no-sources"
-        ? `[juzgado: fuentes: ninguna — generada sin fuentes locales]`
+        ? `[juzgado: fuentes: ninguna; generada sin fuentes locales]`
         : v.status === "supported"
-          ? `[juzgado: con apoyo — fuentes: ${n}]`
-          : `[juzgado: parcial — ${v.kept} conservadas, ${v.removed} retiradas — fuentes: ${n}]`,
+          ? `[juzgado: con apoyo; fuentes: ${n}]`
+          : `[juzgado: parcial; ${v.kept} conservadas, ${v.removed} retiradas; fuentes: ${n}]`,
     citationInstruction:
       ` Cita las fuentes como [n] SOLO para las afirmaciones que una perspectiva ` +
-      `haya respaldado ella misma con fuentes — copia cada número de cita exactamente ` +
+      `haya respaldado ella misma con fuentes; copia cada número de cita exactamente ` +
       `como aparece en esa perspectiva (los números de cita ya son globales entre ` +
       `todas las perspectivas): nunca inventes números de cita ni los renumeres. ` +
       `Una perspectiva cuya marca dice fuentes: ninguna se generó sin ninguna fuente ` +
@@ -478,7 +478,7 @@ const SYNTH_TEXT: Record<
         }
       }
       if (gaps.length > 0) {
-        lines.push(`Huecos declarados — las fuentes locales no cubrieron esto; dilo con claridad en el informe y no lo rellenes:`);
+        lines.push(`Huecos declarados (las fuentes locales no cubrieron esto): dilo con claridad en el informe y no lo rellenes:`);
         for (const g of gaps) lines.push(`- ${g}`);
       }
       return lines.length > 0 ? `\n\nResultados del contraste:\n${lines.join("\n")}` : "";
@@ -504,16 +504,16 @@ const SYNTH_TEXT: Record<
     synthesizing: " Estás a sintetizar várias perspectivas de pesquisa numa única resposta.",
     perspective: (n, subQuestion) => `Perspectiva ${n} (${subQuestion})`,
     sourcesTag: (n) => `[fontes: ${n}]`,
-    noSourcesTag: `[fontes: nenhuma — gerada sem fontes locais]`,
+    noSourcesTag: `[fontes: nenhuma; gerada sem fontes locais]`,
     verdictTag: (v, n) =>
       v.status === "no-sources"
-        ? `[julgado: fontes: nenhuma — gerada sem fontes locais]`
+        ? `[julgado: fontes: nenhuma; gerada sem fontes locais]`
         : v.status === "supported"
-          ? `[julgado: com apoio — fontes: ${n}]`
-          : `[julgado: parcial — ${v.kept} mantidas, ${v.removed} removidas — fontes: ${n}]`,
+          ? `[julgado: com apoio; fontes: ${n}]`
+          : `[julgado: parcial; ${v.kept} mantidas, ${v.removed} removidas; fontes: ${n}]`,
     citationInstruction:
       ` Cita as fontes como [n] APENAS para as afirmações que uma perspectiva ` +
-      `tenha respaldado ela mesma com fontes — copia cada número de citação ` +
+      `tenha respaldado ela mesma com fontes; copia cada número de citação ` +
       `exatamente como aparece nessa perspectiva (os números de citação já são ` +
       `globais entre todas as perspectivas): nunca inventes números de citação nem ` +
       `os renumeres. Uma perspectiva cuja marca diz fontes: nenhuma foi gerada sem ` +
@@ -539,7 +539,7 @@ const SYNTH_TEXT: Record<
         }
       }
       if (gaps.length > 0) {
-        lines.push(`Lacunas declaradas — as fontes locais não cobriram isto; diz-lo com clareza no relatório e não o preenchas:`);
+        lines.push(`Lacunas declaradas (as fontes locais não cobriram isto): diz-lo com clareza no relatório e não o preenchas:`);
         for (const g of gaps) lines.push(`- ${g}`);
       }
       return lines.length > 0 ? `\n\nResultados do contraste:\n${lines.join("\n")}` : "";
@@ -668,7 +668,7 @@ const DECOMPOSE_TEXT: Record<
     instruction:
       `Divide esta pregunta de investigación en 2-3 subpreguntas concretas que ` +
       `juntas la cubran bien (por ejemplo análisis técnico, contraargumentos, ` +
-      `implicaciones prácticas — las que encajen con esta pregunta). Una por ` +
+      `implicaciones prácticas, las que encajen con esta pregunta). Una por ` +
       `línea, sin numeración y sin comentarios extra. Escribe las subpreguntas en español.`,
     question: "Pregunta",
     subQuestions: "Subpreguntas",
@@ -679,7 +679,7 @@ const DECOMPOSE_TEXT: Record<
     instruction:
       `Divide esta pergunta de pesquisa em 2-3 subperguntas concretas que ` +
       `juntas a cubram bem (por exemplo análise técnica, contra-argumentos, ` +
-      `implicações práticas — as que servirem a esta pergunta). Uma por linha, ` +
+      `implicações práticas, as que servirem a esta pergunta). Uma por linha, ` +
       `sem numeração e sem comentários extra. Escreve as subperguntas em português.`,
     question: "Pergunta",
     subQuestions: "Subperguntas",

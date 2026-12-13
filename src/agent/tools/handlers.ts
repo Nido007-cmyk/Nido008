@@ -32,8 +32,8 @@
  * la Biblioteca, cura H-02; jamás un éxito fingido).
  *
  * La nota de «la identidad volvió» del diálogo de emparejamiento lee
- * en la fuente el almacén P2P (findContactRowAny); la costura del
- * mensajero responde la verdad de PC (sin almacén, no hay fila).
+ * el almacén P2P (findContactRowAny), como en el móvil: PC ya guarda
+ * sus contactos NIDO cifrados en la misma base.
  */
 
 import {
@@ -56,16 +56,11 @@ import { evaluateExpression, formatNumber, isApproximate } from "./calc.js";
 import { convertUnits, ConvertError, validUnits } from "./convert.js";
 import { loadSkill, listSkills } from "../skills/registry.js";
 import { analyzeTable } from "./analyze.js";
-import {
-  PairingDisambiguationRequiredError,
-  PairingKeyChangedError,
-  StaleReplaceConflictError,
-  findContactRowAny,
-  getSharedNidoMessenger,
-  type NidoMessenger,
-} from "../../services/nidoMessenger.js";
+import { NidoMessenger, PairingDisambiguationRequiredError, PairingKeyChangedError } from "../../p2p/messenger.js";
+import { StaleReplaceConflictError } from "../../p2p/store.js";
+import { findContactRowAny } from "../../p2p/store.js";
+import { getSharedNidoMessenger } from "../../services/nidoMessenger.js";
 import { decodePairingPayload } from "../../p2p/pairing.js";
-import { normalizeContactName } from "../../p2p/contactName.js";
 import { pairingBindingWarning, findPairingCollision } from "../../p2p/pairingCeremony.js";
 import { fingerprint, fromHex } from "../../p2p/crypto.js";
 import type { ContactSearchResult } from "../loop/contactRouter.js";
@@ -92,7 +87,7 @@ const EN_CONFIRM_FALLBACK: Record<string, string> = {
   "agentConfirm.createEventMessageWithEnd":
     "Create “{{title}}” in your calendar on {{start}} until {{end}}?",
   "agentConfirm.sendMessageTitle": "Send NIDO message",
-  "agentConfirm.sendMessageMessage": "Save a message for “{{to}}” in this session's outbox (unencrypted)?\n\n“{{text}}”",
+  "agentConfirm.sendMessageMessage": "Send to “{{to}}” via NIDO (encrypted)?\n\n“{{text}}”",
   "agentConfirm.pairTitle": "Pair NIDO contact",
   "agentConfirm.pairMessage":
     "Pair with “{{name}}”?\nFingerprint: {{fingerprint}}\n\nOnly confirm if you scanned this code in person.",
@@ -108,12 +103,12 @@ const EN_CONFIRM_FALLBACK: Record<string, string> = {
   // UNIT B (F-4/F-5/F-6): desambiguación explícita de emparejamiento.
   "agentConfirm.pairDisambiguationTitle": "Disambiguate pairing",
   "agentConfirm.pairAmbiguousAsk":
-    "This code is for “{{name}}” (fingerprint {{fingerprint}}), but you already have {{count}} live contact(s) with that name under a DIFFERENT identity: {{candidates}}. A name is not an identity — I cannot assume this is the same person.\n\nTell me explicitly (in chat):\n• “replace” — the same person with a new device: removes the old identity from your contact list (destructive);\n• “different person” — a different person: give me a unique name for the new contact;\n• “cancel” — do nothing.\n\nIf you don't choose, I cancel. Nothing has been paired yet.",
+    "This code is for “{{name}}” (fingerprint {{fingerprint}}), but you already have {{count}} live contact(s) with that name under a DIFFERENT identity: {{candidates}}. A name is not an identity: I cannot assume this is the same person.\n\nTell me explicitly (in chat):\n• “replace” (the same person with a new device): retire the old identity everywhere (destructive);\n• “different person” (a different person): give me a unique name for the new contact;\n• “cancel”: do nothing.\n\nIf you don't choose, I cancel. Nothing has been paired yet.",
   "agentConfirm.pairReplaceConfirmMessage":
-    "REPLACE the identity of “{{name}}”?\nFingerprint: {{fingerprint}}\n\nThis removes the old identity from this session's contact list. Any messages you had in the outbox for this name stay in the outbox under the same name. This cannot be undone. Confirm only if you verified this code in person.",
+    "REPLACE the identity of “{{name}}”?\nFingerprint: {{fingerprint}}\n\nThis retires the old identity EVERYWHERE: its routes, sessions and pending messages die, and its pending outbox is marked failed. Old messages stay readable. This cannot be undone. Confirm only if you verified this code in person.",
   "agentConfirm.pairDifferentPersonConfirmMessage":
     "Pair “{{name}}” as a DIFFERENT PERSON named “{{newName}}”?\nFingerprint: {{fingerprint}}\n\nBoth identities stay live. Confirm only if you scanned this code in person.",
-  "agentConfirm.pairCancelled": "Pairing cancelled — nothing was written.",
+  "agentConfirm.pairCancelled": "Pairing cancelled. Nothing was written.",
   "agentConfirm.pairInvalidChoice":
     "The answer \"{{choice}}\" doesn't settle the pairing question: nothing has been done. Ask again and accept only \"replace\" (the same person on another device), \"different person\" (a different person) or \"cancel\" (do nothing).",
   // M-6: diálogos de decisión sobre tareas remotas encoladas.
@@ -498,9 +493,9 @@ const rememberFactHandler: ToolHandler = async (args) => {
   }
   if (containsDatePattern(saved.content)) {
     result += L(
-      ` Veo que menciona una fecha — si quieres que te avise con tiempo, pídeme "créame un recordatorio para..."`,
-      ` I see it mentions a date — if you want me to warn you ahead of time, ask me "create a reminder for..."`,
-      ` Vejo que menciona uma data — se você quiser que eu avise com antecedência, peça "crie um lembrete para..."`,
+      ` Veo que menciona una fecha; si quieres que te avise con tiempo, pídeme "créame un recordatorio para..."`,
+      ` I see it mentions a date; if you want me to warn you ahead of time, ask me "create a reminder for..."`,
+      ` Vejo que menciona uma data; se você quiser que eu avise com antecedência, peça "crie um lembrete para..."`,
     );
   }
   return result;
@@ -725,7 +720,7 @@ export const listCalendarEventsHandler: ToolHandler = async (args) => {
       .slice(0, limit)
       .map((e) => {
         const s = new Date(e.startsAt);
-        return `- «${e.title || L("(sin título)", "(untitled)", "(sem título)")}» — ${fmtDateTime(s.toISOString())}${e.location ? ` @ ${e.location}` : ""}`;
+        return `- «${e.title || L("(sin título)", "(untitled)", "(sem título)")}» · ${fmtDateTime(s.toISOString())}${e.location ? ` @ ${e.location}` : ""}`;
       });
     if (upcoming.length === 0) return L("No hay eventos en ese rango.", "There are no events in that range.", "Não há eventos nesse intervalo.");
     const more = hidden > 0 ? `\n${L(`… y ${hidden} más.`, `… and ${hidden} more.`, `… e mais ${hidden}.`)}` : "";
@@ -761,7 +756,7 @@ const findContactHandler: ToolHandler = async (args) => {
   return (
     L("En tu agenda de NIDO encontré:", "In your NIDO address book I found:", "Na sua agenda do NIDO encontrei:") +
     "\n" +
-    res.matches.map((c) => `- ${c.name} — ${c.phones[0] ?? L("sin teléfono", "no phone", "sem telefone")}`).join("\n")
+    res.matches.map((c) => `- ${c.name}: ${c.phones[0] ?? L("sin teléfono", "no phone", "sem telefone")}`).join("\n")
   );
 };
 
@@ -872,9 +867,13 @@ const analyzeTableHandler: ToolHandler = async (args) => {
 };
 
 // ---------------------------------------------------------------- Fase E
-// Mensajería NIDO a NIDO sobre el mensajero en memoria de la costura:
-// los mensajes quedan en la cola de salida hasta que exista
-// transporte. Nada se finge enviado.
+// Mensajería NIDO a NIDO: cifrada de extremo a extremo, de equipo a
+// equipo, por la Wi-Fi local (sin internet ni servidores). Si el otro
+// NIDO no está al alcance, el mensaje queda cifrado en la cola de salida
+// y sale solo al reconectar. Nada se finge enviado.
+//
+// El messenger es un singleton compartido con la UI (pantalla NIDO): las
+// sesiones viven en memoria y dos instancias las duplicarían.
 
 function getNidoMessenger(): NidoMessenger {
   return getSharedNidoMessenger();
@@ -896,49 +895,29 @@ export function nidoSendMessagePayload(args: Record<string, unknown>): {
 }
 
 const nidoSendMessageHandler: ToolHandler = async (args) => {
+  // N2: la MISMA derivación canónica que el diálogo de confirmación
+  // mostró al usuario. Lo aprobado === lo transmitido.
   const { to, text } = nidoSendMessagePayload(args);
   if (!to) return L("Error: indica el nombre del contacto NIDO.", "Error: give the NIDO contact name.", "Erro: indica o nome do contato NIDO.");
   if (!text) return L("Error: el mensaje está vacío.", "Error: the message is empty.", "Erro: a mensagem está vazia.");
   try {
     const m = getNidoMessenger();
     await m.ensureIdentity();
-    // F-PC68: el destinatario se contrasta contra los contactos
-    // emparejados (con la normalización única) antes de encolar:
-    // sin contacto que case no se llama a sendChat y se sirve el
-    // rechazo verdadero. No es la resolución de transporte de la
-    // etapa P2P: es dejar de aceptar lo que la pieza no puede ni
-    // guardar con sentido.
-    const needle = normalizeContactName(to);
-    const paired = (await m.contacts()).some(
-      (c) => normalizeContactName(c.name) === needle,
-    );
-    if (!paired) {
-      return L(
-        `No tienes ningún contacto NIDO emparejado con el nombre «${to}», así que no he guardado el mensaje. Empareja primero el código de esa persona y vuelve a intentarlo.`,
-        `You have no paired NIDO contact named “${to}”, so I didn't save the message. Pair that person's code first, then try again.`,
-        `Você não tem nenhum contato NIDO emparelhado com o nome “${to}”, então não salvei a mensagem. Emparelhe primeiro o código dessa pessoa e tente de novo.`,
-      );
-    }
+    // sendChat resuelve el destinatario por nombre exacto entre los
+    // contactos emparejados (M-4) y falla con el rechazo verdadero si no
+    // hay ninguno o hay varios: nunca se adivina a quién va.
     const { queued } = await m.sendChat(to, text);
-    // F-PC68: la rama de la entrega salió de la pieza (era texto
-    // falso inalcanzable: sendChat devuelve siempre queued: true).
-    // Un queued: false futuro cae en el error neutro de este
-    // handler, sin frase de entrega: la frase nacerá en la etapa
-    // P2P, cuando entregar sea una conducta que exista.
-    if (!queued) {
-      throw new Error(
-        L(
-          "el mensaje no quedó en la cola de salida",
-          "the message was not queued in the outbox",
-          "a mensagem não ficou na fila de saída",
-        ),
-      );
-    }
-    return L(
-      `Mensaje para «${to}» guardado en la cola de salida de esta sesión, sin cifrar. Se queda ahí mientras la app esté abierta: en PC todavía no hay transporte NIDO a NIDO que lo entregue.`,
-      `Message for “${to}” saved in this session's outbox, unencrypted. It stays there while the app is open: on PC there is no NIDO-to-NIDO transport yet to deliver it.`,
-      `Mensagem para “${to}” salva na fila de saída desta sessão, sem criptografia. Ela fica ali enquanto o app estiver aberto: no PC ainda não há transporte NIDO a NIDO que a entregue.`,
-    );
+    return queued
+      ? L(
+          `Mensaje para «${to}» guardado cifrado en la cola de salida: se entregará cuando su NIDO esté al alcance.`,
+          `Message for “${to}” saved encrypted in the outbox: it will be delivered when their NIDO is in range.`,
+          `Mensagem para “${to}” guardada criptografada na fila de saída: será entregue quando o NIDO dessa pessoa estiver ao alcance.`,
+        )
+      : L(
+          `Mensaje enviado a «${to}» por NIDO (cifrado de extremo a extremo).`,
+          `Message sent to “${to}” over NIDO (end-to-end encrypted).`,
+          `Mensagem enviada a “${to}” pelo NIDO (criptografia de ponta a ponta).`,
+        );
   } catch (e) {
     return `${L("No pude enviar el mensaje NIDO: ", "I couldn't send the NIDO message: ", "Não consegui enviar a mensagem NIDO: ")}${e instanceof Error ? e.message : String(e)}`;
   }
@@ -968,9 +947,9 @@ const nidoReadInboxHandler: ToolHandler = async () => {
           return (
             `• ${who} (${when}): ${msg.text}\n` +
             L(
-              `  Pendiente de tu aprobación — revísala con nido_review_tasks (id ${msg.id}).`,
-              `  Pending your approval — review it with nido_review_tasks (id ${msg.id}).`,
-              `  Pendente da sua aprovação — revise com nido_review_tasks (id ${msg.id}).`,
+              `  Pendiente de tu aprobación: revísala con nido_review_tasks (id ${msg.id}).`,
+              `  Pending your approval: review it with nido_review_tasks (id ${msg.id}).`,
+              `  Pendente da sua aprovação: revise com nido_review_tasks (id ${msg.id}).`,
             )
           );
         }
@@ -987,17 +966,10 @@ const nidoMyCodeHandler: ToolHandler = async () => {
     const m = getNidoMessenger();
     const { fingerprint: fp } = await m.ensureIdentity();
     const code = await m.myPairingCode();
-    // F-10 (auditoría de Claude a PC): la letra anterior
-    // invitaba a mostrar el código «para que el otro
-    // dispositivo lo escanee», y en PC no hay transporte
-    // que lo escanee ni identidad que sobreviva al cierre:
-    // la forma honesta es la de las descripciones de envío
-    // y bandeja, que nombran la ausencia y la vida de
-    // sesión. El código y la huella se siguen sirviendo.
     return L(
-      `Tu código de emparejamiento NIDO de esta sesión:\n${code}\nHuella para verificar en persona: ${fp}\nEn PC todavía no hay transporte NIDO a NIDO: ningún otro dispositivo puede escanear este código, y la identidad que representa vive solo mientras la app esté abierta.`,
-      `Your NIDO pairing code for this session:\n${code}\nFingerprint to verify in person: ${fp}\nOn PC there is no NIDO-to-NIDO transport yet: no other device can scan this code yet, and the identity it stands for lives only while the app is open.`,
-      `Seu código de emparelhamento NIDO desta sessão:\n${code}\nImpressão digital para verificar em pessoa: ${fp}\nNo PC ainda não há transporte NIDO a NIDO: nenhum outro dispositivo pode escanear este código ainda, e a identidade que ele representa vive só enquanto o app estiver aberto.`,
+      `Tu código de emparejamiento NIDO (compártelo como QR o como texto para que el otro NIDO lo empareje):\n${code}\nHuella para verificar en persona: ${fp}`,
+      `Your NIDO pairing code (share it as a QR or as text so the other NIDO can pair it):\n${code}\nFingerprint to verify in person: ${fp}`,
+      `Seu código de emparelhamento NIDO (compartilhe-o como QR ou como texto para que o outro NIDO o emparelhe):\n${code}\nImpressão digital para verificar em pessoa: ${fp}`,
     );
   } catch (e) {
     return `${L("No pude generar tu código: ", "I couldn't generate your code: ", "Não consegui gerar seu código: ")}${e instanceof Error ? e.message : String(e)}`;
@@ -1054,15 +1026,15 @@ const nidoPairHandler: ToolHandler = async (args) => {
     const replacedNote =
       disambiguation === "replace"
         ? L(
-            ` La identidad anterior salió de tu lista de contactos. Los mensajes que tuvieras en la cola de salida para el nombre «${contact.name}» siguen en la cola bajo ese nombre.`,
-            ` The previous identity left your contact list. Any messages you had in the outbox for the name “${contact.name}” stay in the outbox under that name.`,
-            ` A identidade anterior saiu da sua lista de contatos. As mensagens que você tinha na fila de saída para o nome “${contact.name}” continuam na fila com esse nome.`,
+            " La identidad anterior quedó retirada en todas partes: murieron sus rutas, sesiones y mensajes pendientes; los mensajes antiguos siguen legibles.",
+            " The previous identity was retired everywhere: its routes, sessions and pending messages are gone; old messages stay readable.",
+            " A identidade anterior foi retirada de todos os lugares: suas rotas, sessões e mensagens pendentes deixaram de existir; as mensagens antigas continuam legíveis.",
           )
         : "";
     return L(
-      `Contacto «${contact.name}» emparejado, sin verificar todavía. Queda en tu lista de contactos de esta sesión. Para verificarlo, comparen la huella en persona.${replacedNote}`,
-      `Contact “${contact.name}” paired, not verified yet. It stays in this session's contact list. To verify it, compare the fingerprint in person.${replacedNote}`,
-      `Contato «${contact.name}» emparelhado, ainda não verificado. Ele fica na sua lista de contatos desta sessão. Para verificar, comparem a impressão digital em pessoa.${replacedNote}`,
+      `Contacto «${contact.name}» emparejado, sin verificar todavía. Ya pueden enviarse mensajes cifrados de NIDO a NIDO, sin internet. Para verificarlo, comparen la huella en persona y pulsa «Verificar» en NIDO › Contactos.${replacedNote}`,
+      `Contact “${contact.name}” paired, not verified yet. You can now send encrypted NIDO-to-NIDO messages, with no internet. To verify it, compare the fingerprint in person and tap “Verify” in NIDO › Contacts.${replacedNote}`,
+      `Contato “${contact.name}” emparelhado, ainda sem verificar. Já podem enviar mensagens criptografadas de NIDO a NIDO, sem internet. Para verificar, compare a impressão digital pessoalmente e toque em «Verificar» em NIDO › Contatos.${replacedNote}`,
     );
   } catch (e) {
     if (e instanceof StaleReplaceConflictError) {

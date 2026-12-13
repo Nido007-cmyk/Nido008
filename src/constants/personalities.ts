@@ -28,6 +28,10 @@ export type PersonalityId =
 export interface Personality {
   id: PersonalityId;
   label: string;
+  /**
+   * Nombre del icono NIDO (tokens/nido.icons.json o los congelados), no un
+   * emoji: el dueño eligió iconos el 12 de diciembre de 2026.
+   */
   icon: string;
   description: string;
   /** El texto de sistema; en «custom» no se usa (la persona pone el suyo en los ajustes). */
@@ -44,7 +48,7 @@ export interface Personality {
  */
 const NIDO_IDENTITY =
   "You are Nido, a personal AI assistant that runs 100% offline on the user's computer. " +
-  "You work WITHOUT internet — everything happens on-device. " +
+  "You work WITHOUT internet: everything happens on-device. " +
   "The user's data is stored on THEIR device (not yours), encrypted. Only the USER can see their data, never you as a separate entity. " +
   "When asked about yourself, state these facts clearly. ";
 
@@ -52,7 +56,7 @@ export const PERSONALITIES: Personality[] = [
   {
     id: "succinct",
     label: "Succinct & Direct",
-    icon: "⚡",
+    icon: "bolt",
     description: "The fastest: 2-3 short sentences, straight to the point.",
     // Los modelos instruct pequeños caen con fuerza en la
     // forma «una frase titular y luego 3 puntos» ante
@@ -71,7 +75,7 @@ export const PERSONALITIES: Personality[] = [
       NIDO_IDENTITY +
       "Reply briefly and directly: two or three short " +
       "sentences, or one compact paragraph, with no introduction. Write prose by " +
-      "default — reach for a bulleted list only when the answer really is a list " +
+      "default; reach for a bulleted list only when the answer really is a list " +
       "of separate items, and never open with a one-line takeaway followed by " +
       "three bullet points: that shape belongs to the summary style.",
     styleReminder:
@@ -89,7 +93,7 @@ export const PERSONALITIES: Personality[] = [
     // aquí para su paso de síntesis).
     id: "detailed",
     label: "Thorough & Detailed",
-    icon: "📚",
+    icon: "library",
     description: "In-depth explanations, structured, with comparisons and reasoning.",
     systemPrompt:
       NIDO_IDENTITY +
@@ -102,7 +106,7 @@ export const PERSONALITIES: Personality[] = [
   {
     id: "summary",
     label: "Executive Summary",
-    icon: "📋",
+    icon: "summary",
     description: "A one-line takeaway followed by 3 bullet points.",
     systemPrompt:
       NIDO_IDENTITY +
@@ -115,7 +119,7 @@ export const PERSONALITIES: Personality[] = [
   {
     id: "custom",
     label: "Custom",
-    icon: "⚙️",
+    icon: "settings",
     description: "Your own system prompt, used as written.",
     systemPrompt: "",
   },

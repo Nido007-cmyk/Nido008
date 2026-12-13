@@ -48,11 +48,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
-const appSrc = readFileSync(
-  path.join(process.cwd(), "app", "src", "App", "App.tsx"),
-  "utf8",
-);
+const appSrc = readAppSource();
 
 /** La rebanada de PacksTab entera: los gestos se buscan dentro de ella. */
 const packsTabSrc = (() => {

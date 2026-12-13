@@ -34,9 +34,10 @@
  *     carcasa ya usa para su estado (lectura
  *     síncrona de un JSON en userData con caída):
  *     con noche guardada, el fondo de Night Garden
- *     (#10140F, el token --bg del tema); con día o
- *     sin tema legible, el de Daylight (#F7F5F0),
- *     que es el tema de nacimiento y no miente.
+ *     (#0E1411, el token --bg del tema); con día, el
+ *     de Daylight (#F6F4EF); con «Como el sistema» o
+ *     sin tema legible (UI común), el del sistema
+ *     operativo, que es el tema de nacimiento.
  *
  * Nacimiento sin la cura: el render devuelve `null`
  * mientras el bootstrap no llega ni ha fallado
@@ -48,6 +49,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const readSource = (rel: string) =>
   readFile(path.join(process.cwd(), rel), "utf8");
@@ -56,7 +58,7 @@ let appSource = "";
 let shellSource = "";
 
 beforeAll(async () => {
-  appSource = await readSource(path.join("app", "src", "App", "App.tsx"));
+  appSource = await readAppSource();
   shellSource = await readSource(path.join("app", "electron", "shell.ts"));
 });
 
@@ -89,7 +91,7 @@ describe("T-UI-D · UI-14 — el arranque se pinta", () => {
     expect(boot).toContain("{bootText.retry}");
   });
 
-  it("caso 2 · el fondo de la ventana sigue el tema guardado: noche #10140F, día o sin tema legible #F7F5F0", () => {
+  it("caso 2 · el fondo de la ventana sigue el tema guardado: noche #0E1411, día #F6F4EF, sin tema fijo el del sistema", () => {
     // La decisión vive en su función, sobre el
     // fichero de preferencias de la casa.
     const decide = window_(
@@ -98,12 +100,15 @@ describe("T-UI-D · UI-14 — el arranque se pinta", () => {
       900,
     );
     expect(decide).toContain("nido-prefs.json");
-    expect(decide).toContain('parsed.theme === "night"');
-    expect(decide).toContain('"#10140F"');
-    expect(decide).toContain('"#F7F5F0"');
+    expect(decide).toContain('theme === "night"');
+    // UI común: sin tema fijo («system» o sin fichero) manda
+    // el tema del sistema operativo.
+    expect(decide).toContain("nativeTheme.shouldUseDarkColors");
+    expect(decide).toContain('"#0E1411"');
+    expect(decide).toContain('"#F6F4EF"');
     // Y la ventana la sirve: nada de claro fijo como
     // opción de la ventana.
     expect(shellSource).toContain("backgroundColor: startupBackgroundColor()");
-    expect(shellSource).not.toContain('backgroundColor: "#F7F5F0"');
+    expect(shellSource).not.toContain('backgroundColor: "#F6F4EF"');
   });
 });

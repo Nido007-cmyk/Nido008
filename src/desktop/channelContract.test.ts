@@ -20,15 +20,17 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { readAppSource } from "../../app/src/App/appSource.testkit.js";
+import { readServicesSource } from "../../app/electron/servicesSource.testkit.js";
 
 const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 
 const preload = read("../../app/electron/preload.ts");
 const indexSrc = read("../../app/electron/index.ts");
-const appSrc = read("../../app/src/App/App.tsx");
+const appSrc = readAppSource();
 const mainSrc =
-  read("../../app/electron/services.ts") +
+  readServicesSource() +
   "\n" +
   indexSrc +
   "\n" +
@@ -37,7 +39,12 @@ const mainSrc =
   // E8 (paso 6): la carcasa de avisos emite nido:notices-show
   // desde noticeShell.ts; el censo la lee como parte del
   // principal, que es donde vive.
-  read("../../app/electron/noticeShell.ts");
+  read("../../app/electron/noticeShell.ts") +
+  "\n" +
+  // A-1 (Mensajes NIDO reales en PC): los canales nido:p2p-*
+  // se registran en nidoMessaging.ts, por el mismo handle con
+  // guarda de remitente que services.ts le inyecta.
+  read("../../app/electron/nidoMessaging.ts");
 
 const grab = (src: string, re: RegExp) => [...src.matchAll(re)].map((m) => m[1]);
 
@@ -52,7 +59,7 @@ const onMain = new Set(grab(mainSrc, /ipcMain\.on\("([^"]+)"/g));
 const emitted = new Set(grab(mainSrc, /\.send\("([^"]+)"/g));
 
 describe("IPC channel contract census (tanda 14)", () => {
-  it("the preload surface is the signed one (87 invokes, 2 sends, 8 listeners)", () => {
+  it("the preload surface is the signed one (98 invokes, 2 sends, 9 listeners)", () => {
     // Re-firmado en E4 (paso 6): la superficie del gestor
     // añadió tres canales (model-download, model-download-pause
     // y model-discard); modelsListLight reusa models-list.
@@ -190,13 +197,19 @@ describe("IPC channel contract census (tanda 14)", () => {
     // reporte): el reporte de una respuesta añade un
     // canal (conversation-report-answer) junto a los de
     // la conversación (87/87).
-    expect(invoked.size).toBe(87);
+    // Re-firmado en A-1 (Mensajes NIDO reales en PC): el
+    // panel NIDO añade once canales (p2p-state,
+    // p2p-accept-terms, p2p-link-start, p2p-link-stop,
+    // p2p-pair, p2p-verify, p2p-conversation, p2p-send,
+    // p2p-connect, p2p-block y p2p-delete) y un evento
+    // (nido:p2p-event) (98/98).
+    expect(invoked.size).toBe(98);
     expect(sent).toEqual(new Set(["nido:confirm-response", "nido:voice-dictation-audio"]));
     // Re-firmado en E8 (paso 6): el clic de la notificación
     // del sistema y las acciones de la bandeja emiten
     // nido:notices-show hacia el renderizador.
     expect(listened).toEqual(
-      new Set(["nido:turn-token", "nido:turn-phase", "nido:confirm-request", "nido:vault-locked", "nido:notices-show", "nido:voice-event", "nido:voice-asset-progress", "nido:link"]),
+      new Set(["nido:turn-token", "nido:turn-phase", "nido:confirm-request", "nido:vault-locked", "nido:notices-show", "nido:voice-event", "nido:voice-asset-progress", "nido:link", "nido:p2p-event"]),
     );
   });
 
@@ -347,7 +360,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // 99 → 100 en la cura PC n.º 4 (CM-1 y marca de
     // reporte): conversationReportAnswer, el gesto de
     // reportar una respuesta junto a conversationEditAnswer.
-    expect(exposed.size).toBe(100);
+    // 100 → 112 en A-1 (Mensajes NIDO reales en PC): los
+    // once miembros p2p* del panel NIDO y su oyente
+    // onP2PEvent.
+    expect(exposed.size).toBe(112);
     expect([...typed].sort()).toEqual([...exposed].sort());
   });
 
@@ -392,8 +408,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // La cura PC n.º 4 (CM-1 y marca de reporte) lo
     // deja en 87: conversation-report-answer, el
     // reporte de una respuesta, invocado y manejado.
-    expect(invoked.size).toBe(87);
-    expect(handled.size).toBe(87);
+    // A-1 (Mensajes NIDO reales en PC) lo deja en 98:
+    // los once canales nido:p2p-* del panel NIDO.
+    expect(invoked.size).toBe(98);
+    expect(handled.size).toBe(98);
   });
 
   it("services install before the shell boots (R-2)", () => {

@@ -18,12 +18,14 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { indexOfTopLevel, readAppSource } from "../src/App/appSource.testkit.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
 const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 
-const app = read("../src/App/App.tsx");
-const services = read("./services.ts");
+const app = readAppSource();
+const services = readServicesSource();
 const preload = read("./preload.ts");
 
 /** El cuerpo de la vista Evaluation dentro de App.tsx. */
@@ -31,7 +33,7 @@ function evaluationSlice(): string {
   const start = app.indexOf("function EvaluationView");
   if (start < 0) return "";
   const rest = app.slice(start + 10);
-  const next = rest.indexOf("\nfunction ");
+  const next = indexOfTopLevel(rest, "\nfunction ");
   return next < 0 ? app.slice(start) : app.slice(start, start + 10 + next);
 }
 
@@ -40,7 +42,7 @@ function settingsSlice(): string {
   const start = app.indexOf("function SettingsView");
   if (start < 0) return "";
   const rest = app.slice(start + 10);
-  const next = rest.indexOf("\nfunction ");
+  const next = indexOfTopLevel(rest, "\nfunction ");
   return next < 0 ? app.slice(start) : app.slice(start, start + 10 + next);
 }
 
@@ -49,7 +51,7 @@ function functionSlice(name: string): string {
   const start = app.indexOf(`function ${name}`);
   if (start < 0) return "";
   const rest = app.slice(start + 10);
-  const next = rest.indexOf("\nfunction ");
+  const next = indexOfTopLevel(rest, "\nfunction ");
   return next < 0 ? app.slice(start) : app.slice(start, start + 10 + next);
 }
 

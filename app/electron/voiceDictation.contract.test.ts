@@ -25,15 +25,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { readAppSource } from "../src/App/appSource.testkit.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
-const appSrc = readFileSync(
-  fileURLToPath(new URL("../src/App/App.tsx", import.meta.url)),
-  "utf8",
-);
-const servicesSrc = readFileSync(
-  fileURLToPath(new URL("./services.ts", import.meta.url)),
-  "utf8",
-);
+const appSrc = readAppSource();
+const servicesSrc = readServicesSource();
 const voicePortSrc = readFileSync(
   fileURLToPath(new URL("../src/App/voicePort.ts", import.meta.url)),
   "utf8",

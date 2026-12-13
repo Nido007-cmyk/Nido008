@@ -24,6 +24,7 @@
  */
 
 import { normalizeForRouting } from "./routingText.js";
+import { readNumbers } from "./numberReading.js";
 import { estimateTokens } from "./contextBudget.js";
 import type { ChatMessageInput, SamplingPresetName } from "../../core/engine.js";
 import {
@@ -43,6 +44,7 @@ import {
 } from "./contactRouter.js";
 import { agentFallbackText, type FallbackLang } from "./fallbackText.js";
 import {
+  askNumberReading,
   choiceQuestionText,
   extractToolAction,
   settleSharedLang,
@@ -71,7 +73,11 @@ import { generateToolCallJson } from "./toolCallJson.js";
 import { validateStructuredOutput } from "./structuredOutput.js";
 import { extractRememberFact } from "./rememberRouter.js";
 import { actionLog } from "../actionLog.js";
-import { isToolDisabled } from "../tools/toolPermissions.js";
+import {
+  getToolPermissionsUnreadableKind,
+  isToolDisabled,
+  toolOffReason,
+} from "../tools/toolPermissions.js";
 import { listSkillNamesForPrompt } from "../skills/registry.js";
 import type { LabeledContent, PolicyDecision } from "../policy/policyEngine.js";
 import { wrapUntrusted, neutralizeUntrustedTags, neutralizeStructuralMimics } from "../policy/policyEngine.js";
@@ -299,6 +305,8 @@ export interface AgentRouting {
    * silencio y el turno parecía «sin llamadas» sin dejar rastro.
    */
   malformedToolBlocks?: number;
+  /** Auditoría 0.1.146 del móvil (A-02): la memoria no se pudo leer en este turno. */
+  memoryUnreadable?: true;
 }
 
 /** Lo que el núcleo del loop va apuntando para AgentRouting. */
@@ -309,6 +317,8 @@ interface RoutingTrace {
   fallback: AgentRouting["fallback"];
   /** m-23 (T-10, 0.1.99): bloques de llamada malformados en el turno. */
   malformed: number;
+  /** Auditoría 0.1.146 del móvil (A-02): la memoria no se pudo leer. */
+  memoryUnreadable?: boolean;
 }
 
 /**
@@ -1283,6 +1293,27 @@ function pushPolicyContext(context: LabeledContent[], result: string, name: stri
   }
 }
 
+/**
+ * Auditoría 0.1.146 (A-03): guarda un recordatorio secundario (el que
+ * acompaña a una persona o a un dato con fecha) sin dejar que un fallo
+ * de la base salga del turno. Devuelve null si no se pudo guardar y lo
+ * apunta en el registro de acciones, como la rama principal.
+ */
+async function saveReminderSafely<R extends { id: string; text: string }>(
+  save: (r: { text: string; dueAt: string; repeat: "year" | null }) => Promise<R>,
+  input: { text: string; dueAt: string; repeat: "year" | null }
+): Promise<R | null> {
+  try {
+    const reminder = await save(input);
+    actionLog.record("create_reminder", "executed", false, { kind: "reminder", id: reminder.id });
+    return reminder;
+  } catch (e) {
+    actionLog.record("create_reminder", "failed");
+    console.warn("[agent] could not save reminder:", (e as Error)?.message ?? e);
+    return null;
+  }
+}
+
 export async function runAgentLoop(
   userText: string,
   options: AgentLoopOptions
@@ -1290,7 +1321,13 @@ export async function runAgentLoop(
   const trace: RoutingTrace = { modelCalled: false, modelTools: [], retry: null, fallback: null, malformed: 0 };
   // 0.1.42: todas las vías deterministas (y el modelo) leen el texto sin
   // muletillas ni espacios de más (ver routingText.ts).
-  const result = await runAgentLoopCore(normalizeForRouting(userText), options, trace);
+  const core = await runAgentLoopCore(normalizeForRouting(userText), options, trace);
+  const result = trace.memoryUnreadable
+    ? {
+        ...core,
+        response: `${core.response}${routerMessage("memoryUnreadable", options.lang === "en" || options.lang === "pt" ? options.lang : "es")}`,
+      }
+    : core;
   // Las vías deterministas se nombran por la herramienta que usaron (su
   // primera toolUse); sin herramienta (plantillas, preguntas de elección,
   // «¿a qué hora?») son «fixed». Si el modelo generó, la vía es «model»
@@ -1304,6 +1341,7 @@ export async function runAgentLoop(
       retry: trace.retry,
       fallback: trace.fallback,
       ...(trace.malformed > 0 ? { malformedToolBlocks: trace.malformed } : {}),
+      ...(trace.memoryUnreadable ? { memoryUnreadable: true as const } : {}),
     },
   };
 }
@@ -1437,6 +1475,8 @@ async function runAgentLoopCore(
     const outcome = await runContactAction(contactAction, {
       search: options.contactSearch!,
       isDisabled: isToolDisabled,
+      offReason: toolOffReason,
+      unreadableKind: getToolPermissionsUnreadableKind,
       recordFind: (status) => actionLog.record("find_contact", status),
       save: options.contactSave,
       recordSave: (status) => actionLog.record("save_person", status),
@@ -1464,6 +1504,8 @@ async function runAgentLoopCore(
         signal: options.signal,
       }),
     isDisabled: isToolDisabled,
+    offReason: toolOffReason,
+    unreadableKind: getToolPermissionsUnreadableKind,
     listNotes: options.listNoteTitles,
     listNotesFull: options.listNotesFull,
     listReminders: options.listReminders,
@@ -1484,16 +1526,31 @@ async function runAgentLoopCore(
   // de la pregunta anterior. Hasta la 0.1.24 la pregunta no guardaba
   // estado y la respuesta caía a conocimiento, sin borrar ni leer nada.
   const pendingChoice = options.choiceStore?.current ?? null;
+  // Gemela del lote 0.1.132 del móvil (S-C1): en una corrida sin
+  // persona (restrictFastPathsToHandlers) la elección pendiente no se
+  // consume: se olvida y el turno sigue. El armado ya tiene su guarda
+  // (L-28) y esta es la del consumo: sin ella, un llamador que pasara
+  // el almacén compartido a una corrida programada ejecutaría la
+  // lectura o el borrado elegidos ante un texto con forma de ordinal.
+  if (pendingChoice && options.choiceStore && options.restrictFastPathsToHandlers) {
+    options.choiceStore.current = null;
+  }
   // 0.1.37 (auditoría): caducada o con pinta de orden nueva → se olvida y
   // el turno sigue su curso normal (choiceTurnKind decide, igual que en
   // la puerta del chat).
-  if (pendingChoice && options.choiceStore && choiceTurnKind(userText, pendingChoice) === "none") {
+  else if (pendingChoice && options.choiceStore && choiceTurnKind(userText, pendingChoice) === "none") {
     options.choiceStore.current = null;
   } else if (pendingChoice && options.choiceStore) {
     const resolution = resolveChoiceReply(userText, pendingChoice.candidates);
     if (resolution?.type === "cancel") {
       options.choiceStore.current = null;
       return { stopped: false, timedOut: false, response: routerMessage("cancelled", pendingChoice.lang), intent, toolUses: [], deterministic: true };
+    }
+    if (resolution?.type === "pick" && pendingChoice.action === "numberReading") {
+      // Auditoría 0.1.146 (A-01): la persona eligió la lectura del
+      // número; el turno se rutea de nuevo con el texto ya sin ambigüedad.
+      options.choiceStore.current = null;
+      return runAgentLoopCore(pendingChoice.candidates[resolution.index]!.match, options, trace);
     }
     if (resolution?.type === "pick") {
       options.choiceStore.current = null;
@@ -1526,6 +1583,46 @@ async function runAgentLoopCore(
   // la extracción no consulta los rellenos de lo pendiente
   // (fills: false): el arrancador o la pregunta que el
   // usuario dejó abiertos no son materia de una tarea.
+  // Auditoría de la casa sobre la 0.1.146 del móvil (A-01), traída a PC:
+  // un número con un solo separador y tres cifras detrás («1.000»,
+  // «12,500») es ambiguo y ni el cálculo ni la conversión deterministas
+  // eligen. Antes el turno caía al modelo, que elegía la lectura por su
+  // cuenta. Ahora: si alguna de las dos lecturas es una cuenta o una
+  // conversión determinista, NIDO pregunta cuál (elección pendiente, en
+  // los tres idiomas). Lo que no es ambiguo («1.000.000», «1.000,5») se
+  // reescribe y se rutea sin preguntar. Sin persona delante (vía
+  // programada) no se pregunta: el turno sigue como antes.
+  const numberReading = readNumbers(userText);
+  if (numberReading) {
+    const deterministic = (text: string): boolean => {
+      if (fastPathAllowed("calculate") && extractCalcAction(text)) return true;
+      const a = extractToolAction(text, new Date(), { fills: false });
+      if (a === null || a.kind !== "convert") return false;
+      const tool = toolForAction(a);
+      return tool !== null && fastPathAllowed(tool);
+    };
+    if (numberReading.kind === "clear" && deterministic(numberReading.text)) {
+      return runAgentLoopCore(numberReading.text, options, trace);
+    }
+    if (
+      numberReading.kind === "ambiguous" &&
+      !options.restrictFastPathsToHandlers &&
+      options.choiceStore &&
+      (deterministic(numberReading.thousandsText) || deterministic(numberReading.decimalText))
+    ) {
+      const convertAction = extractToolAction(numberReading.thousandsText, new Date(), { fills: false });
+      const lang: RouterLang =
+        convertAction?.kind === "convert" ? convertAction.lang : options.lang === "en" || options.lang === "pt" ? options.lang : "es";
+      return {
+        stopped: false,
+        timedOut: false,
+        response: askNumberReading(toolDeps, numberReading, lang),
+        intent,
+        toolUses: [],
+        deterministic: true,
+      };
+    }
+  }
   const rawToolAction = extractToolAction(userText, new Date(), {
     fills: !options.restrictFastPathsToHandlers,
   });
@@ -1795,17 +1892,25 @@ async function runAgentLoopCore(
         // programa ningún aviso (el dato sí se guarda). Y un cumpleaños se
         // repite cada año, igual que por la ruta de los hechos.
         const yearly = /cumplea[ñn]os|birthday|anivers[aá]rio/i.test(userText);
-        const reminder = await saveReminder({
+        // Auditoría 0.1.146 del móvil (A-03): la misma red que sus ramas
+        // gemelas. Sin ella, un fallo de la base al guardar el recordatorio
+        // salía del turno como excepción DESPUÉS de guardar a la persona y
+        // el dato: la persona veía un error y, al repetir, duplicaba.
+        const reminder = await saveReminderSafely(saveReminder, {
           text: `${saved.map((p) => p.name).join(" y ")}: ${userText.trim()}`,
           dueAt,
           repeat: yearly ? "year" : null,
         });
-        // M10 FIX: programar notificación del sistema.
-        try {
-          const { scheduleReminderNotification } = await import("../../notify/notifications.js");
-          await scheduleReminderNotification(reminder.id, reminder.text, new Date(dueAt), yearly ? "year" : null);
-        } catch { /* best-effort */ }
-        extraNote = routerMessage(yearly ? "factReminderYearlyNote" : "personDateNote", reminderLang);
+        if (reminder) {
+          // M10 FIX: programar notificación del sistema.
+          try {
+            const { scheduleReminderNotification } = await import("../../notify/notifications.js");
+            await scheduleReminderNotification(reminder.id, reminder.text, new Date(dueAt), yearly ? "year" : null);
+          } catch { /* best-effort */ }
+          extraNote = routerMessage(yearly ? "factReminderYearlyNote" : "personDateNote", reminderLang);
+        } else {
+          extraNote = " " + routerMessage("reminderSaveFailed", reminderLang);
+        }
       }
     }
     if (failedNames.length) {
@@ -1837,7 +1942,25 @@ async function runAgentLoopCore(
         : reminderLang === "pt"
           ? `Meu nome é ${selfName}`
           : `Me llamo ${selfName}`;
-    await saveFact({ content: factText, category: "general", source: "user" });
+    // Hallado por la guarda de escrituras (persistenceNet.guard.test.ts,
+    // nacida de A-03 de la auditoría 0.1.146): esta rama tampoco tenía
+    // red. Un fallo de la base respondía con un error genérico.
+    try {
+      await saveFact({ content: factText, category: "general", source: "user" });
+    } catch (e) {
+      return {
+        stopped: false,
+        timedOut: false,
+        response: routerMessage("factSaveFailed", reminderLang),
+        intent,
+        toolUses: [
+          {
+            name: "remember_fact",
+            result: `Fallo al guardar hecho: ${e instanceof Error ? e.message : String(e)}`,
+          },
+        ],
+      };
+    }
     return {
       stopped: false, timedOut: false,
       response: routerMessage("selfNameSaved", reminderLang, { name: selfName }),
@@ -1902,17 +2025,23 @@ async function runAgentLoopCore(
       const { reminderTitleForFact } = await import("./rememberRouter.js");
       // 0.1.35: un cumpleaños se repite cada año (antes avisaba una sola vez).
       const yearly = /cumplea[ñn]os|birthday|anivers[aá]rio/i.test(extraction.content);
-      const reminder = await saveReminder({
+      // Auditoría 0.1.146 del móvil (A-03, gemela): la ruta de los hechos
+      // tenía el mismo hueco que la de personas.
+      const reminder = await saveReminderSafely(saveReminder, {
         text: reminderTitleForFact(extraction.content),
         dueAt,
         repeat: yearly ? "year" : null,
       });
-      // M10 FIX: programar notificación del sistema.
-      try {
-        const { scheduleReminderNotification } = await import("../../notify/notifications.js");
-        await scheduleReminderNotification(reminder.id, reminder.text, new Date(dueAt), yearly ? "year" : null);
-      } catch { /* best-effort */ }
-      reminderNote = routerMessage(yearly ? "factReminderYearlyNote" : "factReminderNote", reminderLang);
+      if (reminder) {
+        // M10 FIX: programar notificación del sistema.
+        try {
+          const { scheduleReminderNotification } = await import("../../notify/notifications.js");
+          await scheduleReminderNotification(reminder.id, reminder.text, new Date(dueAt), yearly ? "year" : null);
+        } catch { /* best-effort */ }
+        reminderNote = routerMessage(yearly ? "factReminderYearlyNote" : "factReminderNote", reminderLang);
+      } else {
+        reminderNote = " " + routerMessage("reminderSaveFailed", reminderLang);
+      }
     }
     // Retornar directamente con confirmación honesta. El trace indica
     // que fue la vía determinística, no el modelo.
@@ -1932,7 +2061,16 @@ async function runAgentLoopCore(
     };
   }
 
-  const mem = await options.loadMemory?.().catch(() => null);
+  // Auditoría 0.1.146 (A-02): un fallo al LEER la memoria ya no se
+  // traga en silencio. El turno sigue sin ella (no hay nada mejor que
+  // hacer), pero queda en la traza del turno y la respuesta lleva un
+  // aviso fijo en el idioma de la persona (lo añade runAgentLoop), como
+  // ya se hacía con los fallos de escritura.
+  const mem = await options.loadMemory?.().catch((e: unknown) => {
+    trace.memoryUnreadable = true;
+    console.warn("[agent] could not read memory:", (e as Error)?.message ?? e);
+    return null;
+  });
 
   // 0.1.20 (M1): consultas SOBRE la memoria («¿cómo se llama mi
   // mamá?») se responden desde lo guardado, no desde el modelo.

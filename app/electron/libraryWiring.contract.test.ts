@@ -56,8 +56,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { indexOfTopLevel, readAppSource } from "../src/App/appSource.testkit.js";
 
-const appSrc = readFileSync(fileURLToPath(new URL("../src/App/App.tsx", import.meta.url)), "utf8");
+const appSrc = readAppSource();
 const policySrc = readFileSync(
   fileURLToPath(new URL("../../src/services/attachmentPolicy.ts", import.meta.url)),
   "utf8",
@@ -73,7 +74,7 @@ function locale(lang: string): Record<string, Record<string, string>> {
 function region(src: string, startMarker: string): string {
   const start = src.indexOf(startMarker);
   expect(start, `la componente ${startMarker} existe`).toBeGreaterThan(-1);
-  const next = src.indexOf("\nfunction ", start + startMarker.length);
+  const next = indexOfTopLevel(src, "\nfunction ", start + startMarker.length);
   return src.slice(start, next === -1 ? src.length : next);
 }
 

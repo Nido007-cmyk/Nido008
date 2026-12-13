@@ -45,11 +45,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
-const appSrc = readFileSync(
-  fileURLToPath(new URL("../src/App/App.tsx", import.meta.url)),
-  "utf8",
-);
+const appSrc = readAppSource();
 const indexHtml = readFileSync(
   fileURLToPath(new URL("../src/index.html", import.meta.url)),
   "utf8",
@@ -97,8 +95,11 @@ describe("F-25 · patrón A: el lang del documento, como contrato", () => {
     const all = documentLangAssignments();
     expect(all).toHaveLength(1);
     // La única asignación es la del efecto del caso 1.
-    const bootAt = appSrc.indexOf("const root = document.documentElement;");
+    // La posición se mide dentro del propio App.tsx, que es el
+    // archivo donde la búsqueda encontró la asignación.
+    const bootAt = readFileSync(all[0].file, "utf8").indexOf("const root = document.documentElement;");
     expect(all[0].file.endsWith("App.tsx")).toBe(true);
+    expect(bootAt).toBeGreaterThanOrEqual(0);
     expect(all[0].at).toBeGreaterThan(bootAt);
     // La carcasa no gobierna: su lang fijo queda fijado
     // como lo que es, la lengua previa al bootstrap.

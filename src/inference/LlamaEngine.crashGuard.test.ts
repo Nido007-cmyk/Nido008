@@ -128,6 +128,7 @@ import {
   parseNativeSessionRecord,
   resetBackgroundIndexingHold,
 } from "../diagnostics/nativeSession.js";
+import { readServicesSource } from "../../app/electron/servicesSource.testkit.js";
 
 const FILENAME = "qwen3-0.6b-q4km.gguf";
 const GUARD_FILE = "nido-crash-guard.json";
@@ -298,10 +299,7 @@ describe("la fachada es dueña del registro del CrashGuard (ronda 9, paso 3)", (
 
 describe("contrato sobre la fuente: el borrado total resetea la memoria de la fachada", () => {
   it("el manejador de nido:vault-wipe llama a los dos resets tras wipeAllState", async () => {
-    const source = await readFile(
-      path.join(process.cwd(), "app", "electron", "services.ts"),
-      "utf8",
-    );
+    const source = await readServicesSource();
     const a = source.indexOf('handle("nido:vault-wipe"');
     const b = source.indexOf('handle("', a + 1);
     expect(a).toBeGreaterThanOrEqual(0);

@@ -82,6 +82,12 @@ interface Settings {
    */
   disabledToolsUnconfirmed?: boolean;
   /** 0.1.14: guía de usuario (lecciones abiertas). */
+  /**
+   * Cierre Play (tanda 2), copiado del móvil: el usuario aceptó las
+   * condiciones del relevo entre amigos. Sin aceptación no se puede
+   * emparejar, conectar ni enviar por el relevo.
+   */
+  p2pTermsAccepted?: boolean;
   guideVisited?: string[];
   /** 0.1.55: country chosen on the Emergency tab (ISO 3166-1 alpha-2). */
   emergencyRegion?: string;
@@ -1328,6 +1334,20 @@ export async function setDisabledToolNames(names: string[]): Promise<void> {
 }
 
 // ------------------------------------------------------------ guía (0.1.14)
+
+// ------------------------------------------------- términos del relevo
+
+/** ¿Aceptó ya el usuario las condiciones del relevo entre amigos? */
+export async function getP2pTermsAccepted(): Promise<boolean> {
+  const s = await readSettings();
+  return s.p2pTermsAccepted === true;
+}
+
+export async function setP2pTermsAccepted(accepted = true): Promise<void> {
+  return mutateSettings((s) => {
+    s.p2pTermsAccepted = accepted;
+  });
+}
 
 /** Lessons the user opened ("module.lesson"). Losing it is harmless. */
 export async function getGuideVisited(): Promise<string[]> {

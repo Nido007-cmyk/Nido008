@@ -309,12 +309,16 @@ describe("Ronda 16 · la negación en medio de la frase (H-1 de la caza post-E12
     expect(facts).toHaveLength(2);
   });
 
-  it("guarda · el detalle con negación dentro: la fusión conserva el guardado entero, no lo convierte en corrección", async () => {
+  // Alineación con el móvil (doctrina M-4, su par PC-25): con distinta
+  // polaridad no hay fusión ni corrección; los dos hechos son compatibles
+  // y conviven, sin que ninguno se coma al otro. Antes PC los fundía en
+  // el guardado; el móvil los deja convivir a propósito, y PC adopta su
+  // comportamiento (decisión del dueño: llevar el comportamiento).
+  it("guarda · el detalle con negación dentro: no es corrección; los dos hechos conviven, ninguno se pierde", async () => {
     await store.saveFact({ content: "vivo en Tucson y no fumo" });
     await store.saveFact({ content: "vivo en Tucson" });
     const facts = await store.getFacts();
-    expect(facts).toHaveLength(1);
-    expect(facts[0].content).toBe("vivo en Tucson y no fumo");
+    expect(facts.map((f) => f.content).sort()).toEqual(["vivo en Tucson", "vivo en Tucson y no fumo"]);
   });
 
   it("guarda · el acierto por la vía general (pt): «eu não moro» y «eu moro» quedan en una fila, el entrante, como hoy", async () => {

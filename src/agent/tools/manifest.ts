@@ -226,13 +226,12 @@ export const LOCAL_TOOLS: ToolDefinition[] = [
       top_n: { type: "number", description: "Filas a mostrar (por defecto 5, máx. 20)", max: 20 },
     },
   },
-  // Fase E: mensajería NIDO a NIDO (la costura en memoria de PC, sin transporte en esta etapa).
+  // Fase E: mensajería NIDO a NIDO, cifrada, sin internet (en PC, por la Wi-Fi local).
   {
     name: "nido_send_message",
     description:
-      "Guarda un mensaje para un contacto NIDO ya emparejado en la cola de salida de esta sesión, sin cifrar. " +
-      "En PC todavía no hay transporte NIDO a NIDO: el mensaje no se entrega solo y se pierde al cerrar la app. " +
-      "Si el nombre no es de un contacto emparejado, la herramienta no guarda nada y lo dice.",
+      "Envía un mensaje cifrado de NIDO a NIDO a un contacto emparejado (sin internet, por la Wi-Fi local). " +
+      "Si el contacto no está al alcance, el mensaje queda cifrado en la cola de salida.",
     parameters: {
       to: { type: "string", description: "Nombre del contacto NIDO emparejado", required: true },
       text: { type: "string", description: "Texto del mensaje (máx. 4000 caracteres)", required: true },
@@ -241,26 +240,25 @@ export const LOCAL_TOOLS: ToolDefinition[] = [
   {
     name: "nido_read_inbox",
     description:
-      "Lee los mensajes NIDO recibidos que aún no se han leído. En PC la bandeja está siempre vacía en esta etapa: todavía no hay transporte que reciba mensajes.",
+      "Lee los mensajes NIDO recibidos que aún no se han leído (de equipo a equipo, cifrados).",
     parameters: {},
   },
   {
     name: "nido_my_code",
     description:
-      "Muestra tu código de emparejamiento NIDO y tu huella para verificar en persona. " +
-      "En PC todavía no hay transporte NIDO a NIDO: nadie puede escanearlo y la identidad vive solo con la app abierta.",
+      "Muestra tu código de emparejamiento NIDO (para que el otro NIDO lo empareje, como QR o como texto) y tu huella para verificarla en persona.",
     parameters: {},
   },
   {
     name: "nido_pair",
     description:
-      "Empareja un contacto NIDO pegando su código (el texto del QR que te muestra su NIDO). Solo así se aceptan contactos: opt-in mutuo. Si el código colisiona en nombre con otro contacto vivo de OTRA identidad, debes pedir al usuario una elección explícita (ver disambiguation): sin elección, el emparejamiento se cancela; jamás asumas «replace».",
+      "Empareja un contacto NIDO con su código (el texto del QR que te muestra su NIDO). Solo así se aceptan contactos: opt-in mutuo. Si el código colisiona en nombre con otro contacto vivo de OTRA identidad, debes pedir al usuario una elección explícita (ver disambiguation): sin elección, el emparejamiento se cancela; jamás asumas «replace».",
     parameters: {
       code: { type: "string", description: "Texto del código QR del otro NIDO (empieza con «NIDO1:»)", required: true },
       disambiguation: {
         type: "string",
         description:
-          "Requerido cuando el QR colisiona en nombre con un contacto vivo de otra identidad (la herramienta te lo indicará con las 3 opciones). «replace»: es la misma persona con un dispositivo nuevo — retira la identidad vieja de la lista de contactos (destructivo, pide confirmación explícita al usuario). «different_person»: otra persona — requiere new_name único y ambas identidades conviven. «cancel»: no hacer nada. Sin elección explícita del usuario, usa «cancel».",
+          "Requerido cuando el QR colisiona en nombre con un contacto vivo de otra identidad (la herramienta te lo indicará con las 3 opciones). «replace»: es la misma persona con un dispositivo nuevo: retira la identidad vieja en TODAS partes (destructivo, pide confirmación explícita al usuario). «different_person»: otra persona; requiere new_name único y ambas identidades conviven. «cancel»: no hacer nada. Sin elección explícita del usuario, usa «cancel».",
         required: false,
       },
       new_name: {

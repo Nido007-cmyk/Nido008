@@ -43,15 +43,13 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
 const shellSrc = readFileSync(
   fileURLToPath(new URL("./noticeShell.ts", import.meta.url)),
   "utf8",
 );
-const servicesSrc = readFileSync(
-  fileURLToPath(new URL("./services.ts", import.meta.url)),
-  "utf8",
-);
+const servicesSrc = readServicesSource();
 
 /** La región de la función, hasta la definición siguiente. */
 function trayFnRegion(): string {

@@ -57,15 +57,13 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const settingsSearchSrc = readFileSync(
   path.join(process.cwd(), "app", "src", "App", "settingsSearch.ts"),
   "utf8",
 );
-const appSrc = readFileSync(
-  path.join(process.cwd(), "app", "src", "App", "App.tsx"),
-  "utf8",
-);
+const appSrc = readAppSource();
 
 /** Las pestañas, en su orden declarado. */
 const TABS: string[] = [

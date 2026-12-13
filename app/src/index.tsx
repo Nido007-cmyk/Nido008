@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import {App} from "./App/App.tsx";
 import "./index.css";
+import "./kit/kit.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
@@ -15,7 +16,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
 // ese canal, y el proceso principal ya no emite mensajes de prueba:
 // el arranque del renderizador no escucha ningún canal.
 //
-// B-3 (tanda 14): la fuente Inter ya no entra por el paquete
-// fontsource (que traía también la itálica y todos los
-// subconjuntos): la hoja de tokens declara sus dos @font-face
-// rectos, latino y latino extendido, alojados en public/fonts.
+// B-3 (tanda 14): ninguna fuente entra por un paquete. Desde la UI
+// común (2026-12-12) la hoja de tokens declara las @font-face de
+// Atkinson Hyperlegible Next y Source Serif 4, las del móvil, alojadas
+// en public/fonts con su licencia OFL; Inter salió.

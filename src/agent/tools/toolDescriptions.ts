@@ -104,20 +104,20 @@ export const TOOL_DESCRIPTIONS_I18N: Readonly<Record<string, { en: string; pt: s
     pt: "Analisa dados em tabela (CSV/TSV) que você já tenha como texto: colunas, estatísticas numéricas (soma, média, mín., máx.), valores de texto e as primeiras linhas. Aceita filter («produto=pão», «valor>100», combine com «;»), sort_by («-coluna» = decrescente) e top_n.",
   },
   nido_send_message: {
-    en: "Saves a message for an already paired NIDO contact in this session's outbox, unencrypted. On PC there is no NIDO-to-NIDO transport yet: the message isn't delivered on its own and is lost when the app closes. If the name isn't a paired contact, the tool saves nothing and says so.",
-    pt: "Guarda uma mensagem para um contato NIDO já pareado na fila de saída desta sessão, sem cifrar. No PC ainda não há transporte de NIDO para NIDO: a mensagem não se entrega sozinha e se perde ao fechar o app. Se o nome não for de um contato pareado, a ferramenta não guarda nada e diz isso.",
+    en: "Sends an end-to-end encrypted NIDO-to-NIDO message to a paired contact (no internet, over the local Wi-Fi). If the contact is not in range, the message waits encrypted in the outbox.",
+    pt: "Envia uma mensagem criptografada de NIDO a NIDO para um contato pareado (sem internet, pela Wi-Fi local). Se o contato não estiver ao alcance, a mensagem fica criptografada na fila de saída.",
   },
   nido_read_inbox: {
-    en: "Reads the received NIDO messages that haven't been read yet. On PC the inbox is always empty at this stage: there is no transport receiving messages yet.",
-    pt: "Lê as mensagens NIDO recebidas que ainda não foram lidas. No PC a caixa de entrada está sempre vazia nesta etapa: ainda não há transporte que receba mensagens.",
+    en: "Reads the received NIDO messages that haven't been read yet (device to device, encrypted).",
+    pt: "Lê as mensagens NIDO recebidas que ainda não foram lidas (de dispositivo a dispositivo, criptografadas).",
   },
   nido_my_code: {
-    en: "Shows your NIDO pairing code (for the other device to scan as a QR) and your fingerprint to check in person.",
-    pt: "Mostra o seu código de emparelhamento NIDO (para o outro dispositivo escanear como QR) e a sua impressão digital para conferir pessoalmente.",
+    en: "Shows your NIDO pairing code (for the other NIDO to pair, as a QR or as text) and your fingerprint to check in person.",
+    pt: "Mostra o seu código de emparelhamento NIDO (para o outro NIDO emparelhar, como QR ou como texto) e a sua impressão digital para conferir pessoalmente.",
   },
   nido_pair: {
-    en: "Pairs a NIDO contact by scanning their code (the QR text their NIDO shows you). This is the only way contacts are accepted: mutual opt-in. If the code clashes by name with another live contact of a DIFFERENT identity, you must ask the user for an explicit choice (see disambiguation): without a choice, pairing is cancelled; never assume «replace».",
-    pt: "Pareia um contato NIDO escaneando o código dele (o texto do QR que o NIDO dele te mostra). Só assim se aceitam contatos: opt-in mútuo. Se o código colidir pelo nome com outro contato ativo de OUTRA identidade, peça ao usuário uma escolha explícita (ver disambiguation): sem escolha, o emparelhamento é cancelado; nunca presuma «replace».",
+    en: "Pairs a NIDO contact with their code (the QR text their NIDO shows you). This is the only way contacts are accepted: mutual opt-in. If the code clashes by name with another live contact of a DIFFERENT identity, you must ask the user for an explicit choice (see disambiguation): without a choice, pairing is cancelled; never assume «replace».",
+    pt: "Pareia um contato NIDO com o código dele (o texto do QR que o NIDO dele te mostra). Só assim se aceitam contatos: opt-in mútuo. Se o código colidir pelo nome com outro contato ativo de OUTRA identidade, peça ao usuário uma escolha explícita (ver disambiguation): sem escolha, o emparelhamento é cancelado; nunca presuma «replace».",
   },
   nido_review_tasks: {
     en: "Shows the remote NIDO tasks waiting for your approval: who asks, what they ask and when they arrived. Read only.",

@@ -80,6 +80,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const readSource = (rel: string) =>
   readFile(path.join(process.cwd(), rel), "utf8");
@@ -88,7 +89,7 @@ let appSource = "";
 const locales: Record<string, Record<string, unknown>> = {};
 
 beforeAll(async () => {
-  appSource = await readSource(path.join("app", "src", "App", "App.tsx"));
+  appSource = await readAppSource();
   for (const lang of ["es", "en", "pt"]) {
     locales[lang] = JSON.parse(
       await readSource(path.join("src", "i18n", "locales", `${lang}.json`)),

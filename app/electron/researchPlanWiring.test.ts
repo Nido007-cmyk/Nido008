@@ -73,6 +73,7 @@ import {
   planCoverage,
 } from "../../src/services/researchPlan.js";
 import { RESEARCH_BUDGETS, type ResearchBudget } from "../../src/services/researchBudgets.js";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const event = { sender: {}, senderFrame: { url: "nido://app/index.html" } };
 
@@ -106,7 +107,7 @@ const SIX = [
 const FIVE = SIX.slice(0, 5);
 const SEVEN = [...FIVE, SIX[5], "How deep was the channel at its tallest?"];
 
-const appSrc = () => readFileSync(path.join(process.cwd(), "app", "src", "App", "App.tsx"), "utf8");
+const appSrc = () => readAppSource();
 const pipelineSrc = () =>
   readFileSync(path.join(process.cwd(), "src", "turn", "turnPipeline.ts"), "utf8");
 const orchestratorSrc = () =>

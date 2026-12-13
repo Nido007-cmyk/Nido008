@@ -30,11 +30,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { voiceSidFor } from "../../src/voice/tts.js";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
-const appSrc = readFileSync(
-  fileURLToPath(new URL("../src/App/App.tsx", import.meta.url)),
-  "utf8",
-);
+const appSrc = readAppSource();
 
 /** La región entre dos marcas de la fuente. */
 function region(src: string, from: string, to: string): string {

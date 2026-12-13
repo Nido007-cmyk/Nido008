@@ -68,6 +68,7 @@ vi.mock("../../src/rag/retrieve.js", () => ({
 
 import { MODEL_CATALOG } from "../../src/models/manifest.js";
 import { productionTurnDeps, runTurn, type TurnDeps } from "../../src/turn/turnPipeline.js";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const entry = MODEL_CATALOG.find((m) => m.id === "qwen3-0.6b-q4km")!;
 
@@ -189,7 +190,7 @@ describe("ARRANQUE-1b · la fase «cargando el modelo»", () => {
   });
 
   it("(d) el contrato de la vista: la rama del renderizador, la clave ×3 con su letra y la fila del gestor (E-EST-9)", () => {
-    const app = readFileSync(path.join(process.cwd(), "app/src/App/App.tsx"), "utf8");
+    const app = readAppSource();
     // La rama que pinta la fase nueva con su clave propia,
     // en vez de caer en el «escribiendo» de hoy.
     expect(app).toContain('p.phase === "model-loading"');

@@ -359,6 +359,25 @@ function findCountry(folded: string): EmergencyEntry | null {
 const OTHER_COUNTRY_RE = /\b(emergenci\w*|urgenci\w*|emergency|numero|number|telefono|telefone)\b.*\b(en|in|no|na|em)\s+(?!mi |my |meu |minha |el mio|casa\b|home\b)[a-z]{3,}/;
 
 /** El texto de una entrada de la tabla, compuesto una sola vez para sus dos vías. */
+/**
+ * Auditoría de la casa sobre la 0.1.146 del móvil (B-1), traída a PC: la
+ * tabla fija para la sección de Emergencia cuando no hay ningún pack con
+ * números (no se descargó NIDO Local o no se pudo leer). Mismo texto y
+ * misma fuente que responde el chat; el orden sellado no se toca.
+ */
+export interface EmergencyFallbackEntry {
+  code: string;
+  name: string;
+  text: string;
+}
+
+export function emergencyFallbackEntries(lang: SafetyLang): EmergencyFallbackEntry[] {
+  return EMERGENCY_NUMBERS.map((e) => {
+    const raw = lang === "pt" ? e.label.pt.replace(/^(nos|no|na|em) /, "") : lang === "en" ? e.label.en.replace(/^the /, "") : e.label.es;
+    return { code: e.code, name: raw.charAt(0).toUpperCase() + raw.slice(1), text: entryText(lang, e) };
+  });
+}
+
 function entryText(lang: SafetyLang, e: EmergencyEntry): string {
   const pl = e.plural === true;
   const ptLabel = e.label.pt.charAt(0).toUpperCase() + e.label.pt.slice(1);

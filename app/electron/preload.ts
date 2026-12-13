@@ -84,6 +84,27 @@ contextBridge.exposeInMainWorld("nido", {
         ipcRenderer.invoke("nido:agenda-import-commit", {kind, token}),
     agendaExport: (kind: string) => ipcRenderer.invoke("nido:agenda-export", {kind}),
     noticeAct: (args: unknown) => ipcRenderer.invoke("nido:notice-act", args),
+    // Mensajes NIDO (el mensajero del móvil, por la Wi-Fi local).
+    p2pState: () => ipcRenderer.invoke("nido:p2p-state"),
+    p2pAcceptTerms: () => ipcRenderer.invoke("nido:p2p-accept-terms"),
+    p2pLinkStart: () => ipcRenderer.invoke("nido:p2p-link-start"),
+    p2pLinkStop: () => ipcRenderer.invoke("nido:p2p-link-stop"),
+    p2pPair: (args: unknown) => ipcRenderer.invoke("nido:p2p-pair", args),
+    p2pVerify: (pkHex: string, verified: boolean) =>
+        ipcRenderer.invoke("nido:p2p-verify", {pkHex, verified}),
+    p2pConversation: (pkHex: string) => ipcRenderer.invoke("nido:p2p-conversation", {pkHex}),
+    p2pSend: (pkHex: string, text: string) => ipcRenderer.invoke("nido:p2p-send", {pkHex, text}),
+    p2pConnect: (alias: string) => ipcRenderer.invoke("nido:p2p-connect", {alias}),
+    p2pBlock: (pkHex: string, blocked: boolean) =>
+        ipcRenderer.invoke("nido:p2p-block", {pkHex, blocked}),
+    p2pDelete: (pkHex: string) => ipcRenderer.invoke("nido:p2p-delete", {pkHex}),
+    onP2PEvent: (cb: (payload: unknown) => void) => {
+        const listener = (_event: unknown, payload: unknown) => cb(payload);
+        ipcRenderer.on("nido:p2p-event", listener as never);
+        return () => {
+            ipcRenderer.removeListener("nido:p2p-event", listener as never);
+        };
+    },
     tasksList: () => ipcRenderer.invoke("nido:tasks-list"),
     tasksSave: (args: unknown) => ipcRenderer.invoke("nido:tasks-save", args),
     tasksDelete: (args: unknown) => ipcRenderer.invoke("nido:tasks-delete", args),

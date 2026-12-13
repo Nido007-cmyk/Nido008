@@ -10,8 +10,9 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { indexOfTopLevel, readAppSource } from "../src/App/appSource.testkit.js";
 
-const appSrc = readFileSync(new URL("../src/App/App.tsx", import.meta.url), "utf8");
+const appSrc = readAppSource();
 const cssSrc = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
 const searchSrc = readFileSync(
   new URL("../src/App/settingsSearch.ts", import.meta.url),
@@ -21,7 +22,7 @@ const searchSrc = readFileSync(
 function cut(src: string, from: string, to: string): string {
   const a = src.indexOf(from);
   expect(a, `ancla no encontrada: ${from}`).toBeGreaterThanOrEqual(0);
-  const b = to === "" ? -1 : src.indexOf(to, a + from.length);
+  const b = to === "" ? -1 : indexOfTopLevel(src, to, a + from.length);
   return src.slice(a, b === -1 ? undefined : b);
 }
 const count = (haystack: string, needle: string): number =>

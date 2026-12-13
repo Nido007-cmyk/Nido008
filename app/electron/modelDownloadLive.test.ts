@@ -83,6 +83,7 @@ vi.mock("./shell.ts", async () => {
 
 import { installServices } from "./services.ts";
 import { DESKTOP_CATALOG } from "../../src/core/catalog.ts";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const event = { sender: {}, senderFrame: { url: "nido://app/index.html" } };
 
@@ -248,7 +249,7 @@ describe("AU-1 · el principal ya dice la verdad en vuelo (guardas)", () => {
 });
 
 describe("AU-1 · la vista lee el almacén vivo mientras la transferencia corre", () => {
-  const appSrc = readFileSync(path.join(process.cwd(), "app", "src", "App", "App.tsx"), "utf8");
+  const appSrc = readAppSource();
   const tabStart = appSrc.indexOf("function ModelsTab(");
   const tabSrc = appSrc.slice(tabStart);
 

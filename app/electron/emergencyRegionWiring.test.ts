@@ -86,6 +86,7 @@ import { getPacksDataDir } from "../../src/models/dataDir.js";
 import { closeAllPacks, loadAllPackFacts } from "../../src/rag/packs.js";
 import { emergencyRegions } from "../../src/rag/packFacts.js";
 import { sceneSkipped } from "../../src/test/sceneGate.js";
+import { indexOfTopLevel, readAppSource } from "../src/App/appSource.testkit.js";
 
 const PASSWORD = "sonda-aj1-20";
 /** La consulta exacta del tema del número de la vista. */
@@ -420,10 +421,10 @@ describe.skipIf(SCENE_OFF)("AJ-1: la región de emergencias, cableada de la foto
  * Nacimiento: 2 rojos / 3 guardas verdes.
  */
 describe("ronda 11 · H-5: la tarjeta del estado degradado (contratos)", () => {
-  const appSrc = readFileSync(fileURLToPath(new URL("../src/App/App.tsx", import.meta.url)), "utf8");
+  const appSrc = readAppSource();
   const vista = (() => {
     const start = appSrc.indexOf("function EmergencyView");
-    const next = appSrc.indexOf("\nfunction ", start + 10);
+    const next = indexOfTopLevel(appSrc, "\nfunction ", start + 10);
     return appSrc.slice(start, next === -1 ? appSrc.length : next);
   })();
   const localeEmergency = (lang: string): Record<string, string> =>

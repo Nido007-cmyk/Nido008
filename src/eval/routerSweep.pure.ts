@@ -163,7 +163,7 @@ export const PENDING_ROUTES: readonly string[] = [
   // los ejercita en su forma; este barrido sin estado no los
   // produce. El censo los cobró por primera vez en la foto de la
   // unidad 17 y su cuenta es esta deuda declarada.
-  "nidoSendNoTransport",
+  "nidoSendNoContact",
   "skillUseUnnamed",
 ];
 

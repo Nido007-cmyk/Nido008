@@ -85,6 +85,7 @@ vi.mock("./shell.ts", async () => {
 
 import { installServices } from "./services.ts";
 import { sceneSkipped } from "../../src/test/sceneGate.js";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const PASSWORD = "sonda-r14-vuelo";
 const ESENCIAL_ZIP = path.join(
@@ -260,7 +261,7 @@ describe.skipIf(SCENE_OFF)("ronda 14 · H-2 · la guarda de vuelo de la familia 
   }, 120_000);
 
   it("R3 · contrato de la vista: los tres gestos leen busy en su cabeza antes de fijarlo, y el arrastre entra por el gesto guardado", () => {
-    const src = readFileSync(path.join(process.cwd(), "app", "src", "App", "App.tsx"), "utf8");
+    const src = readAppSource();
     const gestures: Array<[string, string]> = [
       ["const install = async (row: PackRowView)", "const importFromPath"],
       ["const importFromPath = async (path: string, ignoredNames: string[] = [])", "const importFromFile"],

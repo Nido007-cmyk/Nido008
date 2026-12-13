@@ -66,6 +66,8 @@ vi.mock("electron", () => ({
     exit: () => undefined,
     quit: () => undefined,
   },
+  // UI común: el fondo de arranque pregunta el tema del sistema.
+  nativeTheme: { shouldUseDarkColors: false },
   BrowserWindow: class {
     webContents = {
       setWindowOpenHandler: () => undefined,

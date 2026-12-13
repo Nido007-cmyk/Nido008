@@ -18,6 +18,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { readAppSource } from "../../app/src/App/appSource.testkit.js";
 
 type Pegado = typeof import("./pegado.js");
 let pieza: Pegado | null = null;
@@ -115,7 +116,7 @@ describe("escritorio.pegado · el gesto y sus tres materias", () => {
     // Ninguna vía de lectura del portapapeles sale por el puente:
     // ni readText ni read ni readImage en el preload entero.
     expect(/clipboard/i.test(preload)).toBe(false);
-    const app = read("../../app/src/App/App.tsx");
+    const app = readAppSource();
     // La superficie pega solo desde el gesto (el evento onPaste del
     // composer); ninguna otra aparición de clipboardData existe.
     const seams = app.match(/clipboardData/g) ?? [];

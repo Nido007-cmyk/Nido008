@@ -143,6 +143,7 @@ import {
   planDesktopContext,
 } from "../../src/core/ram.js";
 import { ModelManager } from "./modelManager.ts";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
 const A = "qwen3-0.6b-q4km";
 const B = "qwen3-1.7b-q4km";
@@ -270,7 +271,7 @@ describe("tanda del rojo · paso 7 · H-3: un solo plan manda en la carga (Enmie
       expect(manager.residentId()).toBe(B);
       // Y la inyección de producción pasa el aprobado: su
       // forma queda fijada aquí, no solo la de este arnés.
-      const services = await readFile(new URL("./services.ts", import.meta.url), "utf8");
+      const services = await readServicesSource();
       expect(services).toContain(
         "await llamaEngine.load(`${entry.id}.gguf`, kvCacheType, { contextSize });",
       );

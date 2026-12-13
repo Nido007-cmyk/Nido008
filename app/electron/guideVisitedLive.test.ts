@@ -83,6 +83,7 @@ vi.mock("./shell.ts", async () => {
 });
 
 import { installServices } from "./services.ts";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const event = { sender: {}, senderFrame: { url: "nido://app/index.html" } };
 
@@ -160,7 +161,7 @@ describe("A-U3 · el principal: el canal de lectura dice la verdad del almacén"
 });
 
 describe("A-U3 · el renderer: la sección lee al montar y adopta el retorno", () => {
-  const appSrc = readFileSync(path.join(process.cwd(), "app", "src", "App", "App.tsx"), "utf8");
+  const appSrc = readAppSource();
   const secStart = appSrc.indexOf("function LearnSection(");
   const secEnd = appSrc.indexOf("const MEMORY_TABS", secStart);
   const secSrc = appSrc.slice(secStart, secEnd > secStart ? secEnd : undefined);

@@ -35,11 +35,12 @@ import { fileURLToPath } from "node:url";
 import es from "../../src/i18n/locales/es.json" with { type: "json" };
 import en from "../../src/i18n/locales/en.json" with { type: "json" };
 import pt from "../../src/i18n/locales/pt.json" with { type: "json" };
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 
-const appTsx = read("../src/App/App.tsx");
+const appTsx = readAppSource();
 const shellTs = read("./shell.ts");
 const preloadTs = read("./preload.ts");
 const catalogTs = read("../../src/guide/catalog.ts");

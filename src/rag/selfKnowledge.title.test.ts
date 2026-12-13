@@ -67,6 +67,7 @@ import {
 import * as summarizeModule from "../services/summarize.js";
 import { setSummarizeEngine } from "../services/summarize.js";
 import { APP_DISPLAY_NAME } from "../brand.js";
+import { readServicesSource } from "../../app/electron/servicesSource.testkit.js";
 
 setSummarizeEngine({
   generate: (o: unknown) => generateMock(o),
@@ -113,7 +114,7 @@ describe("D/F3 deterministic self-knowledge titles", () => {
   // en el pipeline del turno y el título en la creación de la
   // conversación; el caso cobra el invariante en esas superficies.
   it("2. self-knowledge branch never reaches a model title path (forma PC: el título nace en la creación, desde el texto)", () => {
-    const services = readSurface("../../app/electron/services.ts");
+    const services = readServicesSource();
     const pipeline = readSurface("../turn/turnPipeline.ts");
     // El título nace en la creación, desde el texto del primer
     // mensaje: es la única forma de título que la app conoce,
@@ -206,7 +207,7 @@ describe("D/F3 deterministic self-knowledge titles", () => {
   // bajo la misma condición; el invariante se cobra en esa forma,
   // que sigue siendo determinista y sin modelo.
   it("6. failure/retry paths cannot invoke the model (forma PC: toda asignación de título es el recorte determinista del texto)", () => {
-    const services = readSurface("../../app/electron/services.ts");
+    const services = readServicesSource();
     const pipeline = readSurface("../turn/turnPipeline.ts");
     const summarize = readSurface("../services/summarize.ts");
     // El título nace en la creación, desde el texto (con el

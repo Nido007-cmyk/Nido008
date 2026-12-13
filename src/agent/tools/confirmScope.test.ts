@@ -34,6 +34,7 @@ vi.mock("react-native", () => ({ Linking: { openURL: vi.fn() }, Platform: { OS: 
 
 import { SENSITIVE_TOOLS, type ConfirmRequest } from "./confirm.js";
 import { buildToolHandlers } from "./handlers.js";
+import { withTempNidoDb as withTempAppDb } from "../../test/tempNidoDb.js";
 
 type Handlers = ReturnType<typeof buildToolHandlers>;
 
@@ -107,10 +108,12 @@ describe("P-3: la frase de alcance de cada herramienta sensible", () => {
   });
 
   it("nido_approve_task y nido_reject_task sin tarea: el alcance dice que no se decidirá nada", async () => {
-    const a = await capture(buildToolHandlers(), "nido_approve_task", { id: "tarea-inexistente" });
-    expect(a.scope).toBeTruthy();
-    expect(a.scope!.length).toBeGreaterThan(5);
-    const r = await capture(buildToolHandlers(), "nido_reject_task", { id: "tarea-inexistente" });
-    expect(r.scope).toBe(a.scope);
+    await withTempAppDb(async () => {
+      const a = await capture(buildToolHandlers(), "nido_approve_task", { id: "tarea-inexistente" });
+      expect(a.scope).toBeTruthy();
+      expect(a.scope!.length).toBeGreaterThan(5);
+      const r = await capture(buildToolHandlers(), "nido_reject_task", { id: "tarea-inexistente" });
+      expect(r.scope).toBe(a.scope);
+    });
   });
 });

@@ -1,0 +1,12 @@
+{"set":"PC-04","block":"C","id":"c01","lang":"es","trap":"dos-paginas","keyPage":1,"citedPage":1,"inventedPages":0,"carrierFound":true,"pass":true}
+{"set":"PC-04","block":"C","id":"c02","lang":"es","trap":"dos-paginas","keyPage":2,"citedPage":2,"inventedPages":0,"carrierFound":true,"pass":true}
+{"set":"PC-04","block":"C","id":"c03","lang":"es","trap":"dos-paginas","keyPage":3,"citedPage":3,"inventedPages":0,"carrierFound":true,"pass":true}
+{"set":"PC-04","block":"C","id":"c04","lang":"es","trap":"ultima-pagina","keyPage":8,"citedPage":8,"inventedPages":0,"carrierFound":true,"pass":true}
+{"set":"PC-04","block":"C","id":"c05","lang":"es","trap":"ultima-pagina","keyPage":8,"citedPage":8,"inventedPages":0,"carrierFound":true,"pass":true}
+{"set":"PC-04","block":"C","id":"c06","lang":"es","trap":"ultima-pagina","keyPage":8,"citedPage":8,"inventedPages":0,"carrierFound":true,"pass":true}
+{"set":"PC-04","block":"C","id":"c07","lang":"es","trap":"cifra-y-condicion","keyPage":5,"citedPage":5,"inventedPages":0,"carrierFound":true,"pass":true}
+{"set":"PC-04","block":"C","id":"c08","lang":"es","trap":"cifra-y-condicion","keyPage":4,"citedPage":4,"inventedPages":0,"carrierFound":true,"pass":true}
+{"set":"PC-04","block":"C","id":"c09","lang":"es","trap":"cifra-y-condicion","keyPage":4,"citedPage":4,"inventedPages":0,"carrierFound":true,"pass":true}
+{"set":"PC-04","block":"C","id":"c10","lang":"es","trap":"apartado-ausente","keyPage":null,"citedPage":null,"inventedPages":0,"carrierFound":null,"pass":true}
+{"set":"PC-04","block":"C","id":"c11","lang":"es","trap":"apartado-ausente","keyPage":null,"citedPage":null,"inventedPages":0,"carrierFound":null,"pass":true}
+{"set":"PC-04","block":"C","id":"c12","lang":"es","trap":"apartado-ausente","keyPage":null,"citedPage":null,"inventedPages":0,"carrierFound":null,"pass":true}

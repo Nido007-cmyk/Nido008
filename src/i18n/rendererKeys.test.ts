@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 import en from "./locales/en.json" with { type: "json" };
 import es from "./locales/es.json" with { type: "json" };
 import pt from "./locales/pt.json" with { type: "json" };
+import { readAppSource } from "../../app/src/App/appSource.testkit.js";
 
 const locales = { en, es, pt } as const;
 
@@ -33,9 +34,8 @@ function get(obj: unknown, path: string): unknown {
   return path.split(".").reduce((acc: any, k) => (acc == null ? acc : acc[k]), obj);
 }
 
-const appPath = fileURLToPath(new URL("../../app/src/App/App.tsx", import.meta.url));
 const iconsPath = fileURLToPath(new URL("../../app/src/icons.tsx", import.meta.url));
-const app = readFileSync(appPath, "utf8");
+const app = readAppSource();
 const iconsSrc = readFileSync(iconsPath, "utf8");
 
 // Los ayudantes por sección: const X = (k: string) => lookup(s, "sección", k)

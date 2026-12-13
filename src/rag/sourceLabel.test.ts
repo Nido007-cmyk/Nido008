@@ -49,3 +49,12 @@ describe("la etiqueta de la fuente desde el metadato", () => {
     expect(sourcePageHeader(7, 3, "es")).toBe("pág. 7");
   });
 });
+
+describe("auditoría 0.1.146 del móvil: el título de una guía se pinta sin guion largo", () => {
+  it("«Guía — Apartado» se pinta con punto medio; el resto no cambia", async () => {
+    const { displaySourceTitle, sourceLabel } = await import("./sourceLabel.js");
+    expect(displaySourceTitle("Fuga de gas: cómo reconocerla — Reconocer la fuga")).toBe("Fuga de gas: cómo reconocerla · Reconocer la fuga");
+    expect(displaySourceTitle("Ottawa")).toBe("Ottawa");
+    expect(sourceLabel("Guía — Apartado", 3, "es")).toBe("Guía · Apartado · pág. 3");
+  });
+});

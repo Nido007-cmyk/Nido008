@@ -112,6 +112,7 @@ vi.mock("./shell.ts", async () => {
 import { installServices } from "./services.ts";
 import { DESKTOP_CATALOG } from "../../src/core/catalog.ts";
 import { sceneSkipped } from "../../src/test/sceneGate.js";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const event = { sender: {}, senderFrame: { url: "nido://app/index.html" } };
 
@@ -319,7 +320,7 @@ describe.skipIf(SCENE_OFF)("AU-2 · el principal dice la verdad y la foto vieja 
 });
 
 describe.skipIf(SCENE_OFF)("AU-2 · la vista no aplica fotos viejas sobre operaciones nuevas", () => {
-  const appSrc = readFileSync(path.join(process.cwd(), "app", "src", "App", "App.tsx"), "utf8");
+  const appSrc = readAppSource();
   const tabStart = appSrc.indexOf("function ModelsTab(");
   // El cuerpo de ModelsTab, cortado donde nace el siguiente
   // componente: el censo de escritores del sexto caso cuenta

@@ -59,6 +59,7 @@ import {
   getHidePromptIdeas,
   getMaxTokens,
 } from "../../src/models/settings.js";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
 const PASSWORD = "sonda-aj34-superficie";
 
@@ -129,10 +130,7 @@ describe("AJ-3 + AJ-4 · el tope y la bandera del carrusel por el canal y la fot
   });
 
   it("contrato de fuente, Tono: la tarjeta pinta las píldoras desde MAX_TOKENS_OPTIONS con su clave y su nota, y escribe por el canal", async () => {
-    const appSource = await readFile(
-      path.join(process.cwd(), "app", "src", "App", "App.tsx"),
-      "utf8",
-    );
+    const appSource = await readAppSource();
     expect(appSource).toContain("MAX_TOKENS_OPTIONS");
     expect(appSource).toContain(
       'lookup(s, "personalitySettings", "maxOutputTokens")',
@@ -156,10 +154,7 @@ describe("AJ-3 + AJ-4 · el tope y la bandera del carrusel por el canal y la fot
   });
 
   it("contrato de fuente, bienvenida y chat: el gesto de no mostrar de nuevo escribe la bandera por el canal y las dos superficies la honran desde la foto", async () => {
-    const appSource = await readFile(
-      path.join(process.cwd(), "app", "src", "App", "App.tsx"),
-      "utf8",
-    );
+    const appSource = await readAppSource();
     // La casilla de la bienvenida, con la letra que ya
     // existe, y su escritura por el canal.
     expect(appSource).toContain(

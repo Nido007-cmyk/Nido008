@@ -79,6 +79,15 @@ export default defineConfig({
                     return startup(["."]);
                 },
                 vite: {
+                    // Mensajes NIDO: varias puertas de solo-pruebas del
+                    // núcleo (condiciones P2P, red local en 127.0.0.1,
+                    // transporte sin módulo nativo) miran
+                    // process.env.NODE_ENV === "test". En el principal
+                    // empaquetado ese valor queda fijado a "production",
+                    // así que una variable del sistema no las abre.
+                    define: {
+                        "process.env.NODE_ENV": JSON.stringify("production")
+                    },
                     build: {
                         target: "es2022",
                         outDir: path.join(__dirname, "dist-electron"),

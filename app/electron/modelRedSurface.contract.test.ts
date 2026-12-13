@@ -48,11 +48,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { indexOfTopLevel, readAppSource } from "../src/App/appSource.testkit.js";
 
-const appSrc = readFileSync(
-  path.join(process.cwd(), "app", "src", "App", "App.tsx"),
-  "utf8",
-);
+const appSrc = readAppSource();
 const locales: Record<string, Record<string, string>> = {};
 for (const lang of ["es", "en", "pt"]) {
   const parsed = JSON.parse(
@@ -64,7 +62,7 @@ for (const lang of ["es", "en", "pt"]) {
 function cut(from: string, to: string): string {
   const a = appSrc.indexOf(from);
   expect(a, `ancla no encontrada: ${from}`).toBeGreaterThanOrEqual(0);
-  const b = to === "" ? -1 : appSrc.indexOf(to, a + from.length);
+  const b = to === "" ? -1 : indexOfTopLevel(appSrc, to, a + from.length);
   return appSrc.slice(a, b === -1 ? undefined : b);
 }
 
@@ -179,7 +177,17 @@ describe("tanda del rojo · paso 3 · el freno selectivo y la segunda letra (CM-
     // del reporte de respuestas (reportAnswer,
     // reportAnswerDone, reportAnswerHint,
     // reportAnswerNoMail, ×3) lo dejan en 559.
-    expect(counts[0]).toBe(559);
+    // Nota de sucesión (A-1, Mensajes NIDO reales en
+    // PC): la sede declarada de NIDO deja paso al
+    // panel y sus dos claves (nidoDeclaredTitle,
+    // nidoDeclaredBody, ×3) se retiran: 557.
+    // Nota de sucesión (2026-12-12, UI común): la clave del nombre del nav
+    // de secciones (navLandmark, ×3) y la del tema «Como el sistema»
+    // (themeSystem, ×3) lo dejan en 559.
+    // Nota de sucesión (2026-12-12, curas de la auditoría 0.1.146 del
+    // móvil · C-01): la clave de «Ver mensajes anteriores»
+    // (loadEarlier, ×3) lo deja en 560.
+    expect(counts[0]).toBe(560);
     expect(counts[1]).toBe(counts[0]);
     expect(counts[2]).toBe(counts[0]);
   });
@@ -205,7 +213,7 @@ describe("tanda del rojo · paso 3 · el freno selectivo y la segunda letra (CM-
   });
 
   it("5 · guarda: lo que no se frena — Pausar conserva su forma sin desactivar en las dos filas, y Descartar y Usar conservan disabled={disabled}", () => {
-    const pauseSnippet = '<button className="btn" onClick={() => void window.nido.modelDownloadPause(m.id)';
+    const pauseSnippet = '<Button label={P("actionPause")} icon="pause" variant="secondary" onClick={() => void window.nido.modelDownloadPause(m.id)';
     expect(searchFn).toContain(pauseSnippet);
     expect(actionFn).toContain(pauseSnippet);
     expect(count(searchFn, "disabled={disabled} onClick={() => void discard(m.id)}")).toBe(1);

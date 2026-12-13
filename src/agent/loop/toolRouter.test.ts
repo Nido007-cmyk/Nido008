@@ -194,40 +194,39 @@ describe("extractToolAction — mensajería NIDO", () => {
 
   // 3.T19 (forma A): la familia de otro-dispositivo/relevo no
   // es un contacto: la regla sin marca la capturaba como
-  // destinatario y la guarda de más de 5 palabras la declinaba,
-  // y el turno cerraba en prosa del modelo sin la declaración
-  // debida. La forma A responde desde el enrutador con la letra
-  // gobernada de la ausencia (la del handler, adelantada), sin
-  // despachar herramienta alguna.
+  // destinatario. La forma A responde desde el enrutador pidiendo
+  // a qué contacto emparejado va, sin despachar herramienta alguna
+  // (desde que PC tiene transporte por Wi-Fi local, la respuesta ya
+  // no es la ausencia del transporte).
   it.each([
     [
       "Envía un mensaje a otro aparato con NIDO usando el relevo",
       "es",
-      "todavía no hay transporte NIDO a NIDO",
+      "NIDO solo envía a contactos emparejados",
       ["en pruebas", "te lo entrego", "ha salido"],
     ],
     [
       "Manda un mensaje a otro dispositivo",
       "es",
-      "todavía no hay transporte NIDO a NIDO",
+      "NIDO solo envía a contactos emparejados",
       ["en pruebas", "te lo entrego", "ha salido"],
     ],
     [
       "send a message to another device using the relay",
       "en",
-      "no NIDO-to-NIDO transport yet",
+      "NIDO only sends to paired contacts",
       ["in testing", "will be delivered", "has left"],
     ],
     [
       "Envia uma mensagem para outro aparelho usando o relé",
       "pt",
-      "ainda não há transporte NIDO a NIDO",
+      "o NIDO só envia para contatos emparelhados",
       ["em testes", "será entregue", "já saiu"],
     ],
   ])("3.T19 forma A: %p → la ausencia, sin despachar", async (text, lang, core, banned) => {
     const action = extractToolAction(text as string, NOW);
-    expect(action).toEqual({ kind: "nidoSendNoTransport", lang });
-    if (!action || action.kind !== "nidoSendNoTransport") return;
+    expect(action).toEqual({ kind: "nidoSendNoContact", lang });
+    if (!action || action.kind !== "nidoSendNoContact") return;
     const { deps, calls } = harness();
     const out = await runToolAction(action, deps);
     expect(calls).toHaveLength(0);
@@ -481,21 +480,19 @@ describe("localizeHandlerText — salidas en español traducidas para en/pt", ()
     expect(localizeHandlerText("No tienes mensajes NIDO sin leer.", "en")).toBe("You have no unread NIDO messages.");
     expect(
       localizeHandlerText(
-        "Tu código de emparejamiento NIDO de esta sesión:\nNIDO1:abc\nHuella para verificar en persona: 1234",
+        "Tu código de emparejamiento NIDO (compártelo como QR o como texto para que el otro NIDO lo empareje):\nNIDO1:abc\nHuella para verificar en persona: 1234",
         "pt",
       ),
-    ).toBe("Seu código de emparelhamento NIDO desta sessão:\nNIDO1:abc\nImpressão digital para conferir pessoalmente: 1234");
-    // F-PC68 (§2.1(b) y (c)): la rama de la entrega salió del handler
-    // y sus patrones salieron de localizeHandlerText — las salidas de
-    // envío las localiza el handler por L(), no esta red. El texto de
-    // la cola atraviesa la red sin cambios en cualquier idioma.
+    ).toBe("Seu código de emparelhamento NIDO (compartilhe-o como QR ou como texto para que o outro NIDO o emparelhe):\nNIDO1:abc\nImpressão digital para verificar em pessoa: 1234");
+    // Los textos de envío del handler (cola cifrada y enviado), como en el móvil.
     expect(
       localizeHandlerText(
-        "Mensaje para «Ana» guardado en la cola de salida de esta sesión, sin cifrar. Se queda ahí mientras la app esté abierta: en PC todavía no hay transporte NIDO a NIDO que lo entregue.",
+        "Mensaje para «Ana» guardado cifrado en la cola de salida: se entregará cuando su NIDO esté al alcance.",
         "en",
       ),
-    ).toBe(
-      "Mensaje para «Ana» guardado en la cola de salida de esta sesión, sin cifrar. Se queda ahí mientras la app esté abierta: en PC todavía no hay transporte NIDO a NIDO que lo entregue.",
+    ).toBe("Message for “Ana” saved encrypted in the outbox: it will be delivered when their NIDO is in range.");
+    expect(localizeHandlerText("Mensaje enviado a «Ana» por NIDO (cifrado de extremo a extremo).", "pt")).toBe(
+      "Mensagem enviada para “Ana” pelo NIDO (criptografia de ponta a ponta).",
     );
     expect(localizeHandlerText("Archivo «v.csv» (2 KB):\na,b", "en")).toBe("File “v.csv” (2 KB):\na,b");
   });

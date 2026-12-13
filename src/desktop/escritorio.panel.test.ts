@@ -19,6 +19,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { readAppSource } from "../../app/src/App/appSource.testkit.js";
 
 type Panel = typeof import("./panel.js");
 let pieza: Panel | null = null;
@@ -162,10 +163,7 @@ describe("escritorio.panel · PC-A: la unidad que se reporta es la unidad en que
   });
 
   it("la superficie de Modelos: la fila del modelo dice GiB y ningún compuesto del gb() del renderer conserva «GB»", () => {
-    const appSrc = readFileSync(
-      fileURLToPath(new URL("../../app/src/App/App.tsx", import.meta.url)),
-      "utf8",
-    );
+    const appSrc = readAppSource();
     expect(appSrc).toContain("{gb(m.sizeBytes)} GiB");
     expect(appSrc).not.toContain("} GB");
     expect(appSrc.split("} GiB").length - 1).toBe(12);

@@ -26,9 +26,11 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readAppSource } from "../src/App/appSource.testkit.js";
+import { readServicesSource } from "./servicesSource.testkit.js";
 
-const appSrc = readFileSync(new URL("../src/App/App.tsx", import.meta.url), "utf8");
-const servicesSrc = readFileSync(new URL("./services.ts", import.meta.url), "utf8");
+const appSrc = readAppSource();
+const servicesSrc = readServicesSource();
 
 function cut(src: string, from: string, to: string): string {
   const a = src.indexOf(from);

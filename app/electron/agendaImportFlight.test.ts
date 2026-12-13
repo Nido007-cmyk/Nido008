@@ -24,8 +24,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { readAppSource } from "../src/App/appSource.testkit.js";
 
-const app = readFileSync(path.join(process.cwd(), "app/src/App/App.tsx"), "utf8");
+const app = readAppSource();
 
 function region(from: string, to: string): string {
   const a = app.indexOf(from);

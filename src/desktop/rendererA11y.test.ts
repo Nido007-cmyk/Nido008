@@ -107,9 +107,10 @@ function census(): { problems: string[]; buttons: number; dialogs: number } {
         }
         if (["input", "textarea", "select"].includes(tag)) {
           const type = staticString(a.get("type"));
-          // Un selector de ficheros oculto (display: none) no está en
-          // el árbol de accesibilidad: lo abre un botón con nombre.
-          const hiddenPicker = /display:\s*"none"/.test(a.get("style")?.getText() ?? "");
+          // Un selector de ficheros oculto (display: none o el atributo
+          // hidden) no está en el árbol de accesibilidad: lo abre un botón
+          // con nombre.
+          const hiddenPicker = a.has("hidden") || /display:\s*"none"/.test(a.get("style")?.getText() ?? "");
           if (type !== "hidden" && !hiddenPicker && !insideLabel(node) && !named && !a.has("id") && !a.has("placeholder")) {
             problems.push(`${where} — <${tag}${type ? ` type=${type}` : ""}> sin etiqueta`);
           }
