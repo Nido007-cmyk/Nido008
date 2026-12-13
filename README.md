@@ -12,7 +12,7 @@ what you already have works 100% offline.</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
-  <a href="https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.5-alpha"><img alt="Version: v0.1.5-alpha" src="https://img.shields.io/badge/version-v0.1.5--alpha-blue"></a>
+  <a href="https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.6-alpha"><img alt="Version: v0.1.6-alpha" src="https://img.shields.io/badge/version-v0.1.6--alpha-blue"></a>
   <a href="https://github.com/Nido007-cmyk/Nido008/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Nido007-cmyk/Nido008/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-3A563F">
 </p>
@@ -33,8 +33,8 @@ contexts, and the full tool catalog always present.
 
 **The model is for conversation. The help is not.**
 
-> **Sixth alpha.** The latest public alpha of NIDO PC,
-> [v0.1.5-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.5-alpha),
+> **Seventh alpha.** The latest public alpha of NIDO PC,
+> [v0.1.6-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.6-alpha),
 > is published in Releases with its Windows installer and its
 > verification hash. It is early alpha software: it can fail,
 > and it will change. If something breaks, please report it:
@@ -92,19 +92,19 @@ in this repo's first issue.
 
 ## Install
 
-1. Download the Windows installer, `nido-pc.Windows.0.1.5.x64.exe`,
+1. Download the Windows installer, `nido-pc.Windows.0.1.6.x64.exe`,
    from the
-   [v0.1.5-alpha release](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.5-alpha),
+   [v0.1.6-alpha release](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.6-alpha),
    together with its `.sha256` file.
 2. Verify the download before opening it. In a Command Prompt
    window, in the folder where you saved it:
 
    ```bat
-   certutil -hashfile nido-pc.Windows.0.1.5.x64.exe SHA256
+   certutil -hashfile nido-pc.Windows.0.1.6.x64.exe SHA256
    ```
 
    The value must match the `.sha256` file exactly. The
-   SHA-256 of the installer is `073d7b59ef1283c3baced8b78beb4bb6010d4f06254859cca892d59c9824760d`. If the
+   SHA-256 of the installer is `b351261d26a9360e5d67e86ffae53356fa8236c70f3504bf74d657eaadd66f40`. If the
    value does not match, delete the download and get it again
    from the release page.
 3. Run the installer. Windows will show a SmartScreen notice
@@ -138,10 +138,10 @@ You can also build NIDO PC from source; see
 
 ## Status
 
-NIDO PC is in active development, version 0.1.5. The latest
-public alpha, v0.1.5-alpha, is published in Releases with its
-Windows installer; it follows v0.1.4-alpha, v0.1.3-alpha, v0.1.2-alpha, v0.1.1-alpha and v0.1.0-alpha. The code in this repository is a snapshot
-of the development branch taken on 2026-12-08. Working
+NIDO PC is in active development, version 0.1.6. The latest
+public alpha, v0.1.6-alpha, is published in Releases with its
+Windows installer; it follows v0.1.5-alpha, v0.1.4-alpha, v0.1.3-alpha, v0.1.2-alpha, v0.1.1-alpha and v0.1.0-alpha. The code in this repository is a snapshot
+of the development branch taken on 2026-12-12. Working
 today: the chat, the model catalog with its verified
 downloads, the encrypted memory, the calendar, contacts and
 reminders, calendar and contact import and export in .ics and
@@ -214,6 +214,11 @@ contribution right now. Please use the issue templates: the
 app's own "Report a problem" opens the same door. For code,
 read [CONTRIBUTING.md](CONTRIBUTING.md) and the
 [code of conduct](CODE_OF_CONDUCT.md) first.
+
+## Contact
+
+Bugs and feedback: write from your own mail app to
+arsrs91@gmail.com. NIDO never sends anything by itself.
 
 ## Credits and license
 
