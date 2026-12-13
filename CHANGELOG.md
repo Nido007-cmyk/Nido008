@@ -4,6 +4,35 @@ All notable changes to NIDO PC are recorded here. Versions are
 early alphas while the app matures; each one promises fewer
 failures than the one before it.
 
+## 0.1.6-alpha (2026-12-12)
+
+The seventh public alpha of NIDO PC for Windows. The desktop
+app takes the phone app's design across every screen, and it
+receives the cures of the phone app's latest outside audit,
+ported over and rechecked on PC, because the two apps share
+their core.
+
+- **One design across both apps.** Same colors, same type
+  (Atkinson and Source Serif), same buttons and icons on every
+  screen; emojis gave way to the shared icon set, the theme
+  follows the system by default, and ninety-one lines with a
+  long dash left the visible texts under a permanent CI check.
+- **Ambiguous numbers now ask.** A number that reads two ways
+  ("1.000", "12,500") asks which reading you mean, in the
+  app's three languages; a clear number is rewritten silently,
+  and scheduled work never stops to ask.
+- **A memory that cannot be read says so.** The app warns you
+  and points you to "Memoria" in the sidebar instead of
+  answering as if it remembered nothing.
+- **Reminders save behind a safety net,** note search stays
+  fast on long pasted texts, and the Emergency tab serves its
+  built-in fixed table if the installed packs cannot be read,
+  so it is never empty.
+- **Long conversations page in** sixty messages at a time,
+  and a summary that fails now leaves a trace in the local
+  telemetry (never the conversation's text) instead of
+  passing in silence.
+
 ## 0.1.5-alpha (2026-12-09)
 
 The sixth public alpha of NIDO PC for Windows. It carries the fixes
