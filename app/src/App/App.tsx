@@ -21,7 +21,7 @@ import type { FontScale } from "../../../src/models/settings.js";
 import { setReserveOffered } from "./voicePort.ts";
 import { type Boot } from "./appTypes.ts";
 import { resolvedTheme, useSystemDark } from "./systemTheme.ts";
-import { NAV, type NotifyFn, type Section, type Strings, TOAST_FACT_MS, type ToastAction, ToastContext, ToastHost, lookup } from "./appShared.tsx";
+import { NAV, type NotifyFn, type Section, type Strings, TOAST_FACT_MS, TOAST_RESUME_MIN_MS, type ToastAction, ToastContext, ToastHost, lookup } from "./appShared.tsx";
 import { LockedEmergencyView, VaultGate } from "./VaultGate.tsx";
 import { Button, Spinner } from "../kit/index.ts";
 import { GlobalSearch, ShortcutSheet, Sidebar, WelcomeView } from "./Shell.tsx";
@@ -165,19 +165,55 @@ export function App() {
   // temporizador de desaparición con él: el de hecho
   // vive TOAST_FACT_MS y el de borrado lo que el canal
   // del pendiente sirvió en su undoWindowMs.
+  // Auditoría 2026-12-15 (PF10): el toast se retiene con el ratón o el
+  // foco encima y al soltarlo cuenta lo que le quedaba (nunca menos de
+  // TOAST_RESUME_MIN_MS). Si su acción tiene ventana en el principal,
+  // la retención viaja también allí por onHold.
   const [toast, setToast] = useState<{ text: string; action?: ToastAction } | null>(null);
   const toastTimer = useRef<number | null>(null);
-  const notify = useCallback<NotifyFn>((text, action) => {
+  const toastDeadline = useRef(0);
+  const toastRemaining = useRef<number | null>(null);
+  const toastLive = useRef<{ text: string; action?: ToastAction } | null>(null);
+  const releaseHeld = () => {
+    if (toastRemaining.current !== null) toastLive.current?.action?.onHold?.(false);
+    toastRemaining.current = null;
+  };
+  const armToast = (ms: number) => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    setToast({ text, action });
-    toastTimer.current = window.setTimeout(
-      () => setToast(null),
-      action?.lifetimeMs ?? TOAST_FACT_MS,
-    );
+    toastDeadline.current = Date.now() + ms;
+    toastTimer.current = window.setTimeout(() => {
+      toastLive.current = null;
+      setToast(null);
+    }, ms);
+  };
+  const notify = useCallback<NotifyFn>((text, action) => {
+    releaseHeld();
+    const next = { text, action };
+    toastLive.current = next;
+    setToast(next);
+    armToast(action?.lifetimeMs ?? TOAST_FACT_MS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const dismissToast = useCallback(() => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    releaseHeld();
+    toastLive.current = null;
     setToast(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const pauseToast = useCallback(() => {
+    if (!toastLive.current || toastRemaining.current !== null) return;
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = null;
+    toastRemaining.current = Math.max(0, toastDeadline.current - Date.now());
+    toastLive.current.action?.onHold?.(true);
+  }, []);
+  const resumeToast = useCallback(() => {
+    if (!toastLive.current || toastRemaining.current === null) return;
+    const left = toastRemaining.current;
+    releaseHeld();
+    armToast(Math.max(left, TOAST_RESUME_MIN_MS));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const refresh = useCallback(async () => {
@@ -571,7 +607,7 @@ export function App() {
     const bootText = {
       es: { title: "NIDO no pudo arrancar", body: "Algo falló al preparar la app en este dispositivo.", retry: "Intentar otra vez", checking: "Preparando la app en este dispositivo." },
       en: { title: "NIDO could not start", body: "Something failed while preparing the app on this device.", retry: "Try again", checking: "Preparing the app on this device." },
-      pt: { title: "O NIDO não pôde arrancar", body: "Algo falhou ao preparar o app neste dispositivo.", retry: "Tentar outra vez", checking: "A preparar o app neste dispositivo." },
+      pt: { title: "O NIDO não conseguiu iniciar", body: "Algo falhou ao preparar o app neste dispositivo.", retry: "Tentar de novo", checking: "Preparando o app neste dispositivo." },
     }[lang];
     if (!bootFailed) {
       // UI-14 (T-UI-D): la pantalla de comprobación,
@@ -655,6 +691,7 @@ export function App() {
             <button
               ref={drawerButtonRef}
               className="narrow-toggle"
+              aria-expanded={drawerOpen}
               onClick={() => setDrawerOpen(true)}
             >
               <Icon name="menu" size={20} /> {P(currentNav.key)}
@@ -662,7 +699,7 @@ export function App() {
           </div>
         )}
         {linkNotice && (
-          <div className="link-notice">
+          <div className="link-notice" role="status">
             <span>{linkNotice}</span>
             <button onClick={() => setLinkNotice(null)} aria-label={P("findClose")}>
               ×
@@ -799,6 +836,8 @@ export function App() {
         toast={toast}
         P={P}
         onDismiss={dismissToast}
+        onPause={pauseToast}
+        onResume={resumeToast}
         onAction={() => {
           toast?.action?.run();
           dismissToast();

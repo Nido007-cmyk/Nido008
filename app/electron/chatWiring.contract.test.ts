@@ -136,7 +136,8 @@ describe("cableado de chat · contratos de superficie y de principal (C-1 a C-5)
     expect(emergency).toContain("onConfirmRequest");
     expect(emergency).toContain('p.kind === "tool"');
     expect(emergency).toContain('p.kind === "policy"');
-    expect(emergency).toContain("confirm-card");
+    // Auditoría 2026-12-15 (PF6): la tarjeta va por el marco común.
+    expect(emergency).toContain("<ConfirmFrame");
     expect(emergency).toContain("confirmResponse");
   });
 

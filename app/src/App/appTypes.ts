@@ -645,6 +645,7 @@ export interface NidoBridge {
   researchSessionDelete(args: unknown): Promise<{ ok: boolean }>;
   conversationDeletePending(id: string): Promise<{ ok: boolean; reason?: string; undoWindowMs?: number }>;
   conversationDeleteUndo(id: string): Promise<{ ok: boolean; reason?: string }>;
+  conversationDeleteHold(id: string, hold: boolean): Promise<{ ok: boolean; reason?: string }>;
   conversationEditAnswer(args: {
     conversationId: string;
     turnIndex: number;

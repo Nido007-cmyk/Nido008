@@ -3,7 +3,7 @@
  * Salieron de App.tsx sin cambios.
  */
 import { Icon } from "../icons.tsx";
-import { createContext } from "react";
+import { createContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { type EmergencyNumberDto } from "./appTypes.ts";
 
 // ---------------------------------------------------------------------
@@ -20,6 +20,10 @@ export type Strings = Record<string, Record<string, unknown>>;
  * undoWindowMs (una sola verdad para la ventana: la
  * del principal), que viaja en la acción. */
 export const TOAST_FACT_MS = 5_000;
+/** PF10: al soltar un toast retenido, nunca vuelve con menos de esto
+ * (menor que DELETE_RESUME_MIN_MS del principal: el aviso de deshacer
+ * se va antes de que el principal borre). */
+export const TOAST_RESUME_MIN_MS = 1_500;
 
 export interface ToastAction {
   label: string;
@@ -28,6 +32,10 @@ export interface ToastAction {
    * (la ventana de deshacer del borrado). Sin ella, el
    * toast es de hecho y vive TOAST_FACT_MS. */
   lifetimeMs?: number;
+  /** Auditoría 2026-12-15 (PF10): avisa de que la persona retiene el
+   * toast (ratón o foco encima) o lo suelta, para que el principal
+   * pause también su ventana. */
+  onHold?: (held: boolean) => void;
 }
 
 export type NotifyFn = (text: string, action?: ToastAction) => void;
@@ -42,15 +50,34 @@ export function ToastHost({
   P,
   onDismiss,
   onAction,
+  onPause,
+  onResume,
 }: {
   toast: { text: string; action?: ToastAction } | null;
   P: (k: string) => string;
   onDismiss: () => void;
   onAction: () => void;
+  onPause?: () => void;
+  onResume?: () => void;
 }) {
   if (!toast) return null;
+  // PF10 (WCAG 2.2.1): con el ratón o el foco encima, el toast no se
+  // va; al salir vuelve a contar con lo que le quedaba.
   return (
-    <div className="toast" role="status">
+    <div
+      className="toast"
+      role="status"
+      onMouseEnter={onPause}
+      onMouseLeave={(e) => {
+        if (!e.currentTarget.contains(document.activeElement)) onResume?.();
+      }}
+      onFocus={onPause}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(":hover")) {
+          onResume?.();
+        }
+      }}
+    >
       <div className="k-toast">
         <Icon name="info" size={18} />
         <span className="k-toast-text">{toast.text}</span>
@@ -188,4 +215,88 @@ export function EmergencyNumberList({ numbers }: { numbers: EmergencyNumberDto[]
       ))}
     </div>
   );
+}
+
+/**
+ * Auditoría 2026-12-15 (PF6): el marco de las tarjetas de
+ * confirmación (chat, emergencias, paquetes). Se anuncia como
+ * diálogo de alerta con su título y su mensaje, y toma el foco al
+ * aparecer (y cada vez que cambia lo que pide), para que el teclado
+ * y el lector de pantalla lleguen sin buscarla.
+ */
+export function ConfirmFrame({
+  focusKey,
+  title,
+  scope,
+  message,
+  children,
+}: {
+  focusKey: string;
+  title: string;
+  scope?: string | null;
+  message: string;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const id = useId();
+  useEffect(() => {
+    ref.current?.focus();
+  }, [focusKey]);
+  return (
+    <div
+      className="confirm-card"
+      ref={ref}
+      tabIndex={-1}
+      role="alertdialog"
+      aria-labelledby={`${id}-t`}
+      aria-describedby={`${id}-m`}
+    >
+      <div id={`${id}-t`}>{title}</div>
+      {scope && <div className="scope">{scope}</div>}
+      <div id={`${id}-m`}>{message}</div>
+      {children}
+    </div>
+  );
+}
+
+const DIALOG_FOCUSABLE =
+  'input:not([disabled]), button:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Auditoría 2026-12-15 (PF8): un diálogo con aria-modal debe contener
+ * el foco y devolverlo al cerrarse. El que lo tenía se guarda en el
+ * primer render (antes de que el autoFocus del diálogo lo mueva), al
+ * montar el foco entra en el diálogo si no está ya dentro, el tabulador
+ * circula dentro y al desmontar vuelve a quien lo tenía.
+ */
+export function useDialogFocus<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [opener] = useState<HTMLElement | null>(() =>
+    typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null),
+  );
+  useEffect(() => {
+    const box = ref.current;
+    if (box && !box.contains(document.activeElement)) {
+      const first = box.querySelector<HTMLElement>(DIALOG_FOCUSABLE);
+      (first ?? box).focus();
+    }
+    return () => {
+      if (opener && opener.isConnected) opener.focus();
+    };
+  }, [opener]);
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (e.key !== "Tab") return;
+    const focusables = ref.current?.querySelectorAll<HTMLElement>(DIALOG_FOCUSABLE);
+    if (!focusables || focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+  return { ref, onKeyDown };
 }

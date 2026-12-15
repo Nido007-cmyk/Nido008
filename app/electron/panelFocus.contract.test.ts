@@ -278,16 +278,29 @@ describe("T-UI-B · panel de fuentes y foco (UI-6, UI-8, UI-11) + S-3 + canWrite
     // Palette es la última función del fichero: su
     // cuerpo va hasta el final.
     const palette = appSource.slice(appSource.indexOf("function Palette("));
-    // La devolución: al montar se guarda quien tenía
-    // el foco y al desmontar se le devuelve.
-    expect(palette).toContain("document.activeElement");
-    expect(palette).toContain("opener?.focus()");
+    // Auditoría 2026-12-15 (PF8): la contención y la devolución
+    // salieron al gancho común useDialogFocus, que también usan el
+    // buscador global y la hoja de atajos.
+    expect(palette).toContain("useDialogFocus<HTMLDivElement>()");
+    expect(palette).toContain("ref={dialog.ref}");
+    expect(palette).toContain("onKeyDown={dialog.onKeyDown}");
+    const hook = sliceBetween(appSource, "export function useDialogFocus", "return { ref, onKeyDown }");
+    // La devolución: quien tenía el foco se guarda en el primer
+    // render, antes del autoFocus del diálogo, y al desmontar se
+    // le devuelve.
+    expect(hook).toContain("useState<HTMLElement | null>(() =>");
+    expect(hook).toContain("document.activeElement");
+    expect(hook).toContain("opener.focus()");
     // La contención: la hoja oye el tabulador y lo
     // circula entre sus elementos enfocables.
-    expect(palette).toContain("paletteRef");
-    expect(palette).toContain('e.key === "Tab"');
-    expect(palette).toContain("querySelectorAll");
-    expect(palette).toContain("shiftKey");
+    expect(hook).toContain('e.key !== "Tab"');
+    expect(hook).toContain("querySelectorAll");
+    expect(hook).toContain("shiftKey");
+    for (const fn of ["function GlobalSearch(", "function ShortcutSheet("]) {
+      const body = sliceBetween(appSource, fn, "// ----");
+      expect(body, fn).toContain("useDialogFocus<HTMLDivElement>()");
+      expect(body, fn).toContain("onKeyDown={dialog.onKeyDown}");
+    }
   });
 
   it("caso 4 · al confirmarse el borrado, el foco aterriza en la conversación vecina", () => {
