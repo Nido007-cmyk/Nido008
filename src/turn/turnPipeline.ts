@@ -166,6 +166,7 @@ import {
   isEmergencySituation,
   isHealthQuestion,
   noSourcesOutcome,
+  emergencyTurnOutcome,
   shouldSubstituteSafeText,
 } from "../routing/emergencyGate.js";
 import { executeRoutingPlan, type ExecutableModel } from "../routing/executor.js";
@@ -1125,6 +1126,26 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       evidence: buildEvidenceCard(guide.answer.chunks, query),
       researchPreempted,
       provenance: guideAnswerProvenance(guide.answer.text),
+    });
+  }
+  // Auditoría 2026-12-15 (paridad con el móvil, tanda de
+  // precedencia de la guía, pieza 2): declarada la situación
+  // de emergencia y sin guía que la sirva, manda la puerta
+  // ANTES de generar, haya o no fragmentos recuperados. Sin
+  // esto, «se acaba de caer mi abuela y no se puede levantar»
+  // con la recuperación llena caía al modelo con texto libre.
+  if (emergencyTurnOutcome({ isEmergency: isEmergencySituation(query), guideAnswered: false }) === "safe-text") {
+    // Como el móvil (chunks = retrievedChunks), los fragmentos
+    // recuperados quedan a la vista como fuentes del turno.
+    const safeText = healthSafeText(lang);
+    const gateSources = guide.retrieved ?? [];
+    return finish({
+      text: safeText,
+      route: "safe-text",
+      sources: gateSources,
+      evidence: buildEvidenceCard(gateSources, query),
+      researchPreempted,
+      provenance: healthSafeProvenance(safeText),
     });
   }
   // Cura 8 de la ronda 2 (H-4): si la recuperación es
