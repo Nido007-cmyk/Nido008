@@ -147,6 +147,8 @@ const REARM_CHANNELS = [
   "nido:p2p-link-start",
   "nido:p2p-link-stop",
   "nido:p2p-pair",
+  // PA20: denunciar a un contacto es gesto de la persona.
+  "nido:p2p-report",
   "nido:p2p-send",
   "nido:p2p-verify",
   "nido:memory-import-preview",

@@ -25,13 +25,13 @@ import { existsSync } from "node:fs";
 import { appendFile, copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { isAppUrl } from "./shell.ts";
 import { dispatchTextsFromStrings, noticeVaultUnlocked, startNoticeRuntime } from "./noticeRuntime.ts";
 import { applyAutostart, applyResidentSetting, autostartEnabledNow, installNoticeShell, refreshTrayMenu, trayTextsFromStrings } from "./noticeShell.ts";
 import { notifyNow } from "../../src/notify/notifications.js";
 import { getSharedNidoMessenger, setNidoBackgroundNotifier, shutdownSharedNidoMessenger } from "../../src/services/nidoMessenger.js";
-import { getConversation, getKnownMacs, setContactBlocked } from "../../src/p2p/store.js";
+import { getConversation, getKnownMacs, hasPeerReport, savePeerReport, setContactBlocked } from "../../src/p2p/store.js";
 import { reconnectKnownContactsOnce } from "../../src/p2p/startupReconnect.js";
 import { getP2pTermsAccepted, setP2pTermsAccepted } from "../../src/models/settings.js";
 import { loadFeatureFlags } from "../../src/config/featureFlags.js";
@@ -730,6 +730,11 @@ const nidoMessaging = createNidoMessaging({
   },
   setBackgroundNotifier: (fn) => setNidoBackgroundNotifier(fn),
   setBlocked: (pkHex, blocked) => setContactBlocked(pkHex, blocked),
+  openReportMail: (url) => shell.openExternal(url),
+  markPeerReported: (pkHex) => savePeerReport(pkHex),
+  peerReported: (pkHex) => hasPeerReport(pkHex),
+  reportLang: () => prefs.lang,
+  appVersion: () => app.getVersion(),
   t: (key, vars) => {
     let value: unknown = stringsFor(prefs.lang);
     for (const part of key.split(".")) value = (value as Record<string, unknown> | undefined)?.[part];

@@ -84,6 +84,25 @@ export class BackupError extends Error {
   }
 }
 
+/**
+ * Auditoría 2026-12-15 (PA19): un respaldo del móvil (`.nidobackup.json`,
+ * un JSON con `"format":"nidobackup"`) no es un respaldo de PC. Los dos
+ * formatos no se cruzan; decirlo es mejor que llamarlo «dañado». Para
+ * llevar la memoria entre el móvil y la PC está la memoria portable.
+ */
+export class BackupFromPhoneError extends BackupError {
+  constructor() {
+    super("el fichero es un respaldo de NIDO para el móvil, no de NIDO PC");
+    this.name = "BackupFromPhoneError";
+  }
+}
+
+/** ¿Empieza el fichero como el respaldo portable del móvil? */
+export function looksLikePhoneBackup(raw: Buffer): boolean {
+  const head = raw.subarray(0, 256).toString("utf8").replace(/^\uFEFF/, "").trimStart();
+  return head.startsWith("{") && /"format"\s*:\s*"nidobackup"/.test(head);
+}
+
 export class BackupTooNewError extends BackupError {
   constructor(version: number) {
     super(`el respaldo es de la versión ${version} y esta app soporta hasta la ${BACKUP_FORMAT_VERSION}: no se restaura a ciegas`);
@@ -352,6 +371,7 @@ interface ReadContainer {
 export function readBackupContainer(srcPath: string): ReadContainer {
   const raw = readFileSync(srcPath);
   if (raw.length < 8 || !raw.subarray(0, 4).equals(MAGIC)) {
+    if (looksLikePhoneBackup(raw)) throw new BackupFromPhoneError();
     throw new BackupError("el fichero no es un respaldo de NIDO PC (magia desconocida)");
   }
   const headerLen = raw.readUInt32LE(4);

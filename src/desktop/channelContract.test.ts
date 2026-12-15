@@ -59,7 +59,7 @@ const onMain = new Set(grab(mainSrc, /ipcMain\.on\("([^"]+)"/g));
 const emitted = new Set(grab(mainSrc, /\.send\("([^"]+)"/g));
 
 describe("IPC channel contract census (tanda 14)", () => {
-  it("the preload surface is the signed one (99 invokes, 2 sends, 9 listeners)", () => {
+  it("the preload surface is the signed one (100 invokes, 2 sends, 9 listeners)", () => {
     // Re-firmado en E4 (paso 6): la superficie del gestor
     // añadió tres canales (model-download, model-download-pause
     // y model-discard); modelsListLight reusa models-list.
@@ -207,7 +207,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // (diciembre de 2026): el aviso de deshacer que se
     // pausa al pasar el ratón o el foco añade un canal
     // (conversation-delete-hold) (99/99).
-    expect(invoked.size).toBe(99);
+    // Re-firmado en la auditoría 2026-12-15 (PA20): denunciar a
+    // un contacto añade nido:p2p-report, como el móvil
+    // (100/100 con el canal de la accesibilidad).
+    expect(invoked.size).toBe(100);
     expect(sent).toEqual(new Set(["nido:confirm-response", "nido:voice-dictation-audio"]));
     // Re-firmado en E8 (paso 6): el clic de la notificación
     // del sistema y las acciones de la bandeja emiten
@@ -370,7 +373,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // 112 → 113 en la auditoría de accesibilidad:
     // conversationDeleteHold, la pausa del borrado
     // pendiente mientras el aviso está en uso.
-    expect(exposed.size).toBe(113);
+    // 112 → 113 en la auditoría 2026-12-15 (PA20): p2pReport,
+    // denunciar a un contacto, como el móvil (114 con
+    // el miembro de la accesibilidad).
+    expect(exposed.size).toBe(114);
     expect([...typed].sort()).toEqual([...exposed].sort());
   });
 
@@ -419,8 +425,11 @@ describe("IPC channel contract census (tanda 14)", () => {
     // los once canales nido:p2p-* del panel NIDO.
     // La auditoría de accesibilidad lo deja en 99:
     // conversation-delete-hold, invocado y manejado.
-    expect(invoked.size).toBe(99);
-    expect(handled.size).toBe(99);
+    // La auditoría 2026-12-15 (PA20) lo deja en 99:
+    // nido:p2p-report, denunciar a un contacto (100 con
+    // las dos auditorías).
+    expect(invoked.size).toBe(100);
+    expect(handled.size).toBe(100);
   });
 
   it("services install before the shell boots (R-2)", () => {

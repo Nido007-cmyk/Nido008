@@ -200,7 +200,10 @@ describe("tanda del rojo · paso 3 · el freno selectivo y la segunda letra (CM-
     // aviso de respuesta lista, el fallo de la puerta de la bóveda y los
     // dos tiradores de ancho (answerReady, vaultGateFailed,
     // resizeSidebar, resizeSources, ×3) lo dejan en 568.
-    expect(counts[0]).toBe(568);
+    // Nota de sucesión (2026-12-15, auditoría · paridad PC, PA19): el
+    // respaldo del móvil que se nombra como tal en lugar de «dañado»
+    // (vaultRestoreFromPhone, ×3) lo deja en 569 (568 de la accesibilidad más esta).
+    expect(counts[0]).toBe(569);
     expect(counts[1]).toBe(counts[0]);
     expect(counts[2]).toBe(counts[0]);
   });

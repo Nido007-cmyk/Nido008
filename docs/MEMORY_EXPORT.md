@@ -8,7 +8,8 @@ back into NIDO on this computer, on a phone or on another device.
 Where: **Settings › Security**, on the **Portable memory** card, which appears when the vault is unlocked (in the mobile app it lives in Settings › Backup).
 
 This is different from the full backup on the same tab. That backup
-is a copy of the whole encrypted database, and only NIDO can restore it.
+is a copy of the whole encrypted database, and only NIDO PC can restore it
+(a backup made by the mobile app restores only on a phone).
 The memory export is readable JSON inside a standard encrypted
 container.
 
