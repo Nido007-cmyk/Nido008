@@ -7,6 +7,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { app, BrowserWindow, dialog, nativeImage } from "electron";
 import { searchConversationIndex } from "../../src/services/conversationSearch.js";
+import { grantSavePath, takeSavePath } from "./savePathGrant.ts";
 import { handle, linkSeq, pendingDeletes, pendingLink, resolvePendingLink, searchDb, session } from "./services.ts";
 
 /** Registra estos canales; installServices() la llama en su sitio de siempre. */
@@ -36,7 +37,9 @@ export function registerExportIpc(): void {
       defaultPath: typeof args?.defaultName === "string" ? args.defaultName : "conversacion.md",
     };
     const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
-    return { ok: true, path: r.canceled || !r.filePath ? null : r.filePath };
+    const chosen = r.canceled || !r.filePath ? null : r.filePath;
+    if (chosen) grantSavePath(chosen);
+    return { ok: true, path: chosen };
   });
 
   handle("nido:export-write", async (_e, args: { path: string; content: string }) => {
@@ -45,6 +48,8 @@ export function registerExportIpc(): void {
       return { ok: false, reason: "no-path" };
     }
     if (typeof args?.content !== "string") return { ok: false, reason: "no-content" };
+    // PS3: solo una ruta elegida en el diálogo de guardar.
+    if (!takeSavePath(args.path)) return { ok: false, reason: "no-path" };
     await writeFile(args.path, args.content, "utf8");
     return { ok: true };
   });
@@ -56,9 +61,10 @@ export function registerExportIpc(): void {
     }
     const safeName = path.basename(args.fileName);
     const dir = path.join(app.getPath("userData"), "export-tmp");
-    await mkdir(dir, { recursive: true });
+    // PS12: los temporales solo para esta cuenta del sistema.
+    await mkdir(dir, { recursive: true, mode: 0o700 });
     const file = path.join(dir, safeName);
-    await writeFile(file, args.content, "utf8");
+    await writeFile(file, args.content, { encoding: "utf8", mode: 0o600 });
     const iconCandidates = [
       path.join(app.getAppPath(), "public", "mascot-nido.png"),
       path.join(app.getAppPath(), "dist", "mascot-nido.png"),

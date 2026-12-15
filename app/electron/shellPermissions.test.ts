@@ -37,7 +37,7 @@ type RequestHandler = (
   webContents: unknown,
   permission: string,
   callback: (granted: boolean) => void,
-  details: { mediaTypes?: string[] } | undefined,
+  details: { mediaTypes?: string[]; requestingUrl?: string } | undefined,
 ) => void;
 type CheckHandler = (webContents: unknown, permission: string) => boolean;
 
@@ -123,16 +123,28 @@ vi.mock("electron-updater", () => ({
   },
 }));
 
-function request(permission: string, details?: { mediaTypes?: string[] }): Promise<boolean> {
+const HOME = "nido://app/index.html";
+
+function request(
+  permission: string,
+  details?: { mediaTypes?: string[] },
+  requestingUrl: string = HOME,
+): Promise<boolean> {
   const handler = harness.requestHandler;
   if (!handler) throw new Error("la carcasa no instaló el manejador de peticiones");
-  return new Promise((resolve) => handler(null, permission, resolve, details));
+  return new Promise((resolve) => handler(null, permission, resolve, { ...details, requestingUrl }));
 }
 
-function check(permission: string): boolean {
+function check(permission: string, pageUrl: string = HOME): boolean {
   const handler = harness.checkHandler;
   if (!handler) throw new Error("la carcasa no instaló el manejador de comprobación");
-  return handler(null, permission);
+  return handler({ getURL: () => pageUrl }, permission);
+}
+
+function handlerCheckNull(): boolean {
+  const handler = harness.checkHandler;
+  if (!handler) throw new Error("la carcasa no instaló el manejador de comprobación");
+  return handler(null, "media");
 }
 
 describe("F · la guarda de medios de la carcasa (petición por mediaTypes)", () => {
@@ -176,6 +188,14 @@ describe("F · la guarda de medios de la carcasa (petición por mediaTypes)", ()
     await expect(request("permiso-que-no-existe", undefined)).resolves.toBe(false);
     expect(check("media")).toBe(true);
     expect(check("geolocation")).toBe(false);
+  });
+
+  it("7 · auditoría 2026-12-15 (PS9): el micrófono solo para la página de la casa", async () => {
+    await expect(request("media", { mediaTypes: ["audio"] }, "https://ajeno.example/")).resolves.toBe(false);
+    await expect(request("media", { mediaTypes: ["audio"] }, "nido://otra/index.html")).resolves.toBe(false);
+    expect(check("media", "https://ajeno.example/")).toBe(false);
+    expect(check("media", "data:text/html,hola")).toBe(false);
+    expect(handlerCheckNull()).toBe(false);
   });
 
   it("6 · el cableado: la política pura existe y la carcasa la consulta con el mediaTypes de la petición", async () => {

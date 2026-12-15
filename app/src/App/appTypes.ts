@@ -806,7 +806,7 @@ export interface NidoBridge {
     reason?: string;
     hits?: { conversationId: string; messageIndex: number }[];
   }>;
-  backupExport(args: { destPath: string; backupPassword: string }): Promise<{
+  backupExport(args: { destPath: string; backupPassword: string; vaultPassword: string }): Promise<{
     ok: boolean;
     reason?: string;
     message?: string;
@@ -817,7 +817,7 @@ export interface NidoBridge {
   // una vez y no se guarda); la previa de importar enseña
   // los conteos y la cabecera sin fusionar nada; el gesto
   // devuelve los conteos de la fusión, con los saltados.
-  memoryExport(args: { destPath: string }): Promise<{
+  memoryExport(args: { destPath: string; vaultPassword: string }): Promise<{
     ok: boolean;
     reason?: string;
     message?: string;

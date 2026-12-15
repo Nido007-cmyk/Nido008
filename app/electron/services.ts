@@ -18,6 +18,8 @@
  * los consumen (D-8), para que ningún turno lea por un handle
  * muerto en silencio.
  */
+import { pushCapped } from "./shellLog.ts";
+import { clearSavePaths } from "./savePathGrant.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { appendFile, copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -596,7 +598,8 @@ function senderOk(event: Electron.IpcMainInvokeEvent, channel: string): boolean 
     !win.isDestroyed() &&
     event.senderFrame != null &&
     isAppUrl(event.senderFrame.url);
-  if (!ok) ipcRejectedAttempts.push({ channel, at: new Date().toISOString() });
+  // Auditoría 2026-12-15 (PS7): con tope, como el registro del shell.
+  if (!ok) pushCapped(ipcRejectedAttempts, { channel, at: new Date().toISOString() });
   return ok;
 }
 
@@ -1001,6 +1004,9 @@ export async function onLocked(): Promise<void> {
   tornDown = true;
   loadEpoch += 1;
   drainPendingConfirms();
+  // PS3: las rutas concedidas por el diálogo de guardar no
+  // sobreviven al bloqueo.
+  clearSavePaths();
   // UI-5: el bloqueo CANCELA el pendiente del borrado,
   // no lo finaliza (guardar sin sesión es un no-op
   // sellado: finalizar aquí borraría en memoria sin
@@ -2745,12 +2751,13 @@ export async function installServices(): Promise<void> {
         return { ok: false, reason: "build-failed" };
       }
       const dir = path.join(app.getPath("userData"), "export-tmp");
-      await mkdir(dir, { recursive: true });
+      // PS12: los temporales solo para esta cuenta del sistema.
+      await mkdir(dir, { recursive: true, mode: 0o700 });
       draftPath = path.join(
         dir,
         `draft-${Date.now()}-${randomUUID().slice(0, 8)}.pdf`,
       );
-      await writeFile(draftPath, pdf);
+      await writeFile(draftPath, pdf, { mode: 0o600 });
       const win = BrowserWindow.fromWebContents(event.sender) ?? undefined;
       const opts = { defaultPath: doc.defaultName };
       const r = win

@@ -56,6 +56,8 @@ export function VaultGate({
         ? await window.nido.vaultCreate(password)
         : await window.nido.vaultUnlock(password);
       if (r.ok) onDone();
+      // PS11: otro desbloqueo ya en curso no es una contraseña mala.
+      else if (r.reason === "busy") return;
       else if (!creating && r.reason === "vault-corrupt") setError(P("vaultCorrupt"));
       else if (creating && r.reason === "already-exists") setError(P("vaultExists"));
       else if (creating && r.reason === "password-too-short") setError(P("vaultShort"));
