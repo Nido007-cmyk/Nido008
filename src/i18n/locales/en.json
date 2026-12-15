@@ -1058,6 +1058,7 @@
     "editAnswerCancel": "Cancel",
     "settingNotSaved": "The setting could not be saved and stays as it was.",
     "openExternalFailed": "The link could not be opened in the browser.",
+    "numberConflict": "One figure in the answer does not match the source, which says: “{{source}}”",
     "answerEdited": "Edited",
     "reportAnswer": "Report",
     "reportAnswerDone": "Reported",

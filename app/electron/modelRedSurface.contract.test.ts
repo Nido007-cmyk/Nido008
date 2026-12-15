@@ -187,10 +187,13 @@ describe("tanda del rojo · paso 3 · el freno selectivo y la segunda letra (CM-
     // Nota de sucesión (2026-12-12, curas de la auditoría 0.1.146 del
     // móvil · C-01): la clave de «Ver mensajes anteriores»
     // (loadEarlier, ×3) lo deja en 560.
+    // Nota de sucesión (2026-12-15, auditoría · cifras de la fuente): el
+    // aviso de cifra distinta a la de la fuente (numberConflict, ×3) lo
+    // deja en 561.
     // Nota de sucesión (2026-12-15, auditoría PF19): el ajuste que no
     // se guardó y el enlace que no se abrió (settingNotSaved,
-    // openExternalFailed, ×3) lo dejan en 562.
-    expect(counts[0]).toBe(562);
+    // openExternalFailed, ×3) lo dejan en 563.
+    expect(counts[0]).toBe(563);
     expect(counts[1]).toBe(counts[0]);
     expect(counts[2]).toBe(counts[0]);
   });

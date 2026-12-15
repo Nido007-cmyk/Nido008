@@ -1058,6 +1058,7 @@
     "editAnswerCancel": "Cancelar",
     "settingNotSaved": "Não foi possível salvar o ajuste, que continua como estava.",
     "openExternalFailed": "Não foi possível abrir o link no navegador.",
+    "numberConflict": "Um número da resposta não coincide com a fonte, que diz: «{{source}}»",
     "answerEdited": "Editada",
     "reportAnswer": "Denunciar",
     "reportAnswerDone": "Denunciada",

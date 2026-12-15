@@ -211,6 +211,15 @@ export const TurnRow = React.memo(function TurnRow({
             t.stopped === true)) && <div className="bubble">{presentAnswer(styleText ?? t.text, t.sources?.length)}</div>
       )}
       {!editing && provSummary !== "" && <div className="provenance-line">{provSummary}</div>}
+      {/* Auditoría 2026-12-15 (espejo del móvil): la caja de
+          comprobación enseña lo que la fuente dice cuando una cifra
+          o una fecha de la respuesta discrepa. */}
+      {!editing &&
+        (t.numberConflicts ?? []).map((conflict, ci) => (
+          <div key={`conflict-${ci}`} className="provenance-line">
+            {P("numberConflict").replace("{{source}}", conflict.sourceSentence)}
+          </div>
+        ))}
       <div className="meta-row">
         {speechAvailable && t.text.trim() !== "" && (
           <button
