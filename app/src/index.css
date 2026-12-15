@@ -321,7 +321,7 @@ input, textarea, select {
 .sidebar-resizer {
     position: absolute;
     top: 0;
-    right: -4px;
+    right: 0;
     width: 8px;
     height: 100%;
     cursor: col-resize;
@@ -471,6 +471,28 @@ input, textarea, select {
     overflow-y: auto;
     flex: 1 1 auto;
     min-height: 0;
+}
+
+/* Auditoría UI 2026-12-15: con la letra extra grande y la ventana
+   de 800 de alto, las piezas fijas de la barra (marca, botón nuevo,
+   los ocho destinos, la guía y el pie) no cabían: las recientes se
+   aplastaban a 0 de alto y el pie con «Plegar» quedaba cortado bajo
+   el borde. Ahora las piezas fijas no se encogen, las recientes
+   guardan siempre unas líneas visibles y, si aún no cabe, la barra
+   entera se desplaza. El asa de arrastre queda dentro del borde para
+   que el recorte horizontal no la parta. */
+.sidebar {
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.sidebar > * {
+    flex-shrink: 0;
+}
+
+.sidebar > .recents {
+    flex: 1 1 auto;
+    min-height: 10em;
 }
 
 .recents-title {
@@ -2091,7 +2113,11 @@ button.row-line:hover {
 .model-row { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) 0; border-bottom: 1px solid var(--border); }
 .model-row:last-child { border-bottom: none; }
 .model-row-main { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: none; border: none; padding: 0; cursor: pointer; text-align: left; font: inherit; color: inherit; }
-.model-row-title { display: flex; align-items: center; gap: var(--sp-2); font-weight: 600; }
+/* Auditoría UI 2026-12-15: la píldora «Recomendado» exprimía el
+   nombre del modelo hasta partir «Qwen3-4B-Instruct-2507» en trozos.
+   Si no caben juntos, la píldora baja de línea entera. */
+.model-row-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-weight: 600; }
+.model-row-title .source-chip { white-space: nowrap; margin: 0; }
 .model-row-meta { color: var(--muted); font-size: 13px; }
 .model-row-note { color: var(--muted); font-size: 13px; }
 .model-row-error { color: var(--danger-text); font-size: 13px; }
@@ -2100,9 +2126,13 @@ button.row-line:hover {
 .fit-yellow { color: var(--amber-ink); border-color: var(--amber-ink); }
 .fit-red { color: var(--danger-text); border-color: var(--danger-text); }
 .fit-unknown { color: var(--muted); }
-.progress-track { position: relative; height: 18px; background: var(--accent-soft); border-radius: 6px; overflow: hidden; }
+/* Auditoría UI 2026-12-15: la línea de progreso («Descargando 1,2 de
+   2,5 GB · 3 min restantes») envolvía a dos líneas en una tarjeta
+   estrecha y la pista de 18 px fijos la cortaba por la mitad. La pista
+   crece con su texto y nunca baja de 18 px. */
+.progress-track { position: relative; min-height: 18px; background: var(--accent-soft); border-radius: 6px; overflow: hidden; }
 .progress-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: 0.45; }
-.progress-text { position: relative; font-size: 12px; padding: 0 8px; line-height: 18px; }
+.progress-text { position: relative; display: block; font-size: 12px; padding: 0 8px; line-height: 18px; }
 .progress-rate { display: block; font-size: 12px; color: var(--muted); padding: 0 8px; }
 
 /* UI B · UI-5: el toast de «hecho, deshecho» de

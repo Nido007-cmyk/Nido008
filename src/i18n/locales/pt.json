@@ -250,7 +250,7 @@
     "confirmed": "você confirmou",
     "toolsTitle": "Permissões do agente",
     "toolsBody": "Desligue qualquer ferramenta que você não queira que o agente use. Ações que mudam algo continuam perguntando antes; isso não pode ser desligado.",
-    "toggleLabel": "Permitir que o agente use {{tool}}",
+    "toggleLabel": "Permitir que o agente use “{{tool}}”",
     "permsUnreadable": "Não foi possível ler as permissões do agente. Por segurança, todas as ferramentas ficam desligadas até que sejam lidas: não há como saber quais você desligou.",
     "permsDamaged": "Suas configurações estão danificadas: bloquear e desbloquear o cofre não resolve, porque ele volta a ler o mesmo arquivo danificado. Comece com todas as ferramentas desligadas e ligue depois as que você quiser.",
     "permsPending": "Carregando as permissões do agente. Enquanto isso, todas as ferramentas estão desligadas.",
@@ -267,12 +267,118 @@
     },
     "undo": "Desfazer",
     "undone": "Desfeito",
-    "undoLabel": "Desfazer {{tool}}",
+    "undoLabel": "Desfazer “{{tool}}”",
     "undoNoteBody": "A nota que o agente salvou será apagada.",
     "undoReminderBody": "O lembrete que o agente criou será apagado.",
     "undoFailed": "Não foi possível desfazer a ação.",
     "clearTitle": "Apagar histórico",
-    "clearBody": "Apagar a lista de ações do agente? Suas notas e lembretes não são afetados."
+    "clearBody": "Apagar a lista de ações do agente? Suas notas e lembretes não são afetados.",
+    "tools": {
+      "save_note": {
+        "label": "Salvar uma nota",
+        "description": "Salva uma nota de texto, criptografada neste dispositivo."
+      },
+      "list_notes": {
+        "label": "Ver suas notas",
+        "description": "Lista os títulos e as datas das suas notas, sem o conteúdo."
+      },
+      "read_note": {
+        "label": "Ler uma nota",
+        "description": "Lê o conteúdo de uma das suas notas."
+      },
+      "delete_note": {
+        "label": "Apagar uma nota",
+        "description": "Apaga uma nota. Sempre pergunta antes."
+      },
+      "delete_memory": {
+        "label": "Esquecer uma lembrança",
+        "description": "Esquece um dado ou uma pessoa que você salvou. Sempre pergunta antes."
+      },
+      "create_reminder": {
+        "label": "Criar um lembrete",
+        "description": "Cria um lembrete neste dispositivo, sem nuvem."
+      },
+      "delete_reminder": {
+        "label": "Apagar um lembrete",
+        "description": "Apaga um lembrete e cancela o aviso. Sempre pergunta antes."
+      },
+      "remember_fact": {
+        "label": "Lembrar um dado",
+        "description": "Salva algo sobre você na memória do NIDO."
+      },
+      "device_time": {
+        "label": "Consultar a hora",
+        "description": "Lê a data e a hora atuais deste dispositivo."
+      },
+      "calculate": {
+        "label": "Calcular",
+        "description": "Faz contas exatas, sem internet."
+      },
+      "convert_units": {
+        "label": "Converter unidades",
+        "description": "Converte comprimento, peso, temperatura, volume e tempo."
+      },
+      "read_picked_file": {
+        "label": "Ler um arquivo que você escolher",
+        "description": "Lê como texto um arquivo que você escolhe, até 200 KB."
+      },
+      "use_skill": {
+        "label": "Usar uma habilidade",
+        "description": "Segue o guia passo a passo de uma das habilidades do NIDO."
+      },
+      "analyze_table": {
+        "label": "Analisar uma tabela",
+        "description": "Resume os dados de uma tabela (CSV): colunas, somas, médias e primeiras linhas."
+      },
+      "nido_read_inbox": {
+        "label": "Ler mensagens NIDO",
+        "description": "Lê as mensagens NIDO que você ainda não leu."
+      },
+      "nido_my_code": {
+        "label": "Mostrar seu código NIDO",
+        "description": "Mostra seu código de pareamento e sua impressão digital para que um contato adicione você."
+      },
+      "nido_pair": {
+        "label": "Parear um contato NIDO",
+        "description": "Adiciona um contato com o código de pareamento dele. Os dois precisam aceitar."
+      },
+      "nido_review_tasks": {
+        "label": "Revisar tarefas NIDO",
+        "description": "Mostra as tarefas que outros NIDO enviaram e que aguardam sua aprovação. Só leitura."
+      },
+      "nido_approve_task": {
+        "label": "Aprovar uma tarefa NIDO",
+        "description": "Registra sua aprovação de uma tarefa que outro NIDO enviou. Não a executa."
+      },
+      "nido_reject_task": {
+        "label": "Recusar uma tarefa NIDO",
+        "description": "Recusa uma tarefa que outro NIDO enviou."
+      },
+      "save_person": {
+        "label": "Salvar uma pessoa",
+        "description": "Salva alguém na agenda do NIDO: nome, relação, notas, número de contato e aniversário."
+      },
+      "create_calendar_event": {
+        "label": "Adicionar um evento",
+        "description": "Adiciona um evento ao calendário do NIDO neste computador."
+      },
+      "list_calendar_events": {
+        "label": "Ver seu calendário",
+        "description": "Lista os eventos do calendário do NIDO neste computador entre duas datas."
+      },
+      "find_contact": {
+        "label": "Buscar um contato",
+        "description": "Busca alguém pelo nome na agenda do NIDO neste computador. Nunca lê a lista inteira."
+      },
+      "find_help_nearby": {
+        "label": "Buscar ajuda perto",
+        "description": "Busca água potável, hospitais, clínicas e farmácias perto de um lugar, no pacote de lugares instalado."
+      },
+      "nido_send_message": {
+        "label": "Enviar uma mensagem NIDO",
+        "description": "Envia uma mensagem criptografada a um contato pareado pela Wi-Fi local, sem internet."
+      }
+    }
   },
   "scheduledTasks": {
     "title": "Tarefas agendadas",

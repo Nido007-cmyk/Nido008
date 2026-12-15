@@ -75,6 +75,24 @@ export function lookup(strings: Strings, section: string, key: string): string {
   return typeof value === "string" ? value : key;
 }
 
+/** Auditoría de UI 2026-12-15: nombre legible de una herramienta del
+ *  agente. Antes la pantalla de permisos y el historial enseñaban el
+ *  nombre interno («save_note»). Si la herramienta ya no tiene etiqueta,
+ *  queda el nombre interno en vez de la clave cruda. */
+export function toolLabel(strings: Strings, name: string): string {
+  const key = `tools.${name}.label`;
+  const value = lookup(strings, "agentPermissions", key);
+  return value === key ? name : value;
+}
+
+/** Qué hace la herramienta, dicho para la persona y en su idioma (la
+ *  descripción de LOCAL_TOOLS es la del modelo y solo está en español). */
+export function toolDescription(strings: Strings, name: string): string {
+  const key = `tools.${name}.description`;
+  const value = lookup(strings, "agentPermissions", key);
+  return value === key ? "" : value;
+}
+
 /** F-26: resuelve una clave i18n entera («licenses.notes.lfm»)
  * en el árbol de cadenas: su primer tramo es la sección. La
  * ficha de modelos la usa con la clave de la nota que el DTO
