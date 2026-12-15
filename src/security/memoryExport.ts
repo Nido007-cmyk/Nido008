@@ -67,7 +67,7 @@ import {
  * reader trims it to 40 chars and decides nothing with it). Kept in
  * step with the two manifests by memoryExport.pure.test.ts.
  */
-export const APP_VERSION = "0.1.6";
+export const APP_VERSION = "0.1.7";
 
 /**
  * Large enough for "all": the store functions take a LIMIT. (In PC
