@@ -254,8 +254,10 @@ describe("T-UI-B · panel de fuentes y foco (UI-6, UI-8, UI-11) + S-3 + canWrite
     // La regla propia del panel, no la combinada de
     // `.card h3, .sources-panel h3` que la precede.
     const titleRule = cssRule(cssSource, "\n.sources-panel h3 {");
-    expect(titleRule).toContain("font-size: 14px");
-    expect(titleRule).toContain("line-height: 20px");
+    // 14/20 escalados con el tamaño de letra elegido
+    // (auditoría de accesibilidad, diciembre de 2026).
+    expect(titleRule).toContain("font-size: calc(14px * var(--font-scale, 1))");
+    expect(titleRule).toContain("line-height: calc(20px * var(--font-scale, 1))");
     expect(titleRule).toContain("white-space: nowrap");
     expect(titleRule).toContain("text-overflow: ellipsis");
     const closeRule = cssRule(cssSource, ".sources-panel .panel-close {");
