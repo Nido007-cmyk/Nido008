@@ -298,7 +298,14 @@ export function setDeleteUndoWindowMsForTests(ms: number): void {
  * se CANCELA, no se finaliza: guardar sin sesión es un
  * no-op sellado, así que finalizar al bloquear borraría
  * en memoria sin persistir, la peor de las formas. */
-export const pendingDeletes = new Map<string, ReturnType<typeof setTimeout>>();
+export const pendingDeletes = new Map<string, ReturnType<typeof setTimeout> | null>();
+/** Auditoría 2026-12-15 (PF10): el plazo de cada pendiente y, mientras
+ * la persona tiene el aviso bajo el ratón o el foco, lo que le quedaba.
+ * Un pendiente retenido vive en pendingDeletes con valor null. */
+const pendingDeleteDeadline = new Map<string, number>();
+const pendingDeleteRemaining = new Map<string, number>();
+/** Al soltar un aviso retenido, la ventana nunca vuelve con menos de esto. */
+export const DELETE_RESUME_MIN_MS = 2_000;
 export let currentAbort: AbortController | null = null;
 // #118-B: el banco de velocidad en curso. La exclusión
 // mutua con el motor se cobra en las tres puertas: con un
@@ -414,7 +421,23 @@ function prefsPath(): string {
   return path.join(app.getPath("userData"), "nido-prefs.json");
 }
 
+/** Auditoría 2026-12-15 (PF16): el idioma elegido, solo cuando las
+ * preferencias ya se leyeron. Antes de leerlas, prefs.lang vale el
+ * «en» de siembra y no es la elección de nadie. */
+let prefsLoaded = false;
+export function chosenLangIfLoaded(): Lang | null {
+  return prefsLoaded ? prefs.lang : null;
+}
+
 async function loadPrefs(): Promise<void> {
+  try {
+    await loadPrefsInner();
+  } finally {
+    prefsLoaded = true;
+  }
+}
+
+async function loadPrefsInner(): Promise<void> {
   let raw: string;
   try {
     raw = await readFile(prefsPath(), "utf8");
@@ -1579,10 +1602,38 @@ async function finalizeConversationDelete(id: string): Promise<boolean> {
  * duplica el temporizador. */
 export function schedulePendingDelete(id: string): void {
   if (pendingDeletes.has(id)) return;
+  armPendingDelete(id, deleteUndoWindowMs);
+}
+
+function armPendingDelete(id: string, ms: number): void {
   const timer = setTimeout(() => {
     runInBackground("caducar un borrado pendiente", expirePendingDelete(id));
-  }, deleteUndoWindowMs);
+  }, ms);
   pendingDeletes.set(id, timer);
+  pendingDeleteDeadline.set(id, Date.now() + ms);
+}
+
+/** Auditoría 2026-12-15 (PF10, WCAG 2.2.1): retener o soltar la
+ * ventana de deshacer mientras la persona tiene el aviso bajo el ratón
+ * o el foco. Retener guarda lo que quedaba y desarma; soltar re-arma
+ * con eso (nunca menos de DELETE_RESUME_MIN_MS). Devuelve si había
+ * pendiente. Bloquear la bóveda cancela también los retenidos. */
+export function holdPendingDelete(id: string, hold: boolean): boolean {
+  if (!pendingDeletes.has(id)) return false;
+  const timer = pendingDeletes.get(id) ?? null;
+  if (hold) {
+    if (timer === null) return true;
+    clearTimeout(timer);
+    const left = (pendingDeleteDeadline.get(id) ?? Date.now()) - Date.now();
+    pendingDeleteRemaining.set(id, Math.max(0, left));
+    pendingDeletes.set(id, null);
+    return true;
+  }
+  if (timer !== null) return true;
+  const left = pendingDeleteRemaining.get(id) ?? deleteUndoWindowMs;
+  pendingDeleteRemaining.delete(id);
+  armPendingDelete(id, Math.max(left, DELETE_RESUME_MIN_MS));
+  return true;
 }
 
 /** La expiración del pendiente: si hay un turno en
@@ -1602,16 +1653,20 @@ async function expirePendingDelete(id: string): Promise<void> {
     return;
   }
   pendingDeletes.delete(id);
+  pendingDeleteDeadline.delete(id);
+  pendingDeleteRemaining.delete(id);
   await finalizeConversationDelete(id);
 }
 
 /** Deshacer el pendiente: desarma y desmarca. Devuelve
  * si había pendiente. */
 export function cancelPendingDelete(id: string): boolean {
+  if (!pendingDeletes.has(id)) return false;
   const timer = pendingDeletes.get(id);
-  if (!timer) return false;
-  clearTimeout(timer);
+  if (timer) clearTimeout(timer);
   pendingDeletes.delete(id);
+  pendingDeleteDeadline.delete(id);
+  pendingDeleteRemaining.delete(id);
   return true;
 }
 
@@ -1621,8 +1676,10 @@ export function cancelPendingDelete(id: string): boolean {
  * pieza, y tras desbloquear cada conversación está
  * ahí, como si el borrado no se hubiera pedido. */
 function clearPendingDeletes(): void {
-  for (const timer of pendingDeletes.values()) clearTimeout(timer);
+  for (const timer of pendingDeletes.values()) if (timer) clearTimeout(timer);
   pendingDeletes.clear();
+  pendingDeleteDeadline.clear();
+  pendingDeleteRemaining.clear();
 }
 
 export async function saveConversations(): Promise<void> {

@@ -21,7 +21,7 @@ import {app, dialog} from "electron";
 import os from "node:os";
 import path from "node:path";
 import {bootShell, claimSingleInstanceEarly} from "./shell.ts";
-import {installServices, noteExternalLink, noteLinkFromArgv} from "./services.ts";
+import {chosenLangIfLoaded, installServices, noteExternalLink, noteLinkFromArgv} from "./services.ts";
 import {residentEnabledSync} from "./noticeShell.ts";
 import {defaultLangForLocale} from "../../src/i18n/defaultLang.js";
 
@@ -44,6 +44,7 @@ import {defaultLangForLocale} from "../../src/i18n/defaultLang.js";
 // cualquier excepción durante la despedida es un
 // no-op que deja morir al proceso.
 let fatalDoorServed = false;
+const FATAL_DETAIL_MAX = 400;
 
 function fatalMessage(locale: string, detail: string): string {
     const lower = locale.toLowerCase();
@@ -58,10 +59,14 @@ function onFatalMainError(err: unknown): void {
     if (fatalDoorServed)
         return;
     fatalDoorServed = true;
-    const detail = err instanceof Error ? err.message : String(err);
+    // Auditoría 2026-12-15 (PF16): el detalle se acota (un mensaje
+    // crudo puede ser enorme) y el idioma es el que la persona eligió
+    // en NIDO si las preferencias ya se leyeron; si no, el del sistema.
+    const raw = err instanceof Error ? err.message : String(err);
+    const detail = raw.length > FATAL_DETAIL_MAX ? `${raw.slice(0, FATAL_DETAIL_MAX)}…` : raw;
     void (async () => {
         await app.whenReady().catch(() => undefined);
-        dialog.showErrorBox("NIDO PC", fatalMessage(app.getLocale(), detail));
+        dialog.showErrorBox("NIDO PC", fatalMessage(chosenLangIfLoaded() ?? app.getLocale(), detail));
         app.quit();
     })();
 }

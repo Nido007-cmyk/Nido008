@@ -1532,7 +1532,11 @@
     "evalRoleVerifier": "Verificador",
     "evalRolesLabel": "Modelo por rol",
     "evalTitle": "Evaluación",
-    "loadEarlier": "Ver mensajes anteriores"
+    "loadEarlier": "Ver mensajes anteriores",
+    "answerReady": "NIDO ha respondido. La respuesta es el último mensaje de la conversación.",
+    "vaultGateFailed": "La bóveda no respondió. Inténtalo otra vez.",
+    "resizeSidebar": "Ancho de la barra lateral",
+    "resizeSources": "Ancho del panel de fuentes"
   },
   "agenda": {
     "title": "Agenda",

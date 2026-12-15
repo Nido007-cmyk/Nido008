@@ -1532,7 +1532,11 @@
     "evalRoleVerifier": "Verificador",
     "evalRolesLabel": "Modelo por função",
     "evalTitle": "Avaliação",
-    "loadEarlier": "Ver mensagens anteriores"
+    "loadEarlier": "Ver mensagens anteriores",
+    "answerReady": "O NIDO respondeu. A resposta é a última mensagem da conversa.",
+    "vaultGateFailed": "O cofre não respondeu. Tente de novo.",
+    "resizeSidebar": "Largura da barra lateral",
+    "resizeSources": "Largura do painel de fontes"
   },
   "agenda": {
     "title": "Agenda",

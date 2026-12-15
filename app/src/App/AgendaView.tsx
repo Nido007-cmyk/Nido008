@@ -816,14 +816,17 @@ export function AgendaView({ boot, contactId, noticesSignal }: { boot: Boot; con
                   <label htmlFor="agenda-ct-relation">{AG("fieldRelation")}</label>
                   <input id="agenda-ct-relation" value={contactDraft.relation} onChange={(e) => setContactDraft({ ...contactDraft, relation: e.target.value })} />
                 </div>
-                <div className="field">
-                  <label>{AG("fieldBirthday")}</label>
+                {/* Auditoría 2026-12-15 (PF17): los tres campos forman un
+                    grupo con su título, y la pista de cada uno sale del
+                    idioma de la persona (antes «DD/MM/AAAA» en todos). */}
+                <div className="field" role="group" aria-labelledby="agenda-ct-birthday">
+                  <label id="agenda-ct-birthday">{AG("fieldBirthday")}</label>
                   <span className="row-tight">
                     <input
                       type="number"
                       min={1}
                       max={31}
-                      placeholder="DD"
+                      placeholder={AG("birthDay")}
                       aria-label={AG("birthDay")}
                       value={contactDraft.day}
                       onChange={(e) => setContactDraft({ ...contactDraft, day: e.target.value })}
@@ -832,14 +835,14 @@ export function AgendaView({ boot, contactId, noticesSignal }: { boot: Boot; con
                       type="number"
                       min={1}
                       max={12}
-                      placeholder="MM"
+                      placeholder={AG("birthMonth")}
                       aria-label={AG("birthMonth")}
                       value={contactDraft.month}
                       onChange={(e) => setContactDraft({ ...contactDraft, month: e.target.value })}
                     />
                     <input
                       type="number"
-                      placeholder="AAAA"
+                      placeholder={AG("birthYear")}
                       aria-label={AG("birthYear")}
                       value={contactDraft.year}
                       onChange={(e) => setContactDraft({ ...contactDraft, year: e.target.value })}
