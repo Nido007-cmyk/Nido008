@@ -196,6 +196,10 @@ interface StoredTurn {
    * superficie pinta su línea al servir la conversación,
    * también tras reabrirla. */
   provenance?: SentenceProvenance[];
+  /** Auditoría 2026-12-15 (espejo del móvil): las notas de la
+   * caja de comprobación de fuentes de esta respuesta, validadas
+   * al cargar como la procedencia. */
+  numberConflicts?: Array<{ unit: string; sourceSentence: string; omission?: boolean }>;
   /** La marca de «Reportar» de esta respuesta (ISO): vive
    * dentro del turno, como editedAt; borrar el turno o la
    * conversación la borra con ellos. */
@@ -210,6 +214,24 @@ interface Conversation {
   summary: string | null;
   summarizedTurns: number;
   turns: StoredTurn[];
+}
+
+/** Auditoría 2026-12-15: la forma guardada de las notas de la
+ * caja de comprobación de fuentes; lo que no la tiene cae a
+ * «sin nota», nunca a una nota inventada. Como mucho dos. */
+export function validNumberConflicts(
+  raw: unknown,
+): Array<{ unit: string; sourceSentence: string; omission?: boolean }> | null {
+  if (!Array.isArray(raw)) return null;
+  const out: Array<{ unit: string; sourceSentence: string; omission?: boolean }> = [];
+  for (const c of raw.slice(0, 2)) {
+    if (!c || typeof c !== "object") return null;
+    const { unit, sourceSentence, omission } = c as Record<string, unknown>;
+    if (typeof unit !== "string" || typeof sourceSentence !== "string" || sourceSentence.trim() === "") return null;
+    if (omission !== undefined && typeof omission !== "boolean") return null;
+    out.push(omission === undefined ? { unit, sourceSentence } : { unit, sourceSentence, omission });
+  }
+  return out.length > 0 ? out : null;
 }
 
 export const LOCALES = { es, en, pt } as const;
@@ -1463,6 +1485,11 @@ async function loadConversations(): Promise<void> {
             if (valid) turn.provenance = valid;
             else delete turn.provenance;
           }
+          if (turn.numberConflicts !== undefined) {
+            const valid = validNumberConflicts(turn.numberConflicts);
+            if (valid) turn.numberConflicts = valid;
+            else delete turn.numberConflicts;
+          }
           if (turn.reportedAt !== undefined && typeof turn.reportedAt !== "string") {
             delete turn.reportedAt;
           }
@@ -2078,6 +2105,7 @@ async function runOneTurn(
       judgeMode: result.judgeMode,
       judgeStatus: result.judgeStatus,
       provenance: provenanceForStorage(result.provenance),
+      numberConflicts: result.numberConflicts,
       sources: panelSources,
       evidence: result.evidence,
       warnings: result.warnings,

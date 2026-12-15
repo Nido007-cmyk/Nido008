@@ -1056,6 +1056,7 @@
     "editAnswer": "Edit answer",
     "editAnswerSave": "Save",
     "editAnswerCancel": "Cancel",
+    "numberConflict": "One figure in the answer does not match the source, which says: “{{source}}”",
     "answerEdited": "Edited",
     "reportAnswer": "Report",
     "reportAnswerDone": "Reported",
