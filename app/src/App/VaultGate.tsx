@@ -63,7 +63,10 @@ export function VaultGate({
       else if (creating && r.reason === "password-too-short") setError(P("vaultShort"));
       else setError(P("vaultWrong"));
     } catch {
-      // La caída no nombra una razón que no se cobró.
+      // La caída no nombra una razón que no se cobró, pero tampoco
+      // calla (auditoría 2026-12-15, PF21): sin aviso, la persona
+      // pulsaba y no pasaba nada.
+      setError(P("vaultGateFailed"));
     } finally {
       setBusy(false);
     }

@@ -1,14 +1,14 @@
 /**
  * La paleta de órdenes. Salió de App.tsx sin cambios.
  */
-import React, { useEffect, useRef, useState } from "react";
+import React, { useId, useState } from "react";
 import { Icon } from "../icons.tsx";
 import { Button } from "../kit/index.ts";
 import { shortcutSheetRows } from "../../../src/desktop/atajos.js";
 import { composePaletteItems, searchPaletteItems, type PaletteItem } from "../../../src/desktop/paleta.js";
 import { PACK_CATALOG } from "../../../src/models/packCatalog.js";
 import { type Boot } from "./appTypes.ts";
-import { NAV, type Section, type Strings, lookup } from "./appShared.tsx";
+import { NAV, type Section, type Strings, lookup, useDialogFocus } from "./appShared.tsx";
 import { type GuideTree } from "./LibraryView.tsx";
 import { SETTINGS_TABS } from "./SettingsCards.tsx";
 
@@ -42,28 +42,11 @@ export function Palette({
   // desmontar (Esc, clic fuera o ejecución: todo
   // cierre desmonta la hoja) se le devuelve; mientras
   // vive, el tabulador circula dentro de ella.
-  const paletteRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    return () => {
-      opener?.focus();
-    };
-  }, []);
-  const onPaletteKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Tab") {
-      const focusables = paletteRef.current?.querySelectorAll<HTMLElement>("input, button");
-      if (!focusables || focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
-  };
+  // Auditoría 2026-12-15 (PF8): el que tenía el foco se guarda antes
+  // del autoFocus del campo (el efecto de antes lo leía tarde y
+  // devolvía el foco al propio campo ya desmontado).
+  const dialog = useDialogFocus<HTMLDivElement>();
+  const listId = useId();
   // E11 (paleta M-2): el índice se compone en la pieza
   // (paleta.ts) desde las mismas fuentes de las demás
   // superficies: las acciones salen de la hoja de atajos
@@ -160,15 +143,20 @@ export function Palette({
     <div className="palette-veil" onClick={close}>
       <div
         className="palette"
-        ref={paletteRef}
+        ref={dialog.ref}
         role="dialog"
         aria-modal="true"
         aria-label={P("palettePlaceholder")}
-        onKeyDown={onPaletteKeyDown}
+        onKeyDown={dialog.onKeyDown}
         onClick={(e) => e.stopPropagation()}
       >
         <input
           autoFocus
+          role="combobox"
+          aria-expanded={items.length > 0}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={items.length > 0 ? `${listId}-${idx}` : undefined}
           aria-label={P("palettePlaceholder")}
           placeholder={P("palettePlaceholder")}
           value={query}
@@ -183,12 +171,26 @@ export function Palette({
             else if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); items[idx]?.run(); }
           }}
         />
-        {items.map((it, i) => (
-          <button key={it.key} className={"palette-item" + (i === idx ? " active" : "")} onMouseEnter={() => setActive(i)} onClick={it.run}>
-            <Icon name={it.icon} size={20} /> {it.label}
-            {it.hint && <span className="palette-hint">{it.hint}</span>}
-          </button>
-        ))}
+        {/* PF9: la lista es un listbox del combobox; las flechas mueven
+            la opción activa y el lector la anuncia sin sacar el foco
+            del campo. */}
+        <div id={listId} role="listbox" aria-label={P("palettePlaceholder")}>
+          {items.map((it, i) => (
+            <button
+              key={it.key}
+              id={`${listId}-${i}`}
+              role="option"
+              aria-selected={i === idx}
+              tabIndex={-1}
+              className={"palette-item" + (i === idx ? " active" : "")}
+              onMouseEnter={() => setActive(i)}
+              onClick={it.run}
+            >
+              <Icon name={it.icon} size={20} /> {it.label}
+              {it.hint && <span className="palette-hint">{it.hint}</span>}
+            </button>
+          ))}
+        </div>
         {items.length === 0 && <p className="muted">{P("paletteEmpty")}</p>}
         {/* T-UI-B (C-10): el botón de ir a escribir se
             pinta siempre. Su antigua puerta (la prop

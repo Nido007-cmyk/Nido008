@@ -9,7 +9,7 @@ import { dropConversationFromIndex } from "../../src/services/conversationSearch
 import { editAnswerText } from "../../src/services/answerEdit.js";
 import { buildAnswerReportMailto, markAnswerReported, questionBefore } from "../../src/services/answerReport.js";
 import { deleteResearchSession, listResearchSessions } from "../../src/services/researchSessions.js";
-import { cancelPendingDelete, conversations, deleteUndoWindowMs, handle, inFlightTurn, pendingConfirms, pendingDeletes, prefs, saveConversations, schedulePendingDelete, searchCounts, searchDb, session } from "./services.ts";
+import { cancelPendingDelete, conversations, deleteUndoWindowMs, handle, holdPendingDelete, inFlightTurn, pendingConfirms, pendingDeletes, prefs, saveConversations, schedulePendingDelete, searchCounts, searchDb, session } from "./services.ts";
 
 /** Registra estos canales; installServices() la llama en su sitio de siempre. */
 export function registerConversationIpc(): void {
@@ -130,6 +130,18 @@ export function registerConversationIpc(): void {
     }
     schedulePendingDelete(args.id);
     return { ok: true, undoWindowMs: deleteUndoWindowMs };
+  });
+
+  // Auditoría 2026-12-15 (PF10): el aviso de deshacer se retiene
+  // mientras la persona lo tiene bajo el ratón o el foco; la ventana
+  // vive aquí, así que la pausa también.
+  handle("nido:conversation-delete-hold", async (_e, args: { id: string; hold: boolean }) => {
+    if (!session) return { ok: false, reason: "locked" };
+    if (typeof args?.id !== "string" || typeof args?.hold !== "boolean") {
+      return { ok: false, reason: "bad-args" };
+    }
+    if (!holdPendingDelete(args.id, args.hold)) return { ok: false, reason: "not-pending" };
+    return { ok: true };
   });
 
   handle("nido:conversation-delete-undo", async (_e, args: { id: string }) => {

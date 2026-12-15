@@ -367,7 +367,11 @@ export function SettingsView({
           )}
           {shownTab === "appearance" && (
             <div className="card" data-search-anchor="interfaceSettings themeSelector pc:font pc:appearance pc:sendWithEnter pc:sendWithEnterHint pc:themeSystem pc:themeDaylight pc:themeNight">
-              <h3>{P("appearance")}</h3>
+              <h3 id="settings-appearance-title">{P("appearance")}</h3>
+              {/* Auditoría 2026-12-15 (PF18): cada juego de radios es un
+                  grupo con nombre, para que el lector diga a qué
+                  pregunta responde cada opción. */}
+              <div role="radiogroup" aria-labelledby="settings-appearance-title">
               <label className="row-line">
                 <span>{P("themeSystem")}</span>
                 <input
@@ -395,10 +399,12 @@ export function SettingsView({
                   onChange={() => void window.nido.prefsSet({ theme: "night" }).then(() => refresh())}
                 />
               </label>
+              </div>
               <div className="row-line">
-                <span>{P("fontSize")}</span>
+                <span id="settings-font-size-title">{P("fontSize")}</span>
                 <span />
               </div>
+              <div role="radiogroup" aria-labelledby="settings-font-size-title">
               {FONT_SCALE_STEPS.map((step) => (
                 <label key={step.id} className="row-line">
                   <span>{P(FONT_STEP_LABELS[step.id])}</span>
@@ -414,6 +420,7 @@ export function SettingsView({
                   />
                 </label>
               ))}
+              </div>
               <label className="row-line">
                 <span>{P("sendWithEnter")}</span>
                 <input
@@ -429,10 +436,11 @@ export function SettingsView({
           )}
           {shownTab === "language" && (
             <div className="card" data-search-anchor="multilingual pc:language">
-              <h3>{P("language")}</h3>
+              <h3 id="settings-language-title">{P("language")}</h3>
+              <div role="radiogroup" aria-labelledby="settings-language-title">
               {(["es", "en", "pt"] as const).map((lang) => (
                 <label key={lang} className="row-line">
-                  <span>{lang === "es" ? "Español" : lang === "en" ? "English" : "Português"}</span>
+                  <span lang={lang}>{lang === "es" ? "Español" : lang === "en" ? "English" : "Português"}</span>
                   <input
                     type="radio"
                     name="lang"
@@ -441,6 +449,7 @@ export function SettingsView({
                   />
                 </label>
               ))}
+              </div>
             </div>
           )}
           {shownTab === "voice" && <VoiceSection boot={boot} refresh={refresh} />}

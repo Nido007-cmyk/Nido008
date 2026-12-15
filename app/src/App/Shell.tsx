@@ -10,7 +10,7 @@ import { shortcutSheetRows } from "../../../src/desktop/atajos.js";
 import { conversationToMarkdown, conversationToPlainText, dragOutPayload, exportFileSlug, saveExport } from "../../../src/desktop/exportacion.js";
 import { composePanelFigures } from "../../../src/desktop/panel.js";
 import { type Boot } from "./appTypes.ts";
-import { NAV, type Section, type Strings, ToastContext, fill, lookup } from "./appShared.tsx";
+import { NAV, type Section, type Strings, ToastContext, fill, lookup, useDialogFocus } from "./appShared.tsx";
 import { type GuideTree } from "./LibraryView.tsx";
 import { fixedDecimal } from "../../../src/i18n/numberFormat.js";
 
@@ -81,13 +81,16 @@ export function GlobalSearch({
     };
   }, [query]);
   const convOf = (id: string) => boot.conversations.find((c) => c.id === id);
+  const dialog = useDialogFocus<HTMLDivElement>();
   return (
     <div className="palette-veil" onClick={close}>
       <div
         className="palette"
+        ref={dialog.ref}
         role="dialog"
         aria-modal="true"
         aria-label={P("searchPlaceholder")}
+        onKeyDown={dialog.onKeyDown}
         onClick={(e) => e.stopPropagation()}
       >
         <input
@@ -158,13 +161,16 @@ export function ShortcutSheet({
   close: () => void;
 }) {
   const rows = shortcutSheetRows(sendOnEnter);
+  const dialog = useDialogFocus<HTMLDivElement>();
   return (
     <div className="palette-veil" onClick={close}>
       <div
         className="shortcut-sheet"
+        ref={dialog.ref}
         role="dialog"
         aria-modal="true"
         aria-label={P("shortcutsTitle")}
+        onKeyDown={dialog.onKeyDown}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="shortcut-sheet-head">
@@ -473,6 +479,23 @@ export function Sidebar({
     window.addEventListener("mouseup", up);
   };
 
+  // Auditoría 2026-12-15 (PF27): el ancho también se cambia con el
+  // teclado (flechas de 16 en 16, Inicio y Fin), con la misma grampa
+  // y el mismo guardado que el arrastre.
+  const onResizeKey = (e: React.KeyboardEvent) => {
+    const cur = boot.prefs.sidebarWidth;
+    let w: number | null = null;
+    if (e.key === "ArrowLeft") w = cur - 16;
+    else if (e.key === "ArrowRight") w = cur + 16;
+    else if (e.key === "Home") w = 240;
+    else if (e.key === "End") w = 360;
+    if (w === null) return;
+    e.preventDefault();
+    w = Math.min(360, Math.max(240, w));
+    document.documentElement.style.setProperty("--sidebar-width", `${w}px`);
+    void window.nido.prefsSet({ sidebarWidth: w }).then(() => refresh());
+  };
+
   // UI-16: dentro del cajón la barra se pinta en su
   // forma completa aunque la preferencia de plegado
   // esté puesta: el riel no lleva las recientes, y en
@@ -647,6 +670,11 @@ export function Sidebar({
                           notify(P("conversationDeleted"), {
                             label: P("undoAction"),
                             lifetimeMs: r.undoWindowMs,
+                            onHold: (held) => {
+                              void window.nido
+                                .conversationDeleteHold(c.id, held)
+                                .catch(() => undefined); // silencio-justificado: retener es cortesía; sin respuesta, la ventana del principal sigue su curso
+                            },
                             run: () => {
                               void window.nido
                                 .conversationDeleteUndo(c.id)
@@ -700,7 +728,18 @@ export function Sidebar({
           <span className="icon-flip-x"><Icon name="chev-right" size={16} /></span> {P("collapse")}
         </button>
       </div>
-      <div className="sidebar-resizer" onMouseDown={onResizeDown} />
+      <div
+        className="sidebar-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={P("resizeSidebar")}
+        aria-valuemin={240}
+        aria-valuemax={360}
+        aria-valuenow={boot.prefs.sidebarWidth}
+        tabIndex={0}
+        onMouseDown={onResizeDown}
+        onKeyDown={onResizeKey}
+      />
     </aside>
   );
 }

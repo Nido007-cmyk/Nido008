@@ -15,7 +15,7 @@ import { acceptPaste } from "../../../src/desktop/pegado.js";
 import { closeSplit, closedSplit, openSplit, splitPresentation, type SplitState } from "../../../src/desktop/dividida.js";
 import { installVoicePort, stopVoiceCapture } from "./voicePort.ts";
 import { type Boot, type ConfirmPayload, type ResearchPlanData, type ResearchSessionSummaryData, type StoredTurn } from "./appTypes.ts";
-import { type Strings, ToastContext, lookup } from "./appShared.tsx";
+import { type Strings, ConfirmFrame, ToastContext, lookup } from "./appShared.tsx";
 import { ExportControl, SplitControl } from "./Shell.tsx";
 import { TurnRow, useReading, useSpeechAvailable } from "./ChatTurn.tsx";
 import { ResearchPlanPanel } from "./ResearchPanels.tsx";
@@ -258,6 +258,23 @@ export function ChatView({
     window.addEventListener("mouseup", up);
   };
 
+  // Auditoría 2026-12-15 (PF27): el panel también se ensancha con el
+  // teclado. El tirador está a la izquierda del panel: la flecha a la
+  // izquierda lo ensancha.
+  const onSourcesResizeKey = (e: React.KeyboardEvent) => {
+    const cur = boot.prefs.sourcesPanelWidth;
+    let w: number | null = null;
+    if (e.key === "ArrowLeft") w = cur + 16;
+    else if (e.key === "ArrowRight") w = cur - 16;
+    else if (e.key === "Home") w = 320;
+    else if (e.key === "End") w = 480;
+    if (w === null) return;
+    e.preventDefault();
+    w = Math.min(480, Math.max(320, w));
+    document.documentElement.style.setProperty("--sources-panel-width", `${w}px`);
+    void window.nido.prefsSet({ sourcesPanelWidth: w }).then(() => refresh());
+  };
+
   // OPT-3: openSourceSplit se estabiliza con useCallback (sus
   // dependencias reales: la conversación abierta) para que las
   // filas memoizadas reciban siempre la misma referencia.
@@ -419,6 +436,28 @@ export function ChatView({
     autoReadKey.current = key;
     void toggleRead(`turn:${currentId}:${lastIdx}`, last.text, { auto: true });
   }, [sending, turns, currentId, boot.readAloudEnabled, toggleRead]);
+
+  // Auditoría 2026-12-15 (PF7, espejo de useAnswerAnnouncement del
+  // móvil): la respuesta llega por trozos y el chat no anuncia nada
+  // con el lector de pantalla. Al pasar de «generando» a «listo» con
+  // una respuesta nueva de NIDO se avisa una vez por la región viva.
+  const [answerAnnounce, setAnswerAnnounce] = useState("");
+  const wasSendingRef = useRef(false);
+  useEffect(() => {
+    const was = wasSendingRef.current;
+    wasSendingRef.current = sending;
+    if (sending) {
+      setAnswerAnnounce("");
+      return;
+    }
+    if (!was) return;
+    const last = turns[turns.length - 1];
+    if (last && last.role === "assistant" && last.text.trim() !== "") {
+      setAnswerAnnounce(P("answerReady"));
+    }
+    // El texto cambia con el idioma; solo manda el paso de «generando».
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sending, turns]);
 
   // El gesto del dictado: al pulsar se abre la sesión (la
   // escucha se carga en su proceso y el micrófono se abre
@@ -1088,7 +1127,7 @@ export function ChatView({
               );
             })}
             {sending && streamed && activeTurnConv.current === currentId && (
-              <div className="turn-assistant">
+              <div className="turn-assistant" aria-busy="true">
                 <div className="bubble">{streamed}</div>
               </div>
             )}
@@ -1106,10 +1145,7 @@ export function ChatView({
               </div>
             )}
             {confirm && (
-              <div className="confirm-card">
-                <div>{confirm.title ?? P("confirmTitle")}</div>
-                {confirm.scope && <div className="scope">{confirm.scope}</div>}
-                <div>{confirm.message}</div>
+              <ConfirmFrame focusKey={confirm.id} title={confirm.title ?? P("confirmTitle")} scope={confirm.scope} message={confirm.message}>
                 <div className="confirm-actions">
                   <Button
                     label={P("confirmApprove")}
@@ -1131,7 +1167,7 @@ export function ChatView({
                     }}
                   />
                 </div>
-              </div>
+              </ConfirmFrame>
             )}
             {loadError && (
               <div className="card">
@@ -1212,7 +1248,18 @@ export function ChatView({
                 {panelSource.truncated && <span className="truncated-note">{P("truncatedNote")}</span>}
               </>
             ) : null}
-            <div className="sources-resizer" onMouseDown={onSourcesResizeDown} />
+            <div
+              className="sources-resizer"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={P("resizeSources")}
+              aria-valuemin={320}
+              aria-valuemax={480}
+              aria-valuenow={boot.prefs.sourcesPanelWidth}
+              tabIndex={0}
+              onMouseDown={onSourcesResizeDown}
+              onKeyDown={onSourcesResizeKey}
+            />
           </aside>
         )}
       </div>
@@ -1260,17 +1307,22 @@ export function ChatView({
               ))}
             </div>
           )}
-          <div className="phase-line">
-            {phase && (
+          <div className="phase-line" role="status" aria-live="polite">
+            {/* PF26: la fase es del turno en vuelo; en otra conversación
+                no se pinta (como los trozos, L-5). */}
+            {phase && activeTurnConv.current === currentId && (
               <>
                 <span>{P(phase)}</span>
-                <span className="phase-dots">
+                <span className="phase-dots" aria-hidden="true">
                   <span>·</span>
                   <span>·</span>
                   <span>·</span>
                 </span>
               </>
             )}
+          </div>
+          <div className="sr-only" role="status" aria-live="polite">
+            {answerAnnounce}
           </div>
           {sending && (
             <button className="emergency-pill" onClick={() => void emergencyNow()}>

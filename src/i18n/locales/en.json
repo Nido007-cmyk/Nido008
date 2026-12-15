@@ -1531,7 +1531,11 @@
     "evalRoleVerifier": "Verifier",
     "evalRolesLabel": "Model per role",
     "evalTitle": "Evaluation",
-    "loadEarlier": "Show earlier messages"
+    "loadEarlier": "Show earlier messages",
+    "answerReady": "NIDO answered. The answer is the last message in the conversation.",
+    "vaultGateFailed": "The vault didn't respond. Try again.",
+    "resizeSidebar": "Sidebar width",
+    "resizeSources": "Sources panel width"
   },
   "agenda": {
     "title": "Agenda",
