@@ -14,6 +14,7 @@ import { Icon } from "../icons.tsx";
 import { exampleTap, type ExampleTapOutcome } from "../../../src/guide/exampleTap.js";
 import { NidoPanel } from "./NidoPanel.tsx";
 import { stopSpeaking } from "../../../src/voice/tts.js";
+import { setNumberLang } from "../../../src/i18n/numberFormat.js";
 import { defaultLangForLocale } from "../../../src/i18n/defaultLang.js";
 import { resolveShortcut, shortcutSheetRows } from "../../../src/desktop/atajos.js";
 import { fontScaleFactor, resetFontScaleStep, stepFontScale } from "../../../src/desktop/zoom.js";
@@ -98,6 +99,8 @@ export function App() {
   // devolución no encuentra botón: no ocurre.
   const drawerButtonRef = useRef<HTMLButtonElement>(null);
   const drawerOpenerRef = useRef<HTMLElement | null>(null);
+  /** PF24: el escalón de letra pedido por el zoom y aún no servido por la foto. */
+  const pendingFontStep = useRef<FontScale | null>(null);
   const drawerWasOpenRef = useRef(false);
   useEffect(() => {
     if (drawerOpen && !drawerWasOpenRef.current) {
@@ -386,6 +389,9 @@ export function App() {
     // es la lengua previa a este bootstrap, no la que
     // gobierna.
     root.lang = boot.prefs.lang;
+    // PF14 (auditoría 2026-12-15): las cifras con decimales siguen
+    // el idioma de la interfaz desde la misma foto.
+    setNumberLang(boot.prefs.lang);
     // E11 (paso 6): la escala sale del escalón del almacén
     // y de su única tabla (zoom.ts); la preferencia
     // numérica de la carcasa quedó retirada con D-3.
@@ -414,7 +420,15 @@ export function App() {
     requestAnimationFrame(() => root.classList.remove("theme-switching"));
   }, [systemDark]);
 
+  // PF23 (auditoría 2026-12-15): con la bóveda cerrada, Ctrl+K no
+  // abre la paleta (antes quedaba abierta esperando al desbloqueo),
+  // y al bloquearse se cierra.
+  const vaultUnlocked = boot?.vault.unlocked === true;
   useEffect(() => {
+    if (!vaultUnlocked) {
+      setPaletteOpen(false);
+      return;
+    }
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -423,7 +437,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [vaultUnlocked]);
 
   // La aplicación de una acción del mapa: la comparten el
   // enrutador de teclas y la paleta (que invoca las mismas
@@ -480,13 +494,24 @@ export function App() {
           // E11 (paso 6): el zoom mueve el escalón del
           // almacén por su única tabla y lo persiste por
           // el canal de ajustes.
-          const current = (boot.fontScaleStep ?? "standard") as FontScale;
+          // PF24 (auditoría 2026-12-15): dos pulsaciones seguidas
+          // leían el mismo escalón viejo hasta que volvía la foto
+          // y el segundo paso se perdía. El escalón pedido y aún
+          // no servido manda sobre el de la foto.
+          const current = (pendingFontStep.current ?? boot.fontScaleStep ?? "standard") as FontScale;
           const next =
             action.kind === "zoom-reset"
               ? resetFontScaleStep()
               : stepFontScale(current, action.kind === "zoom-in" ? 1 : -1);
           if (next !== current) {
-            void window.nido.settingsSet({ fontScaleStep: next }).then(() => refresh());
+            pendingFontStep.current = next;
+            document.documentElement.style.setProperty("--font-scale", String(fontScaleFactor(next)));
+            void Promise.resolve(window.nido.settingsSet({ fontScaleStep: next }))
+              .catch(() => undefined) // silencio-justificado: la foto que sigue enseña el escalón guardado
+              .then(() => refresh())
+              .finally(() => {
+                if (pendingFontStep.current === next) pendingFontStep.current = null;
+              });
           }
           break;
         }
@@ -546,6 +571,7 @@ export function App() {
           shiftKey: e.shiftKey,
           altKey: e.altKey,
           metaKey: e.metaKey,
+          isComposing: e.isComposing,
         },
         {
           generating: sending,

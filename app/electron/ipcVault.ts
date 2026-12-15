@@ -95,7 +95,12 @@ export function registerVaultIpc(): void {
     // E11 (paso 6): el escalón de tamaño del texto, leído
     // del almacén: la superficie aplica su factor a
     // --font-scale y el selector lo enseña en su sitio.
-    fontScaleStep: session ? await getFontScale().catch(() => "standard" as const) : "standard",
+    // PF2 (auditoría 2026-12-15): sin sesión, el espejo público
+    // del escalón; así la puerta y la vuelta del autobloqueo
+    // respetan el tamaño que la persona eligió.
+    fontScaleStep: session
+      ? await getFontScale().catch(() => prefs.fontScaleStep ?? ("standard" as const))
+      : (prefs.fontScaleStep ?? "standard"),
     // E11 (O-1·E11): el desenlace de la rotación del
     // último desbloqueo, para que Seguridad lo enseñe.
     rotationOutcome,

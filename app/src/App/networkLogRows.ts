@@ -22,6 +22,8 @@
  * más pasó.
  */
 
+import { fixedDecimal } from "../../../src/i18n/numberFormat.js";
+
 export interface NetworkLogEntryLike {
   ts: string;
   kind: string;
@@ -54,13 +56,15 @@ export interface NetworkLogView {
 /** Las filas que la tarjeta pinta, como máximo. */
 export const NETWORK_LOG_MAX_ROWS = 30;
 
-/** Los cortes del móvil: «0 B» en cero, sin decimales en B, uno en KB y MB, dos en GB. */
+/** Los cortes del móvil: «0 B» en cero, sin decimales en B, uno en KiB y MiB, dos en GiB.
+ * La cuenta es binaria (1024), así que la etiqueta nombra esa unidad, y el
+ * separador decimal es el del idioma de la interfaz (auditoría 2026-12-15). */
 export function formatNetworkBytes(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return "0 B";
   if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (n < 1024 * 1024) return `${fixedDecimal(n / 1024, 1)} KiB`;
+  if (n < 1024 * 1024 * 1024) return `${fixedDecimal(n / (1024 * 1024), 1)} MiB`;
+  return `${fixedDecimal(n / (1024 * 1024 * 1024), 2)} GiB`;
 }
 
 export function networkLogView(

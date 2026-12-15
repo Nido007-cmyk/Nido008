@@ -223,7 +223,7 @@
   },
   "voiceInputAlert": {},
   "settings": {
-    "recoveredTitle": "Configurações redefinidas",
+    "recoveredTitle": "Ajustes redefinidos",
     "recoveredNotice": "Suas configurações estavam danificadas e voltaram aos padrões de fábrica. Por segurança, as ferramentas do agente ficam desligadas até que você as revise nos Ajustes, nas permissões do agente."
   },
   "networkLog": {
@@ -631,7 +631,7 @@
             "title": "Buscar ajuda por perto",
             "what": "Se você instalar um pacote de lugares (o primeiro é o do Arizona), o NIDO pode dizer onde há água potável, um hospital, uma clínica, uma farmácia, bombeiros, polícia ou um abrigo perto de uma localidade que você nomear, sem conexão e sem detectar onde você está: a origem é sempre um lugar que você nomeia, ou a localidade que guardou na sua memória quando diz «perto de casa». A resposta ordena os lugares por distância em linha reta e mostra a data dos dados, que vêm do OpenStreetMap, porque um lugar pode ter fechado ou mudado de endereço. Os abrigos são nomeados pelo que são: os de assistência, onde podem acolher você, e os contra intempéries, que são um teto contra uma tempestade. Na Biblioteca você vê o conteúdo de cada pacote instalado, com a sua data.",
             "steps": [
-              "Instale o pacote de lugares da sua região na seção de pacotes das Configurações.",
+              "Instale o pacote de lugares da sua região na seção de pacotes dos Ajustes.",
               "Pergunte no chat nomeando a localidade: «onde há uma farmácia perto de Tucson?».",
               "Leia a resposta com a sua data: ela diz o que está mais perto nos dados daquela data, em linha reta, sem prometer um caminho.",
               "Se um dia você guardar a sua localidade na memória do NIDO, depois basta dizer «perto de casa»."
@@ -773,7 +773,7 @@
             "title": "Pesquisa profunda",
             "what": "Algumas perguntas merecem mais do que uma resposta rápida. A pesquisa profunda é um modo que você liga para uma pergunta: o NIDO a divide em perguntas menores, procura cada uma nos seus pacotes e nos seus documentos, confere cada parte com as suas fontes e escreve um único relatório. Trabalha um só modelo, em passagens, por isso demora mais do que uma resposta normal. Tudo acontece no seu computador.",
             "steps": [
-              "Ligue com o botão Pesquisa profunda ao lado da caixa de mensagem; ele também fica em Configurações. Vale para as perguntas que você enviar enquanto estiver ligado.",
+              "Ligue com o botão Pesquisa profunda ao lado da caixa de mensagem; ele também fica em Ajustes. Vale para as perguntas que você enviar enquanto estiver ligado.",
               "Antes de qualquer coisa rodar, você vê o Plano de pesquisa: as perguntas menores em que a sua foi dividida e quanto a pesquisa deve custar. Nada é gasto até você tocar em Pesquisar agora.",
               "O plano pode ser mexido: tire uma pergunta, adicione uma sua e escolha onde procurar, nos seus pacotes, nos seus documentos ou nos dois, com o número de fontes de cada âmbito. O que você adiciona passa pela mesma verificação de segurança de todo o resto.",
               "Cada passagem volta julgada: com apoio, parcial (com as frases sem apoio removidas e contadas) ou sem fontes. Se não aparecer nada em lugar nenhum, o NIDO diz que a sua biblioteca local não tem nada sobre isso, em vez de inventar um relatório.",
@@ -1056,6 +1056,8 @@
     "editAnswer": "Editar resposta",
     "editAnswerSave": "Salvar",
     "editAnswerCancel": "Cancelar",
+    "settingNotSaved": "Não foi possível salvar o ajuste, que continua como estava.",
+    "openExternalFailed": "Não foi possível abrir o link no navegador.",
     "numberConflict": "Um número da resposta não coincide com a fonte, que diz: «{{source}}»",
     "answerEdited": "Editada",
     "reportAnswer": "Denunciar",
@@ -1130,7 +1132,7 @@
     "vaultMemoryDamaged": "Esse arquivo está danificado ou não é um arquivo age completo. Nada foi importado.",
     "vaultMemoryNotJson": "O arquivo abriu, mas o que há dentro não são dados legíveis. Nada foi importado.",
     "vaultMemoryWrongFormat": "Esse arquivo não é uma exportação de memória do NIDO. Nada foi importado.",
-    "vaultMemoryUnsupportedVersion": "Esta versão do NIDO não consegue abrir arquivos de memória da versão {version}.",
+    "vaultMemoryUnsupportedVersion": "Esse arquivo vem de um formato de memória mais novo que este NIDO ainda não consegue ler. Nada foi importado.",
     "vaultMemoryInvalid": "Algo dentro desse arquivo não confere, então o arquivo inteiro foi recusado. Nada foi importado.",
     "vaultMemoryTooLarge": "Esse arquivo é grande demais para importar. Nada foi importado.",
     "vaultRotateTitle": "Trocar a chave do cofre",

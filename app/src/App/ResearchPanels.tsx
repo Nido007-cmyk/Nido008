@@ -246,7 +246,7 @@ export function ResearchPlanPanel({
           placeholder={P("researchPlanAddPlaceholder")}
           onChange={(e) => setExtra(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
               addExtra();
             }

@@ -8,6 +8,7 @@ import { type Boot } from "./appTypes.ts";
 import { type Strings, EmergencyNumberList, fill, lookup } from "./appShared.tsx";
 import { Banner, Button, Checkbox, TextField } from "../kit/index.ts";
 import { Icon } from "../icons.tsx";
+import { localeTag, numberLang } from "../../../src/i18n/numberFormat.js";
 
 // ---------------------------------------------------------------------
 // La puerta de la bóveda
@@ -262,7 +263,11 @@ export function VaultGate({
                 <p>
                   {fill(P("vaultRestoreFile"), {
                     name: recoverPath.split(/[\\/]/).pop() ?? recoverPath,
-                    date: recoverPreview.createdAt,
+                    // PF15: la fecha del respaldo en el idioma de la
+                    // interfaz, no la cadena ISO cruda.
+                    date: Number.isNaN(Date.parse(recoverPreview.createdAt))
+                      ? recoverPreview.createdAt
+                      : new Date(recoverPreview.createdAt).toLocaleString(localeTag(numberLang())),
                     entries: recoverPreview.entries.join(", "),
                   })}
                 </p>
