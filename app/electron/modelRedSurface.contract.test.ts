@@ -190,7 +190,10 @@ describe("tanda del rojo · paso 3 · el freno selectivo y la segunda letra (CM-
     // Nota de sucesión (2026-12-15, auditoría · cifras de la fuente): el
     // aviso de cifra distinta a la de la fuente (numberConflict, ×3) lo
     // deja en 561.
-    expect(counts[0]).toBe(561);
+    // Nota de sucesión (2026-12-15, auditoría · seguridad PC): el aviso
+    // de contraseña de bóveda que no abre al exportar
+    // (vaultExportReauthFailed, ×3) lo deja en 562.
+    expect(counts[0]).toBe(562);
     expect(counts[1]).toBe(counts[0]);
     expect(counts[2]).toBe(counts[0]);
   });
