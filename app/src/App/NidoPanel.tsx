@@ -481,7 +481,7 @@ export function NidoPanel({ strings, bridge }: { strings: Strings; bridge: NidoP
                           : N("blockFailed"),
                       );
                     } else if (p.kind === "report") {
-                      const r = await bridge.p2pReport(p.contact.pkHex).catch(() => null);
+                      const r = await bridge.p2pReport(p.contact.pkHex).catch(() => null); // silencio-justificado: null cae en el aviso reportFailed de abajo
                       if (r?.ok && r.already) setNotice(fill(N("reportedAlready"), { name: p.contact.name }));
                       else if (r?.ok) setNotice(N("reported"), "check");
                       else if (r?.reason === "no-mail") setNotice(N("reportNoMail"), "warning");

@@ -500,7 +500,7 @@ export class NidoMessenger {
   private startHeartbeat(): void {
     if (this.heartbeatTimer) return;
     const t = setInterval(() => {
-      void this.heartbeatTick().catch(() => {});
+      void this.heartbeatTick().catch(() => {}); // silencio-justificado: un latido fallido lo repite el siguiente; la ruta muerta la decide el plazo
     }, HEARTBEAT_INTERVAL_MS);
     if (typeof (t as unknown as { unref?: () => void }).unref === "function") {
       (t as unknown as { unref: () => void }).unref();

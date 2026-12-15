@@ -1483,7 +1483,7 @@ export class NidoBluetoothTransport implements P2PTransport {
   async dropDeadRoute(peerPkHex: string): Promise<void> {
     const mac = this.pkToMac.get(peerPkHex.toLowerCase());
     if (!mac) return;
-    await this.bt().disconnect(mac).catch(() => {});
+    await this.bt().disconnect(mac).catch(() => {}); // silencio-justificado: la ruta ya se da por muerta; si no cierra, la reconexión la reemplaza
   }
 
   async teardownRouteForPeer(peerPkHex: string): Promise<void> {
