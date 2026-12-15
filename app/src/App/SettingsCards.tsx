@@ -7,7 +7,7 @@ import { networkLogView } from "./networkLogRows.ts";
 import { setReserveOffered, systemVoicePresent } from "./voicePort.ts";
 import { voiceSurfaceState } from "../../../src/voice/voiceSurface.js";
 import { type ActionLogRow, type Boot, type NetworkLogRow, type VoiceAssetRow } from "./appTypes.ts";
-import { type Strings, fill, lookup } from "./appShared.tsx";
+import { type Strings, fill, lookup, toolLabel } from "./appShared.tsx";
 import { Button } from "../kit/index.ts";
 
 // ---------------------------------------------------------------------
@@ -1022,7 +1022,7 @@ export function AgentHistory({ s }: { s: Strings }) {
       {actions?.map((a) => (
         <div key={a.id} className="row-line">
           <span>
-            {a.tool}
+            {toolLabel(s, a.tool)}
             <span className="hint-line">
               {H(`outcome.${a.outcome}`)}
               {a.confirmed ? ` · ${H("confirmed")}` : ""}
@@ -1039,7 +1039,7 @@ export function AgentHistory({ s }: { s: Strings }) {
                 <Button label={H("undo")} icon="loop" variant="danger" onClick={() => void undo(a)} />
               </span>
             ) : (
-              <button aria-label={fill(H("undoLabel"), { tool: a.tool })} onClick={() => setConfirmUndo(a.id)}>
+              <button aria-label={fill(H("undoLabel"), { tool: toolLabel(s, a.tool) })} onClick={() => setConfirmUndo(a.id)}>
                 {H("undo")}
               </button>
             ))}

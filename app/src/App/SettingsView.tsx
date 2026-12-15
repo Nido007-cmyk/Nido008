@@ -10,7 +10,7 @@ import { buildSettingsSearchIndex, foldSettingsSearchText, settingsSearchLanding
 import { LOCAL_TOOLS } from "../../../src/agent/tools/manifest.js";
 import { FONT_SCALE_STEPS } from "../../../src/desktop/zoom.js";
 import { type Boot } from "./appTypes.ts";
-import { type Strings, fill, lookup, warningLine } from "./appShared.tsx";
+import { type Strings, fill, lookup, toolDescription, toolLabel, warningLine } from "./appShared.tsx";
 import { MemoryView } from "./MemoryView.tsx";
 import { AgentHistory, FONT_STEP_LABELS, NetworkLogCard, PERSONALITY_IDS, SETTINGS_TABS, VaultBackupCard, VaultMemoryCard, VaultWipeCard, VoiceSection } from "./SettingsCards.tsx";
 import { PacksTab } from "./PacksTab.tsx";
@@ -331,16 +331,16 @@ export function SettingsView({
                 return (
                   <div key={tool.name} className="row-line">
                     <span>
-                      {tool.name}
+                      {toolLabel(s, tool.name)}
                       <span className="hint-line">
-                        {tool.description}
+                        {toolDescription(s, tool.name)}
                       </span>
                     </span>
                     <input
                       type="checkbox"
                       checked={enabled}
                       disabled={permState !== "loaded"}
-                      aria-label={fill(lookup(s, "agentPermissions", "toggleLabel"), { tool: tool.name })}
+                      aria-label={fill(lookup(s, "agentPermissions", "toggleLabel"), { tool: toolLabel(s, tool.name) })}
                       onChange={() => {
                         const next = enabled
                           ? [...current, tool.name]

@@ -250,7 +250,7 @@
     "confirmed": "you confirmed",
     "toolsTitle": "Agent permissions",
     "toolsBody": "Turn off any tool you do not want the agent to use. Actions that change something keep asking you first; that cannot be turned off.",
-    "toggleLabel": "Allow the agent to use {{tool}}",
+    "toggleLabel": "Allow the agent to use “{{tool}}”",
     "permsUnreadable": "The agent permissions could not be read. For safety, every tool stays off until they are read: there is no way to know which ones you turned off.",
     "permsDamaged": "Your settings are damaged: locking and unlocking the vault will not fix it, because the same damaged file is read again. Start with every tool off, and turn the ones you want back on afterwards.",
     "permsPending": "Loading the agent permissions. Until then, every tool is off.",
@@ -267,12 +267,118 @@
     },
     "undo": "Undo",
     "undone": "Undone",
-    "undoLabel": "Undo {{tool}}",
+    "undoLabel": "Undo “{{tool}}”",
     "undoNoteBody": "The note the agent saved will be deleted.",
     "undoReminderBody": "The reminder the agent created will be deleted.",
     "undoFailed": "The action could not be undone.",
     "clearTitle": "Delete history",
-    "clearBody": "Delete the list of agent actions? Your notes and reminders are not affected."
+    "clearBody": "Delete the list of agent actions? Your notes and reminders are not affected.",
+    "tools": {
+      "save_note": {
+        "label": "Save a note",
+        "description": "Saves a text note, encrypted on this device."
+      },
+      "list_notes": {
+        "label": "See your notes",
+        "description": "Lists the titles and dates of your notes, without their content."
+      },
+      "read_note": {
+        "label": "Read a note",
+        "description": "Reads the content of one of your notes."
+      },
+      "delete_note": {
+        "label": "Delete a note",
+        "description": "Deletes a note. It always asks you first."
+      },
+      "delete_memory": {
+        "label": "Forget a memory",
+        "description": "Forgets a saved fact or person. It always asks you first."
+      },
+      "create_reminder": {
+        "label": "Create a reminder",
+        "description": "Sets a reminder on this device, without the cloud."
+      },
+      "delete_reminder": {
+        "label": "Delete a reminder",
+        "description": "Deletes a reminder and cancels its alert. It always asks you first."
+      },
+      "remember_fact": {
+        "label": "Remember a fact",
+        "description": "Saves something about you in NIDO's memory."
+      },
+      "device_time": {
+        "label": "Check the time",
+        "description": "Reads the current date and time on this device."
+      },
+      "calculate": {
+        "label": "Calculate",
+        "description": "Works out arithmetic exactly, without internet."
+      },
+      "convert_units": {
+        "label": "Convert units",
+        "description": "Converts length, weight, temperature, volume and time."
+      },
+      "read_picked_file": {
+        "label": "Read a file you choose",
+        "description": "Reads a file you pick as text, up to 200 KB."
+      },
+      "use_skill": {
+        "label": "Use a skill",
+        "description": "Follows the step-by-step guide of one of NIDO's skills."
+      },
+      "analyze_table": {
+        "label": "Analyze a table",
+        "description": "Summarizes table data (CSV): columns, totals, averages and first rows."
+      },
+      "nido_read_inbox": {
+        "label": "Read NIDO messages",
+        "description": "Reads the NIDO messages you have not read yet."
+      },
+      "nido_my_code": {
+        "label": "Show your NIDO code",
+        "description": "Shows your pairing code and fingerprint so a contact can add you."
+      },
+      "nido_pair": {
+        "label": "Pair a NIDO contact",
+        "description": "Adds a contact with their pairing code. Both of you have to agree."
+      },
+      "nido_review_tasks": {
+        "label": "Review NIDO tasks",
+        "description": "Shows the tasks other NIDO devices sent that wait for your approval. Read only."
+      },
+      "nido_approve_task": {
+        "label": "Approve a NIDO task",
+        "description": "Records your approval of a task another NIDO sent. It does not run it."
+      },
+      "nido_reject_task": {
+        "label": "Reject a NIDO task",
+        "description": "Rejects a task another NIDO sent."
+      },
+      "save_person": {
+        "label": "Save a person",
+        "description": "Saves someone in NIDO's address book: name, relationship, notes, contact number and birthday."
+      },
+      "create_calendar_event": {
+        "label": "Add a calendar event",
+        "description": "Adds an event to NIDO's calendar on this computer."
+      },
+      "list_calendar_events": {
+        "label": "See your calendar",
+        "description": "Lists the events in NIDO's calendar on this computer between two dates."
+      },
+      "find_contact": {
+        "label": "Find a contact",
+        "description": "Looks up someone by name in NIDO's address book on this computer. It never reads the whole list."
+      },
+      "find_help_nearby": {
+        "label": "Find help nearby",
+        "description": "Looks up drinking water, hospitals, clinics and pharmacies near a place, in the installed places pack."
+      },
+      "nido_send_message": {
+        "label": "Send a NIDO message",
+        "description": "Sends an encrypted message to a paired contact over the local Wi-Fi, without internet."
+      }
+    }
   },
   "scheduledTasks": {
     "title": "Scheduled tasks",
