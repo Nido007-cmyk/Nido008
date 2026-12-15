@@ -15,6 +15,15 @@ export function AboutTab({ boot, goLibrary }: { boot: Boot; goLibrary: () => voi
   // por el toast de la raíz, con el texto de la tarjeta
   // que copió; la tarjeta ya no pinta nota propia.
   const notify = useContext(ToastContext);
+  // PF19 (auditoría 2026-12-15): si el navegador no se abre, la
+  // persona lo sabe; antes el botón no hacía nada visible.
+  const openOut = (url: string) => {
+    void Promise.resolve(window.nido.openExternal(url))
+      .then((r: unknown) => {
+        if (r && typeof r === "object" && (r as { ok?: unknown }).ok === false) throw new Error("not-opened");
+      })
+      .catch(() => notify(P("openExternalFailed")));
+  };
   const copy = async (text: string, mark: string) => {
     await window.nido.copyText(text);
     if (mark === "report") notify(A("reportCopied"));
@@ -90,7 +99,7 @@ export function AboutTab({ boot, goLibrary }: { boot: Boot; goLibrary: () => voi
         <h3>{A("repoTitle")}</h3>
         <p>{A("repoBody")}</p>
         <p>{about.copyrightLine}</p>
-        <button className="mono-box" onClick={() => void window.nido.openExternal(about.repoOpenUrl)}>
+        <button className="mono-box" onClick={() => openOut(about.repoOpenUrl)}>
           {about.repoUrl}
         </button>
         <h3>{A("licensesTitle")}</h3>
@@ -132,14 +141,14 @@ export function AboutTab({ boot, goLibrary }: { boot: Boot; goLibrary: () => voi
         </pre>
         <div className="confirm-actions">
           <Button label={A("reportCopy")} icon="copy" variant="secondary" onClick={() => void copy(about.report, "report")} />
-          <Button label={A("reportOpen")} icon="external" variant="secondary" onClick={() => void window.nido.openExternal(about.reportOpenUrl)} />
+          <Button label={A("reportOpen")} icon="external" variant="secondary" onClick={() => openOut(about.reportOpenUrl)} />
         </div>
       </div>
       <div className="card">
         <h3>{A("mobileTitle")}</h3>
         <p>{A("mobileBody")}</p>
         {about.mobileCardUrl && (
-          <Button label={A("mobileOpen")} icon="external" variant="secondary" onClick={() => void window.nido.openExternal(about.mobileCardUrl as string)} />
+          <Button label={A("mobileOpen")} icon="external" variant="secondary" onClick={() => openOut(about.mobileCardUrl as string)} />
         )}
       </div>
       <Button label={A("guideLink")} icon="library" variant="tertiary" onClick={goLibrary} />

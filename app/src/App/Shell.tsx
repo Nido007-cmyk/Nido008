@@ -12,6 +12,7 @@ import { composePanelFigures } from "../../../src/desktop/panel.js";
 import { type Boot } from "./appTypes.ts";
 import { NAV, type Section, type Strings, ToastContext, fill, lookup } from "./appShared.tsx";
 import { type GuideTree } from "./LibraryView.tsx";
+import { fixedDecimal } from "../../../src/i18n/numberFormat.js";
 
 // ---------------------------------------------------------------------
 // E11 (paso 9) · El buscador global (Ctrl+Mayús+F): busca
@@ -49,10 +50,14 @@ export function GlobalSearch({
       setFailed(false);
       return;
     }
+    // PF25 (auditoría 2026-12-15): una respuesta lenta de una
+    // búsqueda anterior ya no pisa los resultados de la nueva.
+    let stale = false;
     const t = setTimeout(() => {
       void window.nido
         .conversationSearch({ query })
         .then((r) => {
+          if (stale) return;
           setSearched(true);
           setFailed(false);
           if (!r.ok) {
@@ -64,12 +69,16 @@ export function GlobalSearch({
           setHits(r.hits ?? []);
         })
         .catch(() => {
+          if (stale) return;
           setSearched(true);
           setFailed(true);
           setHits([]);
         });
     }, 180);
-    return () => clearTimeout(t);
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
   }, [query]);
   const convOf = (id: string) => boot.conversations.find((c) => c.id === id);
   return (
@@ -670,7 +679,7 @@ export function Sidebar({
         </span>
         <span>
           {boot.stats.lastGenRate != null
-            ? fill(lookup(s, "drawerFooterStats", "lastQuery"), { rate: boot.stats.lastGenRate })
+            ? fill(lookup(s, "drawerFooterStats", "lastQuery"), { rate: fixedDecimal(boot.stats.lastGenRate, 1) })
             : P("lastRateNone")}
         </span>
         {panelFig("model") && !panelFig("model")!.hole && <span>{panelFig("model")!.text}</span>}

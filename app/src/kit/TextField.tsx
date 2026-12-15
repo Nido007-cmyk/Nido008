@@ -61,7 +61,8 @@ export function TextField({ label, value, onChange, variant = "single", error, h
             type={variant === "secret" ? "password" : variant === "search" ? "search" : "text"}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && onEnter) onEnter();
+              // PF29: el Intro que confirma una composición no envía.
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && onEnter) onEnter();
             }}
           />
         )}

@@ -150,6 +150,6 @@ describe("tarjeta cruzada · el dato fijado llega a la foto y sale por la lista 
     expect(gate).toBeGreaterThanOrEqual(0);
     const block = appSource.slice(gate, gate + 400);
     expect(block).toContain('A("mobileOpen")');
-    expect(block).toContain("window.nido.openExternal(about.mobileCardUrl");
+    expect(block).toContain("openOut(about.mobileCardUrl");
   });
 });

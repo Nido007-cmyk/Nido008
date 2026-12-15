@@ -21,6 +21,7 @@ import {
   type ScheduledRunContext,
 } from "../../src/agent/scheduled/runScheduled.js";
 import { productionAgentEngine } from "../../src/inference/agentEngine.js";
+import { runInBackground } from "./background.ts";
 
 export interface TaskRuntimeDeps {
   isVaultOpen(): boolean;
@@ -90,12 +91,12 @@ export async function runTaskPassOnce(): Promise<number> {
 export function startTaskRuntime(d: TaskRuntimeDeps): void {
   deps = d;
   if (timer) clearInterval(timer);
-  timer = setInterval(() => void runTaskPassOnce(), 60_000);
+  timer = setInterval(() => runInBackground("pasada de tareas", runTaskPassOnce()), 60_000);
   timer.unref?.();
 }
 
 /** El aviso de «revísalo ahora»: desbloqueo y primer plano. */
 export function pokeTaskRuntime(): void {
-  void runTaskPassOnce();
+  runInBackground("pasada de tareas", runTaskPassOnce());
 }
 

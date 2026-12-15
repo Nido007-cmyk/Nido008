@@ -26,6 +26,10 @@ export interface ShortcutEvent {
   shiftKey: boolean;
   altKey: boolean;
   metaKey: boolean;
+  /** PF29 (auditoría 2026-12-15): la tecla llega mientras un método de
+   * entrada (japonés, chino, coreano, acentos compuestos) está
+   * componiendo; ese Intro confirma la composición, no envía. */
+  isComposing?: boolean;
 }
 
 export interface ShortcutContext {
@@ -84,6 +88,7 @@ export function resolveShortcut(
   ctx: ShortcutContext,
 ): ShortcutAction | null {
   if (e.metaKey || e.altKey) return null;
+  if (e.isComposing) return null;
   const key = e.key;
 
   // El envío de emergencia manda sobre la posición del
