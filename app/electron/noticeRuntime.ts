@@ -54,6 +54,7 @@ import {
   type NoticeKind,
 } from "../../src/agent/memory/noticeStore.js";
 import { notifyNow } from "../../src/notify/notifications.js";
+import { runInBackground } from "./background.ts";
 
 /**
  * La cifra de la agenda, en los dos peldaños de la decisión 5
@@ -300,7 +301,7 @@ export function startNoticeRuntime(deps: {
     },
   });
   setNoticeRuntimePoke(() => {
-    void clock?.recalculate();
+    runInBackground("recalcular el reloj de avisos", clock?.recalculate());
   });
   // El gancho de energía es opcional: si la plataforma (o un
   // doble de Electron en una batería) no lo expone, el reloj
@@ -308,14 +309,14 @@ export function startNoticeRuntime(deps: {
   // gancho que falta.
   try {
     powerMonitor.on("resume", () => {
-      void noticeReturnToLife().then(() => clock?.recalculate());
+      runInBackground("avisos al despertar", noticeReturnToLife().then(() => clock?.recalculate()));
     });
   } catch {
     // Sin powerMonitor: los retornos a la vida llegan por el
     // arranque y el desbloqueo, que ya están cableados.
   }
   clock.start();
-  void noticeReturnToLife();
+  runInBackground("avisos al arrancar", noticeReturnToLife());
 }
 
 /** Al desbloquear la bóveda: la pasada presenta lo debido. */

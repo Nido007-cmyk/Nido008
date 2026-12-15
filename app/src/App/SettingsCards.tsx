@@ -9,6 +9,7 @@ import { voiceSurfaceState } from "../../../src/voice/voiceSurface.js";
 import { type ActionLogRow, type Boot, type NetworkLogRow, type VoiceAssetRow } from "./appTypes.ts";
 import { type Strings, fill, lookup, toolLabel } from "./appShared.tsx";
 import { Button } from "../kit/index.ts";
+import { localeTag, numberLang } from "../../../src/i18n/numberFormat.js";
 
 // ---------------------------------------------------------------------
 // S-9 · Ajustes de dos paneles y el Acerca de
@@ -1027,7 +1028,7 @@ export function AgentHistory({ s }: { s: Strings }) {
               {H(`outcome.${a.outcome}`)}
               {a.confirmed ? ` · ${H("confirmed")}` : ""}
               {a.undone ? ` · ${H("undone")}` : ""}
-              {` · ${new Date(a.ts).toLocaleString()}`}
+              {` · ${new Date(a.ts).toLocaleString(localeTag(numberLang()))}`}
             </span>
           </span>
           {canUndo(a) &&
@@ -1113,7 +1114,7 @@ export function NetworkLogCard({ s }: { s: Strings }) {
               <span>
                 {row.kindLabel}
                 <span className="hint-line">
-                  {new Date(row.ts).toLocaleString()}
+                  {new Date(row.ts).toLocaleString(localeTag(numberLang()))}
                 </span>
                 {row.endpoint !== null && (
                   <span className="hint-line">

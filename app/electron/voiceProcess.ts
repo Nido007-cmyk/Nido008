@@ -50,6 +50,7 @@ import { utilityProcess } from "electron";
 import { ASSET_CATALOG, type AssetEntry } from "./core/assetCatalog.ts";
 import { verifiedAssetDir } from "./core/loadPath.ts";
 import { voiceSidFor } from "../../src/voice/tts.js";
+import { runInBackground } from "./background.ts";
 
 /** El evento de sesión que el gestor entrega a su suscriptor. */
 export type VoiceSessionEvent =
@@ -730,14 +731,14 @@ export class VoiceProcessManager {
           });
         }
         this.session = null;
-        void this.releaseRecognizer();
+        runInBackground("liberar el reconocedor", this.releaseRecognizer());
         break;
       }
       case "stopped":
         if (!session) break;
         session.emit({ type: "end" });
         this.session = null;
-        void this.releaseRecognizer();
+        runInBackground("liberar el reconocedor", this.releaseRecognizer());
         break;
       case "error": {
         if (!session) break;
@@ -749,7 +750,7 @@ export class VoiceProcessManager {
             "the voice engine failed",
         });
         this.session = null;
-        void this.releaseRecognizer();
+        runInBackground("liberar el reconocedor", this.releaseRecognizer());
         break;
       }
       default:

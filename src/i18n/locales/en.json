@@ -1056,6 +1056,8 @@
     "editAnswer": "Edit answer",
     "editAnswerSave": "Save",
     "editAnswerCancel": "Cancel",
+    "settingNotSaved": "The setting could not be saved and stays as it was.",
+    "openExternalFailed": "The link could not be opened in the browser.",
     "answerEdited": "Edited",
     "reportAnswer": "Report",
     "reportAnswerDone": "Reported",

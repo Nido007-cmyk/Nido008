@@ -269,7 +269,7 @@ export function EmergencyView({
               value={freeText}
               onChange={(e) => setFreeText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") void ask(freeText);
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) void ask(freeText);
               }}
             />
           </div>

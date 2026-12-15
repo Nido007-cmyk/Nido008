@@ -81,7 +81,9 @@ describe("escritorio.panel · cada cifra contra su fuente, al momento de leerla"
     const fig = byId(m.composePanelFigures(full), "rate");
     expect(fig).toBeDefined();
     expect(fig!.hole).toBe(false);
-    expect(fig!.text).toContain("42.5");
+    // Auditoría 2026-12-15 (PF14): el separador decimal es el del
+    // idioma de la interfaz (español por defecto: coma).
+    expect(fig!.text).toBe("42,5 tok/s");
   });
 
   it("sin tasa real no hay cifra: la figura de velocidad cae en su hueco declarado, sin inventar un cero", () => {

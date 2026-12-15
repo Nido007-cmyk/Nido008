@@ -17,6 +17,8 @@
  * pinta estas figuras y no calcula las suyas.
  */
 
+import { fixedDecimal } from "../i18n/numberFormat.js";
+
 export interface PanelSources {
   ramUsedBytes: number;
   ramTotalBytes: number;
@@ -44,9 +46,9 @@ export interface PanelFigure {
   hole: boolean;
 }
 
-/** La forma del pie de hoy: GiB con una decimal y coma (PC-A: se reporta la unidad en que se computa, 1024³). */
+/** La forma del pie de hoy: GiB con una decimal y el separador del idioma (PC-A: se reporta la unidad en que se computa, 1024³). */
 function gb(bytes: number): string {
-  return (bytes / 1024 ** 3).toFixed(1).replace(".", ",");
+  return fixedDecimal(bytes / 1024 ** 3, 1);
 }
 
 const HOLE = "—";
@@ -71,7 +73,7 @@ export function composePanelFigures(src: PanelSources): PanelFigure[] {
   }
 
   if (src.lastGenRate != null) {
-    figures.push({ id: "rate", text: `${src.lastGenRate} tok/s`, hole: false });
+    figures.push({ id: "rate", text: `${fixedDecimal(src.lastGenRate, 1)} tok/s`, hole: false });
   } else {
     figures.push({ id: "rate", text: HOLE, hole: true });
   }

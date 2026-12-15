@@ -46,6 +46,7 @@ import { sourcePanelData } from "../../src/services/sourcePanel.js";
 import { exportCollection, setCollectionShareHandler, setImportCacheDirProvider, sweepOrphanedCollectionExports } from "../../src/services/documentImporter.js";
 import { setOcrDataDir } from "../../src/services/ocrEngine.js";
 import { migrateNumericFontScale } from "../../src/desktop/zoom.js";
+import type { FontScale } from "../../src/models/settings.js";
 import { extractLinkFromArgv, parseLink, resolveLink, type LinkResolution } from "../../src/desktop/enlaces.js";
 import { composePressDocument, type PressFace, type PressLang, type PressMessage } from "../../src/desktop/prensa.js";
 import { lessons as GUIDE_LESSONS } from "../../src/guide/catalog.js";
@@ -80,7 +81,7 @@ import { runProductionSpeedBench } from "./speedBenchService.ts";
 import { DownloadPaused } from "./core/download.ts";
 import { DESKTOP_CATALOG } from "../../src/core/catalog.js";
 import { DEFAULT_SYSTEM_PROMPT } from "../../src/core/engine.js";
-import { DEFAULT_MEMORY_SETTINGS, getCustomSystemPrompt, getDisabledToolNames, getEmergencyRegion, getPersonalityId, getMemorySettings, setActiveModelId, setCustomSystemPrompt, setDeepResearchMode, setDisabledToolNames, setEmergencyRegion, setHidePromptIdeas, setLanguageId, setMaxTokens, setMemorySettings, setNoticesAutostart, setNoticesResident, setNoticesShowText, setPersonalityId, setRoutingPreset, setModelRoleAssignment, setAdaptiveRoutingEnabled, setFontScale, setReadAloudEnabled, setSendOnEnter, setVoiceInputEnabled, setVoiceSystemReserveEnabled } from "../../src/models/settings.js";
+import { DEFAULT_MEMORY_SETTINGS, getCustomSystemPrompt, getDisabledToolNames, getEmergencyRegion, getPersonalityId, getMemorySettings, setActiveModelId, setCustomSystemPrompt, setDeepResearchMode, setDisabledToolNames, setEmergencyRegion, setHidePromptIdeas, setLanguageId, setMaxTokens, setMemorySettings, setNoticesAutostart, setNoticesResident, setNoticesShowText, setPersonalityId, setRoutingPreset, setModelRoleAssignment, setAdaptiveRoutingEnabled, getFontScale, setFontScale, setReadAloudEnabled, setSendOnEnter, setVoiceInputEnabled, setVoiceSystemReserveEnabled } from "../../src/models/settings.js";
 import { markToolPermissionsPending, markToolPermissionsUnreadable, setDisabledTools } from "../../src/agent/tools/toolPermissions.js";
 import { loadDisabledToolsWithDiagnostic } from "../../src/services/toolPermissionsLoad.js";
 import { PERSONALITIES } from "../../src/constants/personalities.js";
@@ -105,6 +106,7 @@ import { registerAgendaIpc } from "./ipcAgenda.ts";
 import { registerVoiceIpc } from "./ipcVoice.ts";
 import { buildPressPdf, composeTurnMaterial, stringsFor, surfaceString, sweepShellTempDirs } from "./turnMaterial.ts";
 import { modelManagerData, packsData } from "./surfaceData.ts";
+import { runInBackground } from "./background.ts";
 export { stringsFor, sweepShellTempDirs } from "./turnMaterial.ts";
 export { plainModelLabel, modelList, recommendation } from "./modelListData.ts";
 export { modelManagerData, aboutData, packsData, packGuideSections, libraryData } from "./surfaceData.ts";
@@ -161,6 +163,16 @@ export interface Prefs {
    * bloqueada.
    */
   emergencyRegion?: string;
+  /**
+   * PF2 (auditoría 2026-12-15): el espejo público del escalón de
+   * tamaño del texto. La elección vive sellada en el almacén; sin
+   * espejo, la pantalla de desbloqueo y la vuelta tras el
+   * autobloqueo pintaban siempre el tamaño estándar, aunque la
+   * persona hubiera elegido el grande. Se escribe al elegirlo y se
+   * re-sincroniza en cada desbloqueo, como la región; su único
+   * lector es la foto bloqueada.
+   */
+  fontScaleStep?: FontScale;
 }
 
 interface StoredTurn {
@@ -426,6 +438,7 @@ async function loadPrefs(): Promise<void> {
         typeof parsed.emergencyRegion === "string" && /^[A-Z]{2}$/.test(parsed.emergencyRegion)
           ? parsed.emergencyRegion
           : undefined,
+      fontScaleStep: isFontScale(parsed.fontScaleStep) ? parsed.fontScaleStep : undefined,
       surgeryOutcome:
         parsed.surgeryOutcome &&
         (parsed.surgeryOutcome.gesture === "restore" || parsed.surgeryOutcome.gesture === "wipe") &&
@@ -665,7 +678,7 @@ const nidoMessaging = createNidoMessaging({
       | undefined;
     const title = typeof nido?.notifyTitle === "string" ? nido.notifyTitle : "NIDO";
     const body = typeof nido?.notifyBody === "string" ? nido.notifyBody : "New NIDO message";
-    void notifyNow({ title, body });
+    runInBackground("aviso del sistema", notifyNow({ title, body }));
   },
   setBackgroundNotifier: (fn) => setNidoBackgroundNotifier(fn),
   setBlocked: (pkHex, blocked) => setContactBlocked(pkHex, blocked),
@@ -749,6 +762,9 @@ export async function onUnlocked(sess: VaultSession): Promise<void> {
     await setFontScale(migrateNumericFontScale(captured)).catch(() => undefined);
     await savePrefs().catch(() => undefined);
   }
+  // PF2: el espejo público del tamaño del texto se re-sincroniza
+  // en cada desbloqueo, tras la migración, como el de la región.
+  await mirrorFontScale(await getFontScale().catch(() => prefs.fontScaleStep ?? "standard"));
   // E3.7 (la fijación que la cabecera de dataDir.ts declaraba
   // pendiente de esta etapa): el directorio de paquetes y el de
   // embeddings también se fijan a los datos de la app. Sin estas
@@ -842,7 +858,7 @@ export async function onUnlocked(sess: VaultSession): Promise<void> {
     };
   }
   sess.onLock(() => {
-    void onLocked();
+    runInBackground("bloqueo", onLocked());
   });
   await loadConversations();
   // E11 (paso 9): la base del índice se abre con la sesión
@@ -944,7 +960,7 @@ export async function onUnlocked(sess: VaultSession): Promise<void> {
   // E8 (paso 3): con la base ya abierta, el ejecutor reconcilia
   // su agenda y corre la pasada de recuperación: lo que venció
   // con la bóveda bloqueada se presenta ahora, entero.
-  void noticeVaultUnlocked();
+  runInBackground("avisos al desbloquear", noticeVaultUnlocked());
   // E8 (paso 6): el menú de la bandeja relee su estado tras
   // el desbloqueo (el contador de sin atender ya es real).
   refreshTrayMenu();
@@ -955,7 +971,7 @@ export async function onUnlocked(sess: VaultSession): Promise<void> {
   // Mensajes NIDO: con la bóveda abierta, las claves P2P se leen; si la
   // persona ya aceptó las condiciones, el enlace arranca solo, en vuelo
   // olvidado (el desbloqueo no espera a la red).
-  void nidoMessaging.onUnlocked();
+  runInBackground("mensajería al desbloquear", nidoMessaging.onUnlocked());
 }
 
 export async function onLocked(): Promise<void> {
@@ -1014,7 +1030,7 @@ export async function onLocked(): Promise<void> {
   // (hallazgo 23 de la ronda 2): Kokoro se libera al
   // bloquear, y la vista detiene su bucle en su oyente de
   // bloqueo, para las dos voces.
-  void voiceProcessManager?.releaseSpeech();
+  runInBackground("liberar la voz", voiceProcessManager?.releaseSpeech());
   // La barrida de los temporales en claro de la carcasa
   // (caza ronda 3): al bloquear, ningún fichero de
   // export-tmp ni de paste-tmp puede estar vivo (el
@@ -1038,7 +1054,7 @@ export async function onLocked(): Promise<void> {
   // mensajero se descarta entera (su destroy detiene el enlace) y el
   // estado del panel se limpia en este mismo tick, sin esperar a la red:
   // la sesión se suelta a continuación, síncrona como siempre.
-  void nidoMessaging.onLocked();
+  runInBackground("mensajería al bloquear", nidoMessaging.onLocked());
   session = null;
   conversations = [];
   // #116: el seguimiento pendiente del enrutador muere
@@ -1526,7 +1542,7 @@ async function finalizeConversationDelete(id: string): Promise<boolean> {
 export function schedulePendingDelete(id: string): void {
   if (pendingDeletes.has(id)) return;
   const timer = setTimeout(() => {
-    void expirePendingDelete(id);
+    runInBackground("caducar un borrado pendiente", expirePendingDelete(id));
   }, deleteUndoWindowMs);
   pendingDeletes.set(id, timer);
 }
@@ -1542,7 +1558,7 @@ async function expirePendingDelete(id: string): Promise<void> {
     pendingDeletes.set(
       id,
       setTimeout(() => {
-        void expirePendingDelete(id);
+        runInBackground("caducar un borrado pendiente", expirePendingDelete(id));
       }, 2_000),
     );
     return;
@@ -2103,7 +2119,7 @@ async function runOneTurn(
   // El resumen guardado: al crecer la conversación, los turnos
   // viejos se condensan con el productor de resúmenes (la misma
   // fachada, E-6) y quedan en el almacén cifrado.
-  void maybeSummarize(conv, lang);
+  runInBackground("resumen de la conversación", maybeSummarize(conv, lang));
   return {
     ok: true,
     result: {
@@ -2345,6 +2361,18 @@ export async function currentSpeedSummaries(light: boolean): Promise<Map<string,
  * un código bien formado entra; el espejo no se mueve si
  * ya dice lo mismo, y su persistencia es la de las prefs.
  */
+/** PF2: el escritor del espejo del tamaño del texto, con la misma forma. */
+export async function mirrorFontScale(step: FontScale): Promise<void> {
+  if (!isFontScale(step)) return;
+  if (prefs.fontScaleStep === step) return;
+  prefs = { ...prefs, fontScaleStep: step };
+  await savePrefs().catch(() => undefined); // silencio-justificado: el espejo es una comodidad; la verdad sigue sellada en el almacén
+}
+
+export function isFontScale(v: unknown): v is FontScale {
+  return v === "small" || v === "compact" || v === "standard" || v === "large" || v === "extra-large";
+}
+
 async function mirrorEmergencyRegion(code: string): Promise<void> {
   if (!/^[A-Z]{2}$/.test(code)) return;
   if (prefs.emergencyRegion === code) return;
@@ -2989,6 +3017,7 @@ export async function installServices(): Promise<void> {
         args?.fontScaleStep === "extra-large"
       ) {
         await setFontScale(args.fontScaleStep);
+        await mirrorFontScale(args.fontScaleStep);
       }
       if (Array.isArray(args?.disabledTools)) {
         // Los permisos del agente: el cuarto campo del canal que

@@ -158,12 +158,21 @@ export function ChatView({
   useEffect(() => {
     if (research) void loadResearchSessions();
   }, [research, loadResearchSessions]);
+  // PF19 (auditoría 2026-12-15): el ajuste se guarda fuera del
+  // actualizador de estado (que React puede llamar dos veces) y,
+  // si el guardado falla, el interruptor vuelve a como estaba y la
+  // persona lo sabe: nunca enseña un modo que no quedó guardado.
   const toggleResearch = () => {
-    setResearch((v) => {
-      const next = !v;
-      void window.nido.settingsSet({ deepResearchMode: next });
-      return next;
-    });
+    const next = !research;
+    setResearch(next);
+    void Promise.resolve(window.nido.settingsSet({ deepResearchMode: next }))
+      .then((r: unknown) => {
+        if (r && typeof r === "object" && (r as { ok?: unknown }).ok === false) throw new Error("not-saved");
+      })
+      .catch(() => {
+        setResearch(!next);
+        notify(P("settingNotSaved"));
+      });
   };
   const [confirm, setConfirm] = useState<ConfirmPayload | null>(null);
   const [panelSource, setPanelSource] = useState<{
@@ -1371,11 +1380,16 @@ export function ChatView({
                   setFindIdx(0);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     stepFind(e.shiftKey ? -1 : 1);
                   }
-                  if (e.key === "Escape") setFindOpen(false);
+                  // PF3: Esc cierra la búsqueda y no para la respuesta.
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setFindOpen(false);
+                  }
                 }}
               />
               <span className="find-count">
@@ -1437,6 +1451,7 @@ export function ChatView({
                     shiftKey: e.shiftKey,
                     altKey: e.altKey,
                     metaKey: e.metaKey,
+                    isComposing: e.nativeEvent.isComposing,
                   },
                   {
                     generating: sending,
