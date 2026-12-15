@@ -318,6 +318,9 @@ export interface StoredTurn {
   editedAt?: string;
   /** CM-1 (espejo del móvil): la procedencia por frase guardada. */
   provenance?: SentenceProvenance[];
+  /** Auditoría 2026-12-15 (espejo del móvil): las notas de la caja
+   * de comprobación de fuentes (una cifra o fecha que no coincide). */
+  numberConflicts?: Array<{ unit: string; sourceSentence: string; omission?: boolean }>;
   /** La marca persistida de «Reportar» de esta respuesta. */
   reportedAt?: string;
 }
