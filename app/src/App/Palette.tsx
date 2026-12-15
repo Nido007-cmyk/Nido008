@@ -162,10 +162,13 @@ export function Palette({
           value={query}
           onChange={(e) => { setQuery(e.target.value); setActive(0); }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") close();
+            // PF3 (auditoría 2026-12-15): Esc cierra la paleta y nada
+            // más; sin cortar la propagación, el atajo de la ventana
+            // paraba también la respuesta en curso.
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
             else if (e.key === "ArrowDown") { e.preventDefault(); setActive(Math.min(idx + 1, items.length - 1)); }
             else if (e.key === "ArrowUp") { e.preventDefault(); setActive(Math.max(idx - 1, 0)); }
-            else if (e.key === "Enter") { e.preventDefault(); items[idx]?.run(); }
+            else if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); items[idx]?.run(); }
           }}
         />
         {/* PF9: la lista es un listbox del combobox; las flechas mueven

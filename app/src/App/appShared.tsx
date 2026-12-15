@@ -5,6 +5,7 @@
 import { Icon } from "../icons.tsx";
 import { createContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { type EmergencyNumberDto } from "./appTypes.ts";
+import { fixedDecimal } from "../../../src/i18n/numberFormat.js";
 
 // ---------------------------------------------------------------------
 // Ayudas de texto
@@ -172,13 +173,14 @@ export function warningLine(
   return `${w.name}: ${key ? P(key) : w.reason}`;
 }
 
+/** GiB con un decimal y el separador decimal del idioma de la interfaz (PF14). */
 export function gb(bytes: number): string {
-  return (bytes / 1024 ** 3).toFixed(1).replace(".", ",");
+  return fixedDecimal(bytes / 1024 ** 3, 1);
 }
 
-/** G-1: la velocidad medida, con el formato de gb() (un decimal, coma decimal). */
+/** G-1: la velocidad medida, con el formato de gb() (un decimal, separador del idioma). */
 export function rate(tokPerSec: number): string {
-  return tokPerSec.toFixed(1).replace(".", ",");
+  return fixedDecimal(tokPerSec, 1);
 }
 
 export type Section = "chat" | "emergency" | "agenda" | "library" | "memory" | "nido" | "modelos" | "settings";

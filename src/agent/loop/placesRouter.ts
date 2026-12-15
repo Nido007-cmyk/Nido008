@@ -86,7 +86,7 @@ const M = {
   noPack: {
     es: "Todavía no tienes instalado un paquete de lugares, así que no puedo buscar ayuda cerca por ahora. Los paquetes de lugares se instalan desde la sección de paquetes de Ajustes, como los demás paquetes de NIDO, y funcionan sin conexión.",
     en: "You don't have a places pack installed yet, so I can't look for help nearby for now. Places packs are installed from the packages section in Settings, like NIDO's other packs, and they work offline.",
-    pt: "Você ainda não tem um pacote de lugares instalado, então por enquanto não consigo buscar ajuda por perto. Os pacotes de lugares são instalados na seção de pacotes das Configurações, como os outros pacotes do NIDO, e funcionam sem conexão.",
+    pt: "Você ainda não tem um pacote de lugares instalado, então por enquanto não consigo buscar ajuda por perto. Os pacotes de lugares são instalados na seção de pacotes dos Ajustes, como os outros pacotes do NIDO, e funcionam sem conexão.",
   },
   askPlace: {
     es: "No sé dónde estás y NIDO no detecta tu ubicación. Dime cerca de qué población busco y lo hago enseguida.",

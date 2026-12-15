@@ -8,6 +8,7 @@ import { lessons as GUIDE_LESSONS } from "../../../src/guide/catalog.js";
 import { type Boot, type LibraryDocRow, type PackGuideRow } from "./appTypes.ts";
 import { type Strings, ToastContext, fill, lookup, warningLine } from "./appShared.tsx";
 import { useReading, useSpeechAvailable } from "./ChatTurn.tsx";
+import { fixedDecimal } from "../../../src/i18n/numberFormat.js";
 
 // ---------------------------------------------------------------------
 // S-10 · Biblioteca y el gancho de la guía
@@ -307,8 +308,8 @@ export function fmtBytes(n: number): string {
   // es binaria (1024), así que la etiqueta nombra la unidad
   // que se computa: KiB/MiB, no KB/MB.
   if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
+  if (n < 1024 * 1024) return `${fixedDecimal(n / 1024, 1)} KiB`;
+  return `${fixedDecimal(n / (1024 * 1024), 1)} MiB`;
 }
 
 export function LibraryDocsSection({ boot }: { boot: Boot }) {
