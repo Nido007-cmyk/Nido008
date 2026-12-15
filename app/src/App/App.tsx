@@ -14,6 +14,7 @@ import { Icon } from "../icons.tsx";
 import { exampleTap, type ExampleTapOutcome } from "../../../src/guide/exampleTap.js";
 import { NidoPanel } from "./NidoPanel.tsx";
 import { stopSpeaking } from "../../../src/voice/tts.js";
+import { setNumberLang } from "../../../src/i18n/numberFormat.js";
 import { defaultLangForLocale } from "../../../src/i18n/defaultLang.js";
 import { resolveShortcut, shortcutSheetRows } from "../../../src/desktop/atajos.js";
 import { fontScaleFactor, resetFontScaleStep, stepFontScale } from "../../../src/desktop/zoom.js";
@@ -21,7 +22,7 @@ import type { FontScale } from "../../../src/models/settings.js";
 import { setReserveOffered } from "./voicePort.ts";
 import { type Boot } from "./appTypes.ts";
 import { resolvedTheme, useSystemDark } from "./systemTheme.ts";
-import { NAV, type NotifyFn, type Section, type Strings, TOAST_FACT_MS, type ToastAction, ToastContext, ToastHost, lookup } from "./appShared.tsx";
+import { NAV, type NotifyFn, type Section, type Strings, TOAST_FACT_MS, TOAST_RESUME_MIN_MS, type ToastAction, ToastContext, ToastHost, lookup } from "./appShared.tsx";
 import { LockedEmergencyView, VaultGate } from "./VaultGate.tsx";
 import { Button, Spinner } from "../kit/index.ts";
 import { GlobalSearch, ShortcutSheet, Sidebar, WelcomeView } from "./Shell.tsx";
@@ -98,6 +99,8 @@ export function App() {
   // devolución no encuentra botón: no ocurre.
   const drawerButtonRef = useRef<HTMLButtonElement>(null);
   const drawerOpenerRef = useRef<HTMLElement | null>(null);
+  /** PF24: el escalón de letra pedido por el zoom y aún no servido por la foto. */
+  const pendingFontStep = useRef<FontScale | null>(null);
   const drawerWasOpenRef = useRef(false);
   useEffect(() => {
     if (drawerOpen && !drawerWasOpenRef.current) {
@@ -165,19 +168,55 @@ export function App() {
   // temporizador de desaparición con él: el de hecho
   // vive TOAST_FACT_MS y el de borrado lo que el canal
   // del pendiente sirvió en su undoWindowMs.
+  // Auditoría 2026-12-15 (PF10): el toast se retiene con el ratón o el
+  // foco encima y al soltarlo cuenta lo que le quedaba (nunca menos de
+  // TOAST_RESUME_MIN_MS). Si su acción tiene ventana en el principal,
+  // la retención viaja también allí por onHold.
   const [toast, setToast] = useState<{ text: string; action?: ToastAction } | null>(null);
   const toastTimer = useRef<number | null>(null);
-  const notify = useCallback<NotifyFn>((text, action) => {
+  const toastDeadline = useRef(0);
+  const toastRemaining = useRef<number | null>(null);
+  const toastLive = useRef<{ text: string; action?: ToastAction } | null>(null);
+  const releaseHeld = () => {
+    if (toastRemaining.current !== null) toastLive.current?.action?.onHold?.(false);
+    toastRemaining.current = null;
+  };
+  const armToast = (ms: number) => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    setToast({ text, action });
-    toastTimer.current = window.setTimeout(
-      () => setToast(null),
-      action?.lifetimeMs ?? TOAST_FACT_MS,
-    );
+    toastDeadline.current = Date.now() + ms;
+    toastTimer.current = window.setTimeout(() => {
+      toastLive.current = null;
+      setToast(null);
+    }, ms);
+  };
+  const notify = useCallback<NotifyFn>((text, action) => {
+    releaseHeld();
+    const next = { text, action };
+    toastLive.current = next;
+    setToast(next);
+    armToast(action?.lifetimeMs ?? TOAST_FACT_MS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const dismissToast = useCallback(() => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    releaseHeld();
+    toastLive.current = null;
     setToast(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const pauseToast = useCallback(() => {
+    if (!toastLive.current || toastRemaining.current !== null) return;
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = null;
+    toastRemaining.current = Math.max(0, toastDeadline.current - Date.now());
+    toastLive.current.action?.onHold?.(true);
+  }, []);
+  const resumeToast = useCallback(() => {
+    if (!toastLive.current || toastRemaining.current === null) return;
+    const left = toastRemaining.current;
+    releaseHeld();
+    armToast(Math.max(left, TOAST_RESUME_MIN_MS));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const refresh = useCallback(async () => {
@@ -386,6 +425,9 @@ export function App() {
     // es la lengua previa a este bootstrap, no la que
     // gobierna.
     root.lang = boot.prefs.lang;
+    // PF14 (auditoría 2026-12-15): las cifras con decimales siguen
+    // el idioma de la interfaz desde la misma foto.
+    setNumberLang(boot.prefs.lang);
     // E11 (paso 6): la escala sale del escalón del almacén
     // y de su única tabla (zoom.ts); la preferencia
     // numérica de la carcasa quedó retirada con D-3.
@@ -414,7 +456,15 @@ export function App() {
     requestAnimationFrame(() => root.classList.remove("theme-switching"));
   }, [systemDark]);
 
+  // PF23 (auditoría 2026-12-15): con la bóveda cerrada, Ctrl+K no
+  // abre la paleta (antes quedaba abierta esperando al desbloqueo),
+  // y al bloquearse se cierra.
+  const vaultUnlocked = boot?.vault.unlocked === true;
   useEffect(() => {
+    if (!vaultUnlocked) {
+      setPaletteOpen(false);
+      return;
+    }
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -423,7 +473,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [vaultUnlocked]);
 
   // La aplicación de una acción del mapa: la comparten el
   // enrutador de teclas y la paleta (que invoca las mismas
@@ -480,13 +530,24 @@ export function App() {
           // E11 (paso 6): el zoom mueve el escalón del
           // almacén por su única tabla y lo persiste por
           // el canal de ajustes.
-          const current = (boot.fontScaleStep ?? "standard") as FontScale;
+          // PF24 (auditoría 2026-12-15): dos pulsaciones seguidas
+          // leían el mismo escalón viejo hasta que volvía la foto
+          // y el segundo paso se perdía. El escalón pedido y aún
+          // no servido manda sobre el de la foto.
+          const current = (pendingFontStep.current ?? boot.fontScaleStep ?? "standard") as FontScale;
           const next =
             action.kind === "zoom-reset"
               ? resetFontScaleStep()
               : stepFontScale(current, action.kind === "zoom-in" ? 1 : -1);
           if (next !== current) {
-            void window.nido.settingsSet({ fontScaleStep: next }).then(() => refresh());
+            pendingFontStep.current = next;
+            document.documentElement.style.setProperty("--font-scale", String(fontScaleFactor(next)));
+            void Promise.resolve(window.nido.settingsSet({ fontScaleStep: next }))
+              .catch(() => undefined) // silencio-justificado: la foto que sigue enseña el escalón guardado
+              .then(() => refresh())
+              .finally(() => {
+                if (pendingFontStep.current === next) pendingFontStep.current = null;
+              });
           }
           break;
         }
@@ -546,6 +607,7 @@ export function App() {
           shiftKey: e.shiftKey,
           altKey: e.altKey,
           metaKey: e.metaKey,
+          isComposing: e.isComposing,
         },
         {
           generating: sending,
@@ -571,7 +633,7 @@ export function App() {
     const bootText = {
       es: { title: "NIDO no pudo arrancar", body: "Algo falló al preparar la app en este dispositivo.", retry: "Intentar otra vez", checking: "Preparando la app en este dispositivo." },
       en: { title: "NIDO could not start", body: "Something failed while preparing the app on this device.", retry: "Try again", checking: "Preparing the app on this device." },
-      pt: { title: "O NIDO não pôde arrancar", body: "Algo falhou ao preparar o app neste dispositivo.", retry: "Tentar outra vez", checking: "A preparar o app neste dispositivo." },
+      pt: { title: "O NIDO não conseguiu iniciar", body: "Algo falhou ao preparar o app neste dispositivo.", retry: "Tentar de novo", checking: "Preparando o app neste dispositivo." },
     }[lang];
     if (!bootFailed) {
       // UI-14 (T-UI-D): la pantalla de comprobación,
@@ -655,6 +717,7 @@ export function App() {
             <button
               ref={drawerButtonRef}
               className="narrow-toggle"
+              aria-expanded={drawerOpen}
               onClick={() => setDrawerOpen(true)}
             >
               <Icon name="menu" size={20} /> {P(currentNav.key)}
@@ -662,7 +725,7 @@ export function App() {
           </div>
         )}
         {linkNotice && (
-          <div className="link-notice">
+          <div className="link-notice" role="status">
             <span>{linkNotice}</span>
             <button onClick={() => setLinkNotice(null)} aria-label={P("findClose")}>
               ×
@@ -799,6 +862,8 @@ export function App() {
         toast={toast}
         P={P}
         onDismiss={dismissToast}
+        onPause={pauseToast}
+        onResume={resumeToast}
         onAction={() => {
           toast?.action?.run();
           dismissToast();

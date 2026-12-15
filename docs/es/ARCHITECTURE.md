@@ -57,12 +57,15 @@ implementación vive en `src/core/ram.ts` y en
 
 ## Modelo de seguridad
 
-- **Sin red después de tus descargas.** La única red que la app
-  usa es la descarga de modelos y paquetes de conocimiento que la
-  persona inicia, cada una verificada antes de usarse. Sin
-  cuentas, sin telemetría, sin analítica, sin comprobaciones de
-  licencia en línea y sin puertos a la escucha (medido: cero
-  sockets en todos los estados).
+- **Sin internet después de tus descargas.** La única red de
+  internet que la app usa es la descarga de modelos, modelos de
+  voz y paquetes de conocimiento que la persona inicia, cada una
+  verificada antes de usarse. Sin cuentas, sin telemetría, sin
+  analítica y sin comprobaciones de licencia en línea. El único
+  puerto a la escucha es el de Mensajes NIDO en la red local
+  (`src/p2p/lan/nodeLanManager.ts`, anuncio mDNS en
+  `src/p2p/lan/mdns.ts`), y solo tras aceptar sus condiciones y
+  con la bóveda abierta; sin eso, cero sockets.
 - **Una sola puerta verificada.** Cada fichero de modelo se
   comprueba por tamaño exacto y sha256 contra el catálogo en una
   única función (`src/core/loadPath.ts`) antes de que el

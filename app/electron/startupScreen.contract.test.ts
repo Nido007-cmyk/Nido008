@@ -78,7 +78,8 @@ describe("T-UI-D · UI-14 — el arranque se pinta", () => {
       'checking: "Preparando la app en este dispositivo."',
     );
     expect(boot).toContain('checking: "Preparing the app on this device."');
-    expect(boot).toContain('checking: "A preparar o app neste dispositivo."');
+    // Auditoría 2026-12-15 (PF16): portugués de Brasil, como el resto.
+    expect(boot).toContain('checking: "Preparando o app neste dispositivo."');
     // La rama sin fallo pinta la pantalla hermana:
     // el mismo marco que la de error, la mascota en
     // su rol y la línea de estado como su contenido.

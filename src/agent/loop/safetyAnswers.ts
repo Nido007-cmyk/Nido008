@@ -88,7 +88,7 @@ const CO_WORD_RE = /\b(monoxido|monoxide|carbon monoxide)\b/;
 // sótano?» no es un peligro y no debe recibir «Nunca lo uses dentro».
 // Por eso NO están en CO_DEVICE_RE (que también dispara ese aviso).
 const CO_SYMPTOM_ONLY_DEVICE_RE =
-  /\b(calentador(es)? (de|a) gas|calentador de agua|estufa(s)? (de|a) gas|calefactor(es)? (de|a) gas|caldera|calefon|chimenea|gas (heater|fire|fireplace|stove|furnace)|space heater|water heater|furnace|boiler|fireplace|aquecedor(es)? (de|a) gas|aquecedor(?:es)? de agua|caldeira|lareira|fogao a gas)\b/;
+  /\b(calentador(es)? (de|a) gas|calentador(?:es)? de agua|estufa(s)? (de|a) gas|calefactor(es)? (de|a) gas|calderas?|calefon(?:es)?|chimeneas?|gas (heaters?|fires?|fireplaces?|stoves?|furnaces?)|space heaters?|water heaters?|furnaces?|boilers?|fireplaces?|aquecedor(es)? (de|a) gas|aquecedor(?:es)? de agua|caldeiras?|lareiras?|fog(?:ao|oes) a gas)\b/;
 
 // El «co» a secas como palabra de la puerta, solo en su marco de
 // alarma o detector (tanda de variantes, Familia 4): «the co
@@ -120,8 +120,12 @@ const CO_SUSPECT_RE =
 const CO_SUSPECT_STRONG_RE =
   /\b(creo que hay|pienso que hay|sospecho|puede haber|huele a|se escapa|i think there is|i suspect|smells like|acho que ha|suspeito|pode haver)\b/;
 const CO_SUSPECT_WEAK_RE = /\b(hay|there is|tem)\b/;
+// Auditoría 2026-12-15 (paridad con el móvil): la lista de PC era
+// corta (sin cuarto, sótano, garaje ni dormitorio) y traía formas con
+// tilde («qué hago», «o que faço») que nunca casan con el texto
+// plegado; la del móvil, sin tildes y completa.
 const CO_SUSPECT_CONTEXT_RE =
-  /\b(en (mi|la) (casa|cocina)|en casa|na minha casa|em casa|na cozinha|in (my|the) (house|home|kitchen)|qué hago|que hago|what do i do|o que faço)\b/;
+  /\b(en casa|en mi casa|en la casa|en mi cocina|en la cocina|en el cuarto|en el dormitorio|en el sotano|en el garaje|em casa|na minha casa|em minha casa|na minha cozinha|na cozinha|no quarto|na garagem|at home|in my house|in my home|in the house|in my kitchen|in the kitchen|in the bedroom|in the basement|in the garage|que hago|que debo hacer|what do i do|what should i do|o que faco|o que devo fazer)\b/;
 
 /** La sospecha de CO con el ancla partida: fuerte sola, débil con contexto. */
 function coSuspectAnchored(folded: string): boolean {

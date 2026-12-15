@@ -489,7 +489,7 @@ async function runVoiceProbe(): Promise<Record<string, unknown>> {
     // NIDO_BENCH_VOICE_SAMPLES (las que escucha el dueño).
     const samplesDir = process.env["NIDO_BENCH_VOICE_SAMPLES"] ?? "";
     const sampleTexts: Record<string, string> = {
-        es: "Hola, soy NIDO. Trabajo sin conexión a internet, y todo lo que me cuentas se queda en tu ordenador.",
+        es: "Hola, soy NIDO. Trabajo sin conexión a internet, y todo lo que me cuentas se queda en tu computadora.",
         en: "Hello, I am NIDO. I work without an internet connection, and everything you tell me stays on your computer.",
         pt: "Olá, eu sou o NIDO. Trabalho sem conexão com a internet, e tudo o que você me conta fica no seu computador."
     };
