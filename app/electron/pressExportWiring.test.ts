@@ -66,9 +66,21 @@ vi.mock("electron", () => {
     loadedHtml = "";
     closed = false;
     webContents: unknown;
-    constructor() {
+    options: unknown;
+    beforeRequest: ((d: { url: string }, cb: (r: { cancel: boolean }) => void) => void) | null = null;
+    constructor(options?: unknown) {
       const self = this;
+      this.options = options;
       this.webContents = {
+        // Auditoría 2026-12-15 (PS8): la sesión propia de imprimir
+        // con su filtro de peticiones.
+        session: {
+          webRequest: {
+            onBeforeRequest: (fn: FakeWindow["beforeRequest"]) => {
+              self.beforeRequest = fn;
+            },
+          },
+        },
         setWindowOpenHandler: () => undefined,
         on: () => undefined,
         send: () => undefined,
@@ -342,6 +354,29 @@ describe("Press · la construcción en el principal", () => {
     world.pdfMode = "ok";
     expect(world.windows[before].closed).toBe(true);
     expect(world.windows[before + 1].closed).toBe(true);
+  }, 120_000);
+
+  it("11b · auditoría 2026-12-15 (PS8): la ventana de imprimir no ejecuta JavaScript y no sale a la red (R)", async () => {
+    world.dialogMode = "cancel";
+    const before = world.windows.length;
+    expect((await call("nido:export-pdf", VALID)).ok).toBe(true);
+    world.dialogMode = "save";
+    const win = world.windows[before] as unknown as {
+      options: { webPreferences: Record<string, unknown> };
+      beforeRequest: ((d: { url: string }, cb: (r: { cancel: boolean }) => void) => void) | null;
+    };
+    expect(win.options.webPreferences.javascript).toBe(false);
+    expect(win.options.webPreferences.sandbox).toBe(true);
+    expect(String(win.options.webPreferences.partition)).not.toMatch(/^persist:/);
+    const verdict = (url: string) => {
+      let cancel: boolean | null = null;
+      win.beforeRequest?.({ url }, (r) => (cancel = r.cancel));
+      return cancel;
+    };
+    expect(verdict("https://ajeno.example/imagen.png")).toBe(true);
+    expect(verdict("http://192.168.1.2/x.css")).toBe(true);
+    expect(verdict("file:///etc/passwd")).toBe(true);
+    expect(verdict("data:text/html;charset=utf-8,hola")).toBe(false);
   }, 120_000);
 
   it("12 · la conversación de origen queda byte a byte igual tras construir (R)", async () => {

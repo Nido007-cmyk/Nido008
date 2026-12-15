@@ -27,7 +27,9 @@ In scope, because they protect the data on your machine:
   the Ed25519 signature of SALVORA packs, and the single load path that checks
   them before anything runs).
 - The app opening a listening port or making network connections
-  outside the downloads you start.
+  outside the downloads you start and NIDO messages on your local
+  network, or NIDO messages accepting anything from outside the
+  local network or from someone who is not a paired contact.
 - Anything that lets content inside the app (a document, a pack, a
   model file) execute code or escape the app's own limits.
 
@@ -74,8 +76,11 @@ will not pursue legal action over the research itself.
 
 ## How NIDO PC is built to be safe
 
-- **No network surface.** After the downloads you approve, the app
-  needs no network and opens no listening ports.
+- **No internet surface.** After the downloads you approve, the app
+  needs no internet. The only listening port is NIDO messages, only
+  on your local network, only after you accept its terms and only
+  while NIDO is unlocked; it accepts local network addresses only
+  and an encrypted handshake with your paired contacts.
 - **Verified downloads only.** Every model and pack is checked by
   size and SHA-256 hash against the catalog before the native
   engine ever sees it, through one single load path.

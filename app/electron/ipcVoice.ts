@@ -11,6 +11,12 @@ import { getReadAloudEnabled, getVoiceInputEnabled } from "../../src/models/sett
 import { EXTERNAL_ALLOWLIST, dirs, handle, session, voiceInstallAborts, voiceManager } from "./services.ts";
 
 /** Registra estos canales; installServices() la llama en su sitio de siempre. */
+/** PS11: un trozo de audio de dictado no pasa de 64 KiB (16 384 muestras, 1 s). */
+export const MAX_DICTATION_CHUNK_BYTES = 64 * 1024;
+/** PS11: un dictado no pasa de 10 minutos de audio a 16 kHz en Float32. */
+export const MAX_DICTATION_SESSION_BYTES = 16_000 * 4 * 60 * 10;
+let dictationBytes = 0;
+
 export function registerVoiceIpc(): void {
   handle("nido:copy", async (_e, args: { text: string }) => {
     // La guarda de sesión de su familia (cura 5 de la
@@ -70,6 +76,7 @@ export function registerVoiceIpc(): void {
       return { ok: false, reason: "voice-input-disabled" };
     }
     const sender = event.sender;
+    dictationBytes = 0;
     await voiceManager().startSession((voiceEvent) => {
       if (!sender.isDestroyed()) sender.send("nido:voice-event", voiceEvent);
     });
@@ -90,7 +97,16 @@ export function registerVoiceIpc(): void {
     // Solo muestras Float32 enteras: una longitud que no es
     // múltiplo de 4 haría lanzar al constructor de la vista
     // dentro del proceso principal (cura 4).
-    if (chunk instanceof ArrayBuffer && chunk.byteLength % 4 === 0) {
+    // Auditoría 2026-12-15 (PS11): con tope por trozo y por dictado.
+    // El micrófono manda trozos de 2048 muestras (8 KiB); un trozo
+    // enorme o un dictado sin fin se descartan en la puerta.
+    if (
+      chunk instanceof ArrayBuffer &&
+      chunk.byteLength % 4 === 0 &&
+      chunk.byteLength <= MAX_DICTATION_CHUNK_BYTES &&
+      dictationBytes + chunk.byteLength <= MAX_DICTATION_SESSION_BYTES
+    ) {
+      dictationBytes += chunk.byteLength;
       voiceManager().pushAudio(new Float32Array(chunk));
     }
   });

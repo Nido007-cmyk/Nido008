@@ -193,11 +193,14 @@ describe("tanda del rojo · paso 3 · el freno selectivo y la segunda letra (CM-
     // Nota de sucesión (2026-12-15, auditoría PF19): el ajuste que no
     // se guardó y el enlace que no se abrió (settingNotSaved,
     // openExternalFailed, ×3) lo dejan en 563.
+    // Nota de sucesión (2026-12-15, auditoría · seguridad PC): el aviso
+    // de contraseña de bóveda que no abre al exportar
+    // (vaultExportReauthFailed, ×3) lo deja en 564.
     // Nota de sucesión (2026-12-15, auditoría · accesibilidad PC): el
     // aviso de respuesta lista, el fallo de la puerta de la bóveda y los
     // dos tiradores de ancho (answerReady, vaultGateFailed,
-    // resizeSidebar, resizeSources, ×3) lo dejan en 567.
-    expect(counts[0]).toBe(567);
+    // resizeSidebar, resizeSources, ×3) lo dejan en 568.
+    expect(counts[0]).toBe(568);
     expect(counts[1]).toBe(counts[0]);
     expect(counts[2]).toBe(counts[0]);
   });

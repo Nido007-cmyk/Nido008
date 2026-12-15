@@ -13,9 +13,24 @@ import { BackupError, BackupTooNewError, readBackupContainer, unwrapBackupKey, t
 import { wipeAllState } from "../../src/security/vaultWipe.js";
 import { llamaEngine } from "../../src/inference/LlamaEngine.js";
 import { resetConversationState } from "../../src/agent/loop/toolRouter.js";
+import { takeSavePath } from "./savePathGrant.ts";
 import { closeSurgeryHandles, dirs, dismantleVaultForSurgery, handle, managedDbNamesFromBase, prefs, savePrefs, seatSurgeryOutcome, seatSurgeryOutcomeMemory, session, vaultExists } from "./services.ts";
 
 /** Registra estos canales; installServices() la llama en su sitio de siempre. */
+/**
+ * PS6: ¿abre esta contraseña la bóveda de la sesión abierta? La
+ * misma comprobación que la restauración y la rotación.
+ */
+async function vaultPasswordMatches(password: unknown): Promise<boolean> {
+  if (!session || typeof password !== "string" || password.length === 0) return false;
+  try {
+    const { dek } = await unlockVaultWith(dirs().vault, [new PasswordCustodyProvider(password)]);
+    return dek.equals(session.dek);
+  } catch {
+    return false;
+  }
+}
+
 export function registerBackupIpc(): void {
   // E11 (paso 4): la exportación de la conversación, solo
   // por acción expresa de la persona (R6). Tres gestos con
@@ -41,7 +56,7 @@ export function registerBackupIpc(): void {
   // bases gestionadas en un .nidbackup con su contraseña
   // de respaldo (distinta de la de la bóveda; el destino
   // lo eligió la persona en el diálogo de guardar).
-  handle("nido:backup-export", async (_e, args: { destPath: string; backupPassword: string }) => {
+  handle("nido:backup-export", async (_e, args: { destPath: string; backupPassword: string; vaultPassword: string }) => {
     if (!session) return { ok: false, reason: "locked" };
     if (typeof args?.destPath !== "string" || args.destPath.length === 0) {
       return { ok: false, reason: "no-dest" };
@@ -53,6 +68,12 @@ export function registerBackupIpc(): void {
     if (typeof args?.backupPassword !== "string" || [...args.backupPassword].length < MIN_PASSWORD_CHARS) {
       return { ok: false, reason: "backup-password-short" };
     }
+    // PS6: como el móvil, que pide desbloquear antes de exportar,
+    // sacar los datos de la máquina pide otra vez la contraseña
+    // de la bóveda.
+    if (!(await vaultPasswordMatches(args?.vaultPassword))) return { ok: false, reason: "reauth-failed" };
+    // PS3: solo una ruta elegida en el diálogo de guardar.
+    if (!takeSavePath(args.destPath)) return { ok: false, reason: "no-dest" };
     try {
       const manifest = await exportVaultBackup({
         dir: dirs().base,
@@ -78,11 +99,16 @@ export function registerBackupIpc(): void {
   // destino lo eligió la persona en el diálogo de guardar, y
   // la identidad viaja solo en la respuesta de este gesto,
   // para enseñarla una vez: el principal no la guarda.
-  handle("nido:memory-export", async (_e, args: { destPath: string }) => {
+  handle("nido:memory-export", async (_e, args: { destPath: string; vaultPassword: string }) => {
     if (!session) return { ok: false, reason: "locked" };
     if (typeof args?.destPath !== "string" || args.destPath.length === 0) {
       return { ok: false, reason: "no-dest" };
     }
+    // PS6: la clave de la memoria exportada se enseña una vez; como
+    // el móvil, pide antes la contraseña de la bóveda.
+    if (!(await vaultPasswordMatches(args?.vaultPassword))) return { ok: false, reason: "reauth-failed" };
+    // PS3: solo una ruta elegida en el diálogo de guardar.
+    if (!takeSavePath(args.destPath)) return { ok: false, reason: "no-dest" };
     try {
       const out = await exportPortableMemory({ destPath: args.destPath });
       return { ok: true, fileName: out.fileName, counts: out.counts, identity: out.identity };

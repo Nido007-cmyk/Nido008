@@ -128,6 +128,7 @@ vi.mock("./shell.ts", async () => {
 });
 
 import { installServices } from "./services.ts";
+import { grantSavePath } from "./savePathGrant.ts";
 import * as memoryStore from "../../src/agent/memory/memoryStore.js";
 import { PasswordCustodyProvider } from "../../src/security/keyVault.js";
 import { VaultSession } from "../../src/security/vaultSession.js";
@@ -209,9 +210,12 @@ describe("Superficies de bóveda · restaurar por la superficie (S-1)", () => {
     const created = await call<{ ok: boolean }>("nido:vault-create", { password: PASSWORD });
     expect(created.ok).toBe(true);
     await memoryStore.saveNote({ title: NOTA_A, body: "la nota que el respaldo guarda" });
+    // PS3: la ruta la concede el diálogo de guardar del principal.
+    grantSavePath(backupV2);
     const exp = await call<ExportReply>("nido:backup-export", {
       destPath: backupV2,
       backupPassword: BACKUP_PASSWORD,
+      vaultPassword: PASSWORD,
     });
     expect(exp.ok).toBe(true);
     expect(exp.entries).toContain("store/nido_memory.db");
@@ -227,9 +231,11 @@ describe("Superficies de bóveda · restaurar por la superficie (S-1)", () => {
     // cargas son las del propio exportador, ya
     // consolidadas, y la clave es la DEK viva de la bóveda.
     const backupV2b = path.join(fixtureDir, "respaldo-v2b.nidbackup");
+    grantSavePath(backupV2b);
     const exp2 = await call<ExportReply>("nido:backup-export", {
       destPath: backupV2b,
       backupPassword: BACKUP_PASSWORD,
+      vaultPassword: PASSWORD,
     });
     expect(exp2.ok).toBe(true);
     const vaultDir = path.join(harness.userData, "vault");
@@ -584,9 +590,11 @@ describe("Superficies de bóveda · restaurar por la superficie (S-1)", () => {
 
   it("cura 6 de la ronda 2 · guarda: ocho emoji sí cierran un respaldo que verifica", HEAVY, async () => {
     const dest = path.join(fixtureDir, "emoji8.nidbackup");
+    grantSavePath(dest);
     const r = await call<ExportReply>("nido:backup-export", {
       destPath: dest,
       backupPassword: "🔑🔑🔑🔑🔑🔑🔑🔑",
+      vaultPassword: PASSWORD,
     });
     expect(r.ok).toBe(true);
     const preview = await call<{ ok: boolean; version?: number }>("nido:backup-restore-preview", {
@@ -594,5 +602,32 @@ describe("Superficies de bóveda · restaurar por la superficie (S-1)", () => {
     });
     expect(preview.ok).toBe(true);
     expect(preview.version).toBe(3);
+  });
+
+  it("auditoría 2026-12-15 (PS3) · una ruta que no salió del diálogo de guardar no se escribe, y una concedida vale una vez", HEAVY, async () => {
+    const dest = path.join(fixtureDir, "sin-dialogo.nidbackup");
+    const r = await call<ExportReply>("nido:backup-export", {
+      destPath: dest,
+      backupPassword: BACKUP_PASSWORD,
+      vaultPassword: PASSWORD,
+    });
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe("no-dest");
+    // PS6: sin la contraseña de la bóveda tampoco, aunque la ruta sea buena.
+    const granted = path.join(fixtureDir, "sin-clave.nidbackup");
+    grantSavePath(granted);
+    const noKey = await call<ExportReply>("nido:backup-export", { destPath: granted, backupPassword: BACKUP_PASSWORD, vaultPassword: "otra-cosa-cualquiera" });
+    expect(noKey.ok).toBe(false);
+    expect(noKey.reason).toBe("reauth-failed");
+    expect(existsSync(granted)).toBe(false);
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe("no-dest");
+    expect(existsSync(dest)).toBe(false);
+    const once = path.join(fixtureDir, "una-vez.nidbackup");
+    grantSavePath(once);
+    expect((await call<ExportReply>("nido:backup-export", { destPath: once, backupPassword: BACKUP_PASSWORD, vaultPassword: PASSWORD })).ok).toBe(true);
+    const again = await call<ExportReply>("nido:backup-export", { destPath: once, backupPassword: BACKUP_PASSWORD, vaultPassword: PASSWORD });
+    expect(again.ok).toBe(false);
+    expect(again.reason).toBe("no-dest");
   });
 });

@@ -16,8 +16,10 @@ este repositorio.
   a ningún sitio.
 - Todo lo que creas con NIDO PC se queda en tu máquina, en una
   base local cifrada.
-- La app no abre puertos a la escucha y, después de tus propias
-  descargas, no usa red alguna.
+- Después de tus propias descargas, la app no usa internet en
+  absoluto. La única excepción, dentro de tu propia red, son los
+  Mensajes NIDO, y solo después de aceptar sus condiciones: mira
+  más abajo.
 
 ## Lo que se queda en tu máquina
 
@@ -35,7 +37,7 @@ bóveda.
 
 ## La única red que la app usa jamás
 
-Dos descargas, las dos iniciadas por ti y las dos verificadas
+Tres descargas, las tres iniciadas por ti y las tres verificadas
 contra una huella publicada antes de usar nada:
 
 1. **Modelos.** Cuando eliges descargar un modelo, la app lo trae
@@ -47,6 +49,37 @@ contra una huella publicada antes de usar nada:
    de las releases de este proyecto, con la misma regla: una
    descarga llana, una comprobación de huella y nada tuyo pegado
    a ella.
+3. **Modelos de voz.** Cuando los descargas en los ajustes de
+   voz, los modelos de voz se traen de las releases del
+   proyecto abierto sherpa-onnx en GitHub, con la misma regla:
+   cada archivo se comprueba contra su huella publicada antes de
+   usarlo.
+
+### De PC a PC (Wi-Fi local)
+
+Los Mensajes NIDO hablan con tus contactos emparejados directo
+por tu propia red local, nunca por internet. Nada de esto se pone
+en marcha hasta que abres Mensajes NIDO y aceptas sus
+condiciones. Desde entonces, mientras NIDO esté desbloqueado:
+
+- Espera a tus contactos en un puerto aleatorio de tu dirección
+  de la red local, y solo acepta conexiones de direcciones de la
+  red local, nunca de internet.
+- Se anuncia en esa red (DNS multidifusión, puerto 5353) con un
+  nombre aleatorio que cambia en cada arranque y un tipo de
+  servicio fijo: otros dispositivos de la misma red pueden ver
+  que hay un NIDO, pero no quién eres.
+- El saludo comprueba que el otro lado sea un contacto
+  emparejado; un desconocido se rechaza. Los mensajes se cifran
+  en tu máquina.
+- La primera vez, Windows puede preguntar si NIDO puede usar las
+  redes privadas; ese permiso es lo que deja que otro NIDO de tu
+  Wi-Fi te encuentre.
+
+Se detiene cuando NIDO se bloquea, y puedes detenerlo tú con el
+botón de Mensajes NIDO; vuelve a ponerse en marcha la próxima vez
+que desbloqueas NIDO. NIDO PC no usa Bluetooth. Cada conexión
+local también aparece en el registro de red.
 
 Cada alfa se publica en las Releases de este repositorio, y
 las actualizaciones siguen la misma regla que todo lo demás en
@@ -79,6 +112,17 @@ modelo en uso. No contiene conversaciones, notas, nombres ni
 documentos. Nada se envía: la app te enseña el texto entero, y
 solo sale de tu máquina si tú lo copias y lo pegas en un reporte
 de fallo.
+
+
+## Reportar respuestas
+
+Cada respuesta de la IA tiene un botón **Reportar**. Al pulsarlo
+se abre tu propia app de correo con un borrador dirigido al
+proyecto (la pregunta, la respuesta y la versión de la app). NIDO
+no lo envía: tú lo lees, lo editas y decides si lo mandas. Cuando
+el borrador se abre, la respuesta queda marcada como reportada en
+tu máquina; si no se abre ninguna app de correo, no se marca nada
+y puedes volver a intentarlo.
 
 ## Menores, cambios y preguntas
 

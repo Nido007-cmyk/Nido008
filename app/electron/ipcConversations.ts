@@ -79,8 +79,10 @@ export function registerConversationIpc(): void {
   // Reportar una respuesta (espejo del móvil, tanda 2 de su
   // cierre Play): la marca persistida y el borrador de correo.
   // La pieza pura valida y compone el array nuevo; el canal
-  // guarda primero — como el móvil, que pone la marca antes
-  // de intentar abrir el correo — y abre el borrador desde
+  // abre primero el borrador y solo si se abrió guarda la
+  // marca, como el móvil (openReportThenMark): sin app de
+  // correo no queda «Reportada» y se puede reintentar. Abre
+  // el borrador desde
   // el principal (el canal de enlaces externos del
   // renderizador tiene una lista cerrada https y un mailto:
   // no pasaría). La app no envía nada: la persona revisa el
@@ -93,8 +95,6 @@ export function registerConversationIpc(): void {
     const marked = markAnswerReported(conv, args?.turnIndex, new Date().toISOString());
     if (!marked.ok) return { ok: false, reason: marked.reason };
     if (marked.alreadyReported) return { ok: true, alreadyReported: true };
-    conv.turns = marked.turns;
-    await saveConversations();
     const turn = conv.turns[args.turnIndex];
     const mailto = buildAnswerReportMailto({
       question: questionBefore(conv.turns, args.turnIndex),
@@ -105,7 +105,15 @@ export function registerConversationIpc(): void {
     try {
       await shell.openExternal(mailto);
     } catch {
-      return { ok: false, reason: "no-mail", reported: true };
+      return { ok: false, reason: "no-mail", reported: false };
+    }
+    // Se recompone tras abrir: mientras el correo se abría la
+    // conversación pudo cambiar o bloquearse la bóveda.
+    if (!session) return { ok: true };
+    const again = markAnswerReported(conv, args.turnIndex, new Date().toISOString());
+    if (again.ok && !again.alreadyReported) {
+      conv.turns = again.turns;
+      await saveConversations();
     }
     return { ok: true };
   });
