@@ -9,7 +9,7 @@ import { CUSTODY_LADDER, MIN_PASSWORD_CHARS, PasswordCustodyProvider, readVaultB
 import { exportVaultBackup, inspectVaultBackup, previewRestoreOrphans, recoverVaultWithBackup, restoreVaultBackup } from "../../src/security/backupCaller.js";
 import { exportPortableMemory, importPortableMemory, previewPortableMemoryImport } from "../../src/security/memoryExportCaller.js";
 import { MemoryImportError } from "../../src/security/memoryExport.js";
-import { BackupError, BackupTooNewError, readBackupContainer, unwrapBackupKey, type BackupManifest } from "../../src/security/backup.js";
+import { BackupError, BackupFromPhoneError, BackupTooNewError, readBackupContainer, unwrapBackupKey, type BackupManifest } from "../../src/security/backup.js";
 import { wipeAllState } from "../../src/security/vaultWipe.js";
 import { llamaEngine } from "../../src/inference/LlamaEngine.js";
 import { resetConversationState } from "../../src/agent/loop/toolRouter.js";
@@ -231,6 +231,7 @@ export function registerBackupIpc(): void {
       return { ok: true, ...inspectVaultBackup(args.srcPath) };
     } catch (err) {
       if (err instanceof BackupTooNewError) return { ok: false, reason: "too-new" };
+      if (err instanceof BackupFromPhoneError) return { ok: false, reason: "from-phone" };
       if (err instanceof BackupError) return { ok: false, reason: "corrupt" };
       return { ok: false, reason: "unreadable" };
     }
@@ -289,6 +290,7 @@ export function registerBackupIpc(): void {
         }
       } catch (err) {
         if (err instanceof BackupTooNewError) return { ok: false, reason: "too-new" };
+        if (err instanceof BackupFromPhoneError) return { ok: false, reason: "from-phone" };
         if (err instanceof BackupError) return { ok: false, reason: "corrupt" };
         return { ok: false, reason: "unreadable" };
       }
@@ -394,6 +396,7 @@ export function registerBackupIpc(): void {
         };
       } catch (err) {
         if (err instanceof BackupTooNewError) return { ok: false, reason: "too-new" };
+        if (err instanceof BackupFromPhoneError) return { ok: false, reason: "from-phone" };
         if (err instanceof BackupError) return { ok: false, reason: "corrupt" };
         return { ok: false, reason: "unreadable" };
       }
@@ -449,6 +452,7 @@ export function registerBackupIpc(): void {
         manifest = readBackupContainer(args.srcPath).manifest as BackupManifest;
       } catch (err) {
         if (err instanceof BackupTooNewError) return { ok: false, reason: "too-new" };
+        if (err instanceof BackupFromPhoneError) return { ok: false, reason: "from-phone" };
         if (err instanceof BackupError) return { ok: false, reason: "corrupt" };
         return { ok: false, reason: "unreadable" };
       }

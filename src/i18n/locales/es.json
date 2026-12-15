@@ -1173,6 +1173,7 @@
     "vaultRestoreReauthFailed": "Esa contraseña no abre la bóveda: no se ha restaurado nada.",
     "vaultExportReauthFailed": "Esa contraseña no abre la bóveda: no se ha exportado nada.",
     "vaultRestoreTooNew": "Este respaldo es de una versión más nueva que esta app: no se restaura a ciegas.",
+    "vaultRestoreFromPhone": "Ese fichero es un respaldo de NIDO para el móvil: solo se restaura en el móvil, y no se ha tocado nada. Para traer tu memoria a esta computadora, expórtala en el móvil como memoria portable e impórtala aquí en Ajustes, en Seguridad.",
     "vaultRestoreCorrupt": "Ese fichero no es un respaldo válido o está dañado: no se ha tocado nada.",
     "vaultRestoreOrphans": "Este PC guarda bases que no vienen en el respaldo ({{names}}). Si restauras, quedarían ilegibles para siempre: inclúyelas en un respaldo nuevo o apártalas a mano antes de restaurar.",
     "vaultRestoreFailed": "El respaldo no se pudo restaurar: no se ha tocado nada.",

@@ -1173,6 +1173,7 @@
     "vaultRestoreReauthFailed": "That password does not open the vault: nothing has been restored.",
     "vaultExportReauthFailed": "That password does not open the vault: nothing has been exported.",
     "vaultRestoreTooNew": "This backup comes from a newer version than this app: it will not be restored blindly.",
+    "vaultRestoreFromPhone": "That file is a NIDO backup from a phone: it only restores on a phone, and nothing has been touched. To bring your memory to this computer, export it on the phone as portable memory and import it here in Settings, under Security.",
     "vaultRestoreCorrupt": "That file is not a valid backup or it is damaged: nothing has been touched.",
     "vaultRestoreOrphans": "This PC holds databases that are not in this backup ({{names}}). If you restore, they would become unreadable forever: include them in a new backup or move them aside by hand before restoring.",
     "vaultRestoreFailed": "The backup could not be restored: nothing has been touched.",

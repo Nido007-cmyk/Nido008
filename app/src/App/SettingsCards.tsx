@@ -697,6 +697,8 @@ export function VaultBackupCard({
         return P("vaultRestoreReauthFailed");
       case "too-new":
         return P("vaultRestoreTooNew");
+      case "from-phone":
+        return P("vaultRestoreFromPhone");
       case "orphans":
         return fill(P("vaultRestoreOrphans"), { names: (names ?? []).join(", ") });
       case "corrupt":

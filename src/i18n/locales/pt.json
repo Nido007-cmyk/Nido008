@@ -1173,6 +1173,7 @@
     "vaultRestoreReauthFailed": "Essa senha não abre o cofre: nada foi restaurado.",
     "vaultExportReauthFailed": "Essa senha não abre o cofre: nada foi exportado.",
     "vaultRestoreTooNew": "Esta cópia é de uma versão mais nova que este app: ela não será restaurada às cegas.",
+    "vaultRestoreFromPhone": "Esse arquivo é uma cópia do NIDO de um celular: ela só é restaurada no celular, e nada foi alterado. Para trazer sua memória para este computador, exporte-a no celular como memória portátil e importe-a aqui em Ajustes, em Segurança.",
     "vaultRestoreCorrupt": "Esse arquivo não é uma cópia válida ou está danificado: nada foi alterado.",
     "vaultRestoreOrphans": "Este computador guarda bases que não estão na cópia ({{names}}). Se você restaurar, elas ficarão ilegíveis para sempre: inclua-as em uma cópia nova ou separe-as à mão antes de restaurar.",
     "vaultRestoreFailed": "Não foi possível restaurar a cópia: nada foi alterado.",
