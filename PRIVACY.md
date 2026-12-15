@@ -14,8 +14,9 @@ here can be verified in this repository.
 - No telemetry, no analytics, no crash reporting sent anywhere.
 - Everything you create with NIDO PC stays on your machine, in an
   encrypted local database.
-- The app opens no listening ports and, after your own downloads,
-  uses no network at all.
+- After your own downloads, the app uses no internet at all. The
+  one exception on your own network is NIDO messages, and only
+  after you accept its terms: see below.
 
 ## What stays on your machine
 
@@ -32,7 +33,7 @@ create your vault.
 
 ## The only network the app ever uses
 
-Two downloads, both started by you and both verified against a
+Three downloads, all started by you and all verified against a
 published hash before anything is used:
 
 1. **Models.** When you choose to download a model, the app
@@ -43,6 +44,35 @@ published hash before anything is used:
 2. **Knowledge packs.** The official packs are fetched from the
    project's releases, under the same rule: a plain download, a
    hash check, nothing about you attached.
+3. **Voice models.** When you download them in the voice
+   settings, the speech models are fetched from the releases of the
+   open-source sherpa-onnx project on GitHub, under the same rule:
+   every file is checked against its published hash before use.
+
+### PC to PC (local Wi-Fi)
+
+NIDO messages talk to your paired contacts directly over your
+own local network, never over the internet. Nothing of this runs
+until you open NIDO messages and accept its terms. From then on,
+while NIDO is unlocked:
+
+- It listens for your contacts on a random port of your local
+  network address, and only accepts connections from local
+  network addresses, never from the internet.
+- It announces itself on that network (multicast DNS, port 5353)
+  with a random name that changes on every start and a fixed
+  service type, so other devices on the same network can see
+  that a NIDO is there, but not who you are.
+- The handshake checks that the other side is a paired contact;
+  a stranger is rejected. Messages are encrypted on your machine.
+- The first time, Windows may ask whether NIDO can use private
+  networks; that permission is what lets another NIDO on your
+  Wi-Fi find you.
+
+It stops when NIDO locks, and you can stop it yourself with the
+button in NIDO messages; it starts again the next time you unlock
+NIDO. NIDO PC does not use Bluetooth. Every local connection also
+appears in the network log.
 
 Every alpha is published in this repository's Releases, and
 updates follow the same rule as everything else in this app:
@@ -73,6 +103,15 @@ model in use. It contains no conversations, notes, names or
 documents. Nothing is sent: the app shows you the whole text, and
 it only leaves your machine if you copy it and paste it into a
 bug report yourself.
+
+## Reporting answers
+
+Every AI answer has a **Report** button. Clicking it opens your
+own email app with a draft addressed to the project (the
+question, the answer and the app version). NIDO does not send it:
+you read it, edit it and decide whether to send it. Once the
+draft opens, the answer is marked as reported on your machine; if
+no email app opens, nothing is marked and you can try again.
 
 ## Children, changes and questions
 

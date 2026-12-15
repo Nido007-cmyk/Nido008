@@ -126,9 +126,11 @@ You can also build NIDO PC from source; see
 ## Privacy and security
 
 - Everything runs on your machine. After the downloads you
-  approve (models and knowledge packs, each verified by its
-  hash), the app needs no network and opens no listening
-  ports.
+  approve (models, voice models and knowledge packs, each
+  verified by its hash), the app needs no internet. The only
+  listening port is NIDO messages on your local network, and
+  only after you accept its terms (details in
+  [PRIVACY.md](PRIVACY.md)).
 - No accounts, no telemetry, no analytics, nothing phones home.
 - Your data is stored encrypted. Lose the password and the
   data is gone: there is no recovery, by design.

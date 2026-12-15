@@ -251,8 +251,15 @@ export const PERMISSION_ALLOWLIST: ReadonlySet<string> = new Set(["media"]);
 
 function installPermissionHandlers() {
     session.defaultSession.setPermissionRequestHandler(
-        (_webContents, permission, callback, details) => {
+        (webContents, permission, callback, details) => {
             if (!PERMISSION_ALLOWLIST.has(permission)) {
+                callback(false);
+                return;
+            }
+            // Auditoría 2026-12-15 (PS9): el micrófono solo para la
+            // página de la casa, nunca para otro origen que acabe
+            // dentro de una vista.
+            if (!isAppUrl(details?.requestingUrl || webContents?.getURL() || "")) {
                 callback(false);
                 return;
             }
@@ -277,7 +284,8 @@ function installPermissionHandlers() {
             callback(true);
         });
     session.defaultSession.setPermissionCheckHandler(
-        (_webContents, permission) => PERMISSION_ALLOWLIST.has(permission));
+        (webContents, permission) =>
+            PERMISSION_ALLOWLIST.has(permission) && webContents !== null && isAppUrl(webContents.getURL()));
 }
 
 // Ronda 17 (cura H-4 de la caza post-E12): la guarda de
