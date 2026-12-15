@@ -52,6 +52,9 @@ export const ATTACHMENT_MATERIAL_CAP = 24_000;
  * borró. Exportada para la batería, como la casa
  * exporta sus interiores.
  */
+/** Sesión en memoria (sin «persist:») solo para imprimir. */
+export const PRESS_PARTITION = "nido-press";
+
 /**
  * Press: la construcción del PDF. Una ventana fuera de
  * pantalla con las preferencias seguras de la carcasa
@@ -66,15 +69,25 @@ export async function buildPressPdf(
   html: string,
   printOptions: Parameters<Electron.WebContents["printToPDF"]>[0],
 ): Promise<Buffer> {
+  // Auditoría 2026-12-15 (PS8): el documento es de la persona y
+  // puede traer HTML ajeno. La ventana de imprimir no ejecuta
+  // JavaScript y vive en una sesión en memoria propia que cancela
+  // toda petición que no sea el propio documento (data:), así que
+  // una imagen o un estilo remotos no pueden llamar a la red.
   const win = new BrowserWindow({
     show: false,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      javascript: false,
+      partition: PRESS_PARTITION,
     },
   });
   try {
+    win.webContents.session.webRequest.onBeforeRequest((details, callback) => {
+      callback({ cancel: !details.url.startsWith("data:") });
+    });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (e) => e.preventDefault());
     await win.loadURL(
@@ -150,12 +163,13 @@ export async function composeTurnMaterial(
         typeof att.path === "string" && att.path.length > 0 ? att.path : null;
       if (!filePath && typeof att.dataBase64 === "string" && att.dataBase64.length > 0) {
         const dir = path.join(app.getPath("userData"), "paste-tmp");
-        await mkdir(dir, { recursive: true });
+        // PS12: los temporales solo para esta cuenta del sistema.
+        await mkdir(dir, { recursive: true, mode: 0o700 });
         tmpPath = path.join(
           dir,
           `pegado-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
         );
-        await writeFile(tmpPath, Buffer.from(att.dataBase64, "base64"));
+        await writeFile(tmpPath, Buffer.from(att.dataBase64, "base64"), { mode: 0o600 });
         filePath = tmpPath;
       }
       if (filePath) {

@@ -315,6 +315,8 @@ export interface PortableMemoryCounts {
  * la fusión nunca borra ni sustituye. */
 export function VaultMemoryCard({ P }: { P: (k: string) => string }) {
   const [busy, setBusy] = useState<"export" | "preview" | "import" | null>(null);
+  // PS6: la contraseña de la bóveda, otra vez, antes de exportar.
+  const [memoryVaultPassword, setMemoryVaultPassword] = useState("");
   const [exported, setExported] = useState<{
     fileName: string;
     identity: string;
@@ -342,6 +344,8 @@ export function VaultMemoryCard({ P }: { P: (k: string) => string }) {
         return P("vaultMemoryLocked");
       case "no-dest":
         return P("vaultMemoryNoDest");
+      case "reauth-failed":
+        return P("vaultExportReauthFailed");
       case "export-failed":
         return P("vaultMemoryExportFailed");
       case "read-failed":
@@ -382,7 +386,8 @@ export function VaultMemoryCard({ P }: { P: (k: string) => string }) {
       const name = `nido-memory-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}.json.age`;
       const d = await window.nido.exportSaveDialog({ defaultName: name });
       if (!d.ok || !d.path) return; // cancelado: no se escribe nada
-      const r = await window.nido.memoryExport({ destPath: d.path });
+      const r = await window.nido.memoryExport({ destPath: d.path, vaultPassword: memoryVaultPassword });
+      setMemoryVaultPassword("");
       if (r.ok && r.identity && r.counts) {
         setExported({ fileName: r.fileName ?? name, identity: r.identity, counts: r.counts });
       } else {
@@ -472,7 +477,17 @@ export function VaultMemoryCard({ P }: { P: (k: string) => string }) {
       <p>{P("vaultMemoryScope")}</p>
       <h3>{P("vaultMemoryExportTitle")}</h3>
       <p>{P("vaultMemoryExportBody")}</p>
-      <Button label={busy === "export" ? P("vaultMemoryExporting") : P("vaultMemoryExport")} icon="download" variant="secondary" disabled={busy != null} onClick={() => void doExport()} />
+      <div className="field">
+        <label htmlFor="vault-memory-export-password">{P("vaultRotatePassword")}</label>
+        <input
+          id="vault-memory-export-password"
+          type="password"
+          value={memoryVaultPassword}
+          onChange={(e) => setMemoryVaultPassword(e.target.value)}
+          autoComplete="current-password"
+        />
+      </div>
+      <Button label={busy === "export" ? P("vaultMemoryExporting") : P("vaultMemoryExport")} icon="download" variant="secondary" disabled={busy != null || memoryVaultPassword.length === 0} onClick={() => void doExport()} />
       {exportNote && <p>{exportNote}</p>}
       {exported && (
         <>
@@ -559,6 +574,8 @@ export function VaultBackupCard({
   } | null;
 }) {
   const [backupPassword, setBackupPassword] = useState("");
+  // PS6: la contraseña de la bóveda, otra vez, antes de exportar.
+  const [backupVaultPassword, setBackupVaultPassword] = useState("");
   const [backupNote, setBackupNote] = useState<string | null>(null);
   const [rotatePassword, setRotatePassword] = useState("");
   const [rotateConfirm, setRotateConfirm] = useState(false);
@@ -581,6 +598,8 @@ export function VaultBackupCard({
         return P("vaultBackupNoDest");
       case "backup-password-short":
         return P("vaultBackupPasswordShort");
+      case "reauth-failed":
+        return P("vaultExportReauthFailed");
       case "backup-failed":
       default:
         return P("vaultBackupFailed");
@@ -605,7 +624,9 @@ export function VaultBackupCard({
       const r = await window.nido.backupExport({
         destPath: d.path,
         backupPassword,
+        vaultPassword: backupVaultPassword,
       });
+      setBackupVaultPassword("");
       if (r.ok) {
         setBackupPassword("");
         setBackupNote(fill(P("vaultBackupDone"), { path: d.path }));
@@ -781,7 +802,17 @@ export function VaultBackupCard({
           autoComplete="new-password"
         />
       </div>
-      <Button label={busy === "export" ? P("vaultBackupExporting") : P("vaultBackupExport")} icon="backup" variant="secondary" disabled={busy != null} onClick={() => void doExport()} />
+      <div className="field">
+        <label htmlFor="vault-backup-vault-password">{P("vaultRotatePassword")}</label>
+        <input
+          id="vault-backup-vault-password"
+          type="password"
+          value={backupVaultPassword}
+          onChange={(e) => setBackupVaultPassword(e.target.value)}
+          autoComplete="current-password"
+        />
+      </div>
+      <Button label={busy === "export" ? P("vaultBackupExporting") : P("vaultBackupExport")} icon="backup" variant="secondary" disabled={busy != null || backupVaultPassword.length === 0} onClick={() => void doExport()} />
       {backupNote && <p>{backupNote}</p>}
       <h3>{P("vaultRotateTitle")}</h3>
       <p>{P("vaultRotateBody")}</p>
