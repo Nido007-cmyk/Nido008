@@ -6,8 +6,8 @@
     "versionBadge": "v{{version}} • {{build}}",
     "licensesTitle": "Licencias",
     "licensesBody": "La licencia de NIDO, de cada modelo de IA, del texto de Wikipedia que trae y de las bibliotecas con las que está hecho.",
-    "noticesTitle": "Avisos en este ordenador",
-    "noticesBody": "En un PC, NIDO avisa a su hora mientras está abierto; si queda residente en la bandeja, también con la ventana cerrada. Un ordenador apagado o suspendido no puede avisar: al volver, NIDO te enseña lo que venció mientras tanto, diciendo que va tarde. Con la bóveda bloqueada, el aviso del sistema va en genérico y el texto te espera al desbloquear.",
+    "noticesTitle": "Avisos en esta computadora",
+    "noticesBody": "En un PC, NIDO avisa a su hora mientras está abierto; si queda residente en la bandeja, también con la ventana cerrada. Una computadora apagada o suspendida no puede avisar: al volver, NIDO te enseña lo que venció mientras tanto, diciendo que va tarde. Con la bóveda bloqueada, el aviso del sistema va en genérico y el texto te espera al desbloquear.",
     "developmentTitle": "Desarrollo de NIDO",
     "developmentBody": "NIDO es un proyecto gratuito e independiente. Su desarrollo y mantenimiento se sostienen sin publicidad, sin cuentas y sin funciones de pago. Para quienes han preguntado cómo contribuir, el proyecto dispone de estas direcciones para aportaciones voluntarias en USDC o en otros tokens compatibles. Una aportación no otorga ventajas, no desbloquea funciones y no crea una cuenta. Las aportaciones se realizan desde la billetera de cada persona; NIDO no procesa pagos ni verifica transacciones dentro de la aplicación. Envía únicamente a través de la red indicada: una transferencia enviada por la red incorrecta puede perderse de forma permanente.",
     "developmentSolanaLabel": "USDC u otro token compatible · Solana",
@@ -575,7 +575,7 @@
               "Crea la tarea con su nombre, lo que debe hacer, la hora y los días de la semana.",
               "A su hora, la tarea corre sola y su resultado queda en la tarjeta, con la última vez y si salió bien.",
               "Si a su hora NIDO estaba cerrado, la tarea corre cuando lo abras; si NIDO queda residente en la bandeja, te avisa a su hora.",
-              "Esa residencia se enciende en Ajustes, en la misma zona de Avisos: «Quedarse en segundo plano» deja a NIDO en la bandeja al cerrar la ventana, y «Abrir al encender el ordenador» lo arranca con el sistema, para que esté listo a su hora."
+              "Esa residencia se enciende en Ajustes, en la misma zona de Avisos: «Quedarse en segundo plano» deja a NIDO en la bandeja al cerrar la ventana, y «Abrir al encender la computadora» lo arranca con el sistema, para que esté listo a su hora."
             ],
             "examples": [],
             "tip": "Pausar una tarea no la borra: apágala con su interruptor y vuelve a encenderla cuando quieras. Su historial se queda en la tarjeta."
@@ -1655,8 +1655,8 @@
     "residentTitle": "Quedarse en segundo plano",
     "residentBody": "Encendido: cerrar la ventana no cierra NIDO. Se queda en la bandeja del sistema y te avisa a tu hora aunque la ventana esté cerrada. Desde la bandeja puedes salir del todo cuando quieras.",
     "residentUndecided": "Todavía no lo has decidido: la tarjeta de la vista Agenda te lo pregunta cuando tengas avisos programados.",
-    "autostartTitle": "Abrir al encender el ordenador",
-    "autostartBody": "NIDO se abre solo cuando entras en tu ordenador, para que tus avisos estén vivos desde el principio del día.",
+    "autostartTitle": "Abrir al encender la computadora",
+    "autostartBody": "NIDO se abre solo cuando entras en tu computadora, para que tus avisos estén vivos desde el principio del día.",
     "custodyTitle": "Dónde se guardan las horas de tus avisos",
     "custodyBody": "Las horas (nunca el contenido) se guardan cifradas con la custodia del sistema: {backend}.",
     "custodyUnavailable": "El cifrado del sistema no está disponible en este equipo: las horas se quedan solo en tu base cifrada y se reconstruyen al abrir NIDO.",
@@ -1823,7 +1823,16 @@
     "retryAction": "Reintentar",
     "sendAgainAction": "Enviar de nuevo",
     "retryNotice": "Reintentando la entrega del mensaje…",
-    "sendAgainNotice": "Enviando como mensaje nuevo…"
+    "sendAgainNotice": "Enviando como mensaje nuevo…",
+    "report": "Denunciar",
+    "reportDone": "Denunciado",
+    "reportContact": "Denunciar a {{name}}",
+    "reportTitle": "¿Denunciar a {{name}}?",
+    "reportConfirm": "Se abrirá tu correo con un borrador para que lo revises y lo envíes si quieres, y la denuncia quedará guardada en este equipo. El borrador no incluye tus mensajes: solo el nombre del contacto y el principio de su huella pública.",
+    "reported": "Denuncia guardada. Revisa el borrador en tu correo.",
+    "reportedAlready": "Ya denunciaste a {{name}} en este equipo.",
+    "reportFailed": "No se pudo guardar la denuncia. Inténtalo de nuevo.",
+    "reportNoMail": "No hay app de correo. Escribe a arsrs91@gmail.com para denunciarlo."
   },
   "p2p": {
     "serviceTitle": "Mensajes NIDO",

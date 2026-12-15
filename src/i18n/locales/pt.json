@@ -1823,7 +1823,16 @@
     "retryAction": "Tentar novamente",
     "sendAgainAction": "Enviar novamente",
     "retryNotice": "Tentando a entrega da mensagem novamente…",
-    "sendAgainNotice": "Enviando como nova mensagem…"
+    "sendAgainNotice": "Enviando como nova mensagem…",
+    "report": "Denunciar",
+    "reportDone": "Denunciado",
+    "reportContact": "Denunciar {{name}}",
+    "reportTitle": "Denunciar {{name}}?",
+    "reportConfirm": "Seu app de e-mail abrirá com um rascunho para você revisar e enviar se quiser, e a denúncia ficará salva neste computador. O rascunho não inclui suas mensagens: apenas o nome do contato e o início da impressão digital pública dele.",
+    "reported": "Denúncia salva. Revise o rascunho no seu e-mail.",
+    "reportedAlready": "Você já denunciou {{name}} neste computador.",
+    "reportFailed": "Não foi possível salvar a denúncia. Tente de novo.",
+    "reportNoMail": "Nenhum app de e-mail encontrado. Escreva para arsrs91@gmail.com para denunciar."
   },
   "p2p": {
     "serviceTitle": "Mensagens NIDO",

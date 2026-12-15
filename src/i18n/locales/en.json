@@ -1823,7 +1823,16 @@
     "retryAction": "Retry",
     "sendAgainAction": "Send again",
     "retryNotice": "Retrying delivery of the message…",
-    "sendAgainNotice": "Sending as a new message…"
+    "sendAgainNotice": "Sending as a new message…",
+    "report": "Report",
+    "reportDone": "Reported",
+    "reportContact": "Report {{name}}",
+    "reportTitle": "Report {{name}}?",
+    "reportConfirm": "Your email app will open with a draft for you to review and send if you want, and the report will be saved on this computer. The draft does not include your messages: only the contact's name and the start of their public fingerprint.",
+    "reported": "Report saved. Review the draft in your email app.",
+    "reportedAlready": "You already reported {{name}} on this computer.",
+    "reportFailed": "The report could not be saved. Try again.",
+    "reportNoMail": "No email app found. Write to arsrs91@gmail.com to report it."
   },
   "p2p": {
     "serviceTitle": "NIDO messages",

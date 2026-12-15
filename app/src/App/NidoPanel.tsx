@@ -43,6 +43,8 @@ export interface NidoContactRow {
   blocked: boolean;
   fingerprint: string;
   online: boolean;
+  /** Ya denunciado en este equipo (PA20). */
+  reported?: boolean;
 }
 
 export interface NidoPanelState {
@@ -92,6 +94,7 @@ export interface NidoPanelBridge {
   p2pConnect(alias: string): Promise<Reply>;
   p2pBlock(pkHex: string, blocked: boolean): Promise<Reply>;
   p2pDelete(pkHex: string): Promise<Reply>;
+  p2pReport(pkHex: string): Promise<Reply & { already?: boolean }>;
   onP2PEvent(cb: (payload: unknown) => void): () => void;
   copyText(text: string): Promise<unknown>;
 }
@@ -137,6 +140,7 @@ type Pending =
   | { kind: "verify"; contact: NidoContactRow }
   | { kind: "block"; contact: NidoContactRow }
   | { kind: "delete"; contact: NidoContactRow }
+  | { kind: "report"; contact: NidoContactRow }
   | null;
 
 export function NidoPanel({ strings, bridge }: { strings: Strings; bridge: NidoPanelBridge | undefined }) {
@@ -423,6 +427,20 @@ export function NidoPanel({ strings, bridge }: { strings: Strings; bridge: NidoP
                       ariaLabel={fill(N(c.blocked ? "unblockContact" : "blockContact"), { name: c.name })}
                       onClick={() => setPending({ kind: "block", contact: c })}
                     />
+                    {/* PA20 (paridad con el móvil): denunciar al contacto. */}
+                    <Button
+                      label={N(c.reported ? "reportDone" : "report")}
+                      icon="warning"
+                      variant="secondary"
+                      ariaLabel={fill(N("reportContact"), { name: c.name })}
+                      onClick={() => {
+                        if (c.reported) {
+                          setNotice(fill(N("reportedAlready"), { name: c.name }));
+                          return;
+                        }
+                        setPending({ kind: "report", contact: c });
+                      }}
+                    />
                     <Button
                       label={P("delete")}
                       icon="delete"
@@ -462,6 +480,12 @@ export function NidoPanel({ strings, bridge }: { strings: Strings; bridge: NidoP
                           ? fill(N(blocking ? "blocked" : "unblocked"), { name: p.contact.name })
                           : N("blockFailed"),
                       );
+                    } else if (p.kind === "report") {
+                      const r = await bridge.p2pReport(p.contact.pkHex).catch(() => null);
+                      if (r?.ok && r.already) setNotice(fill(N("reportedAlready"), { name: p.contact.name }));
+                      else if (r?.ok) setNotice(N("reported"), "check");
+                      else if (r?.reason === "no-mail") setNotice(N("reportNoMail"), "warning");
+                      else setNotice(N("reportFailed"), "warning");
                     } else {
                       const r = await bridge.p2pDelete(p.contact.pkHex).catch(() => null);
                       setNotice(
@@ -685,6 +709,10 @@ function PendingDialog({
     body = N(blocking ? "blockConfirm" : "unblockConfirm");
     confirm = N(blocking ? "block" : "unblock");
     danger = blocking;
+  } else if (pending.kind === "report") {
+    title = fill(N("reportTitle"), { name });
+    body = N("reportConfirm");
+    confirm = N("report");
   } else {
     title = fill(N("deleteContactTitle"), { name });
     body = N("deleteContactConfirm");

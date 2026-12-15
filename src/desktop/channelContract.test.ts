@@ -203,7 +203,9 @@ describe("IPC channel contract census (tanda 14)", () => {
     // p2p-pair, p2p-verify, p2p-conversation, p2p-send,
     // p2p-connect, p2p-block y p2p-delete) y un evento
     // (nido:p2p-event) (98/98).
-    expect(invoked.size).toBe(98);
+    // Re-firmado en la auditoría 2026-12-15 (PA20): denunciar a
+    // un contacto añade nido:p2p-report, como el móvil (99/99).
+    expect(invoked.size).toBe(99);
     expect(sent).toEqual(new Set(["nido:confirm-response", "nido:voice-dictation-audio"]));
     // Re-firmado en E8 (paso 6): el clic de la notificación
     // del sistema y las acciones de la bandeja emiten
@@ -363,7 +365,9 @@ describe("IPC channel contract census (tanda 14)", () => {
     // 100 → 112 en A-1 (Mensajes NIDO reales en PC): los
     // once miembros p2p* del panel NIDO y su oyente
     // onP2PEvent.
-    expect(exposed.size).toBe(112);
+    // 112 → 113 en la auditoría 2026-12-15 (PA20): p2pReport,
+    // denunciar a un contacto, como el móvil.
+    expect(exposed.size).toBe(113);
     expect([...typed].sort()).toEqual([...exposed].sort());
   });
 
@@ -410,8 +414,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // reporte de una respuesta, invocado y manejado.
     // A-1 (Mensajes NIDO reales en PC) lo deja en 98:
     // los once canales nido:p2p-* del panel NIDO.
-    expect(invoked.size).toBe(98);
-    expect(handled.size).toBe(98);
+    // La auditoría 2026-12-15 (PA20) lo deja en 99:
+    // nido:p2p-report, denunciar a un contacto.
+    expect(invoked.size).toBe(99);
+    expect(handled.size).toBe(99);
   });
 
   it("services install before the shell boots (R-2)", () => {
