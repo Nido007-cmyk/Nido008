@@ -144,6 +144,7 @@ import { buildEvidenceCard, servedSourceIndex, type EvidenceCardData } from "../
 import { verifyGroundedAnswer, type GroundingChunk, type GroundingResult } from "../rag/grounding.js";
 import { answerFromGuide, answerFromGuideKey, coherenceSubstitute, type GuideAnswer } from "../rag/guideAnswerRun.js";
 import { guideAnswerProvenance } from "../rag/guideAnswer.js";
+import { findDateConflicts, findNumberConflicts, type NumberConflict } from "../rag/sourceCheck.js";
 import type { SentenceProvenance } from "../rag/provenance.js";
 import {
   composeFactsAnswer,
@@ -404,6 +405,15 @@ export interface TurnResult {
    * sin insignia, nunca una insignia inventada.
    */
   provenance?: SentenceProvenance[];
+  /**
+   * Auditoría 2026-12-15 (paridad con el móvil, programa bounty,
+   * tanda 8): la caja de comprobación de fuentes. Solo en la ruta
+   * «unverified», donde ninguna otra puerta juzgó las cifras ni
+   * las fechas contra las fuentes: hasta dos frases de la fuente
+   * que contradicen una cifra o una fecha de la respuesta servida.
+   * Ausente cuando no hay ninguna.
+   */
+  numberConflicts?: NumberConflict[];
   /** ¿El modelo de generación quedó residente al cerrar el turno? */
   generationModelResident: boolean;
   /** ¿El turno cargó el modelo de generación (no residía al abrir)? */
@@ -1459,9 +1469,21 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         ? judge.sentences
         : undefined;
 
+  // La caja de comprobación de fuentes, como el móvil: sobre el
+  // texto que se sirve, solo si el juez lo dejó sin verificar y
+  // hay fuentes; las cifras van primero y el tope es de dos notas.
+  const numberConflicts =
+    !coherence && !substituted && judge?.status === "unverified" && sources.length > 0
+      ? [
+          ...findNumberConflicts(servedText, sources),
+          ...findDateConflicts(servedText, sources, input.now ?? new Date()),
+        ].slice(0, 2)
+      : [];
+
   return finish({
     text: coherence ? coherence.text : servedText,
     route: coherence ? "guide-coherence" : substituted ? "model-safe-substituted" : "model",
+    numberConflicts: numberConflicts.length > 0 ? numberConflicts : undefined,
     sources: coherence ? coherence.chunks : sources,
     evidence,
     judgeMode: judge?.judgeMode,

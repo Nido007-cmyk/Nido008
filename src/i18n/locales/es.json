@@ -1056,6 +1056,7 @@
     "editAnswer": "Editar respuesta",
     "editAnswerSave": "Guardar",
     "editAnswerCancel": "Cancelar",
+    "numberConflict": "Una cifra de la respuesta no coincide con la fuente, que dice: «{{source}}»",
     "answerEdited": "Editada",
     "reportAnswer": "Reportar",
     "reportAnswerDone": "Reportada",
