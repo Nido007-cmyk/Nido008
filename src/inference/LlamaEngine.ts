@@ -243,6 +243,15 @@ class LlamaEngineFacade {
     return this.model !== null && this.context !== null;
   }
 
+  /**
+   * ¿Hay alguna generación corriendo o encolada? La pregunta
+   * sobre una foto la mira antes de pedir memoria: si el chat
+   * está escribiendo, no se descarga el modelo bajo sus pies.
+   */
+  get isGenerating(): boolean {
+    return this.generationsInLine > 0 || this.inFlight !== null;
+  }
+
   getModelInfo(): FacadeModelInfo | null {
     if (!this.isLoaded || this.loadedFilename === null) return null;
     return { filename: this.loadedFilename, nCtx: this.contextSize };
