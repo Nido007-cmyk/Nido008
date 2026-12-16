@@ -201,6 +201,30 @@ describe("la llamada", () => {
     client.close();
   });
 
+  it("un carácter partido entre dos trozos del pipe llega entero, sin U+FFFD (C-2)", async () => {
+    const texto = "respuesta con ñ, con 中文 y con un emoji 😀 al final";
+    const { client } = await connectFake(
+      standard((m, s) => {
+        if (m.method !== "tools/call") return false;
+        const line = Buffer.from(
+          `${JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: texto }] } })}\n`,
+          "utf8",
+        );
+        // El corte cae dentro de los cuatro bytes del emoji (0xF0 es
+        // su primer byte): ninguna de las dos mitades se puede
+        // decodificar sola sin perder el carácter.
+        const cut = line.indexOf(0xf0) + 2;
+        s.stdout.emit("data", line.subarray(0, cut));
+        s.stdout.emit("data", line.subarray(cut));
+        return true;
+      }),
+    );
+    const r = await client.callTool("eco", {});
+    expect(r.text).toBe(texto);
+    expect(r.text).not.toContain("�");
+    client.close();
+  });
+
   it("sin texto, usa el contenido estructurado; isError llega tal cual", async () => {
     const { client } = await connectFake(
       standard((m, s) => {

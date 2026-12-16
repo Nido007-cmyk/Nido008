@@ -222,10 +222,18 @@ export async function connectMcp(launch: McpLaunch, opts: McpClientOptions): Pro
     }
   };
 
+  // Un decodificador con memoria entre trozos (hallazgo C-2 de la
+  // caza de errores del 2026-12-16): los trozos del pipe cortan
+  // donde cortan, y un carácter de varios bytes partido entre dos
+  // trozos salía como U+FFFD en cada mitad al decodificar trozo a
+  // trozo. Con { stream: true } la mitad partida se guarda y se
+  // recompone al llegar la otra. La cuenta del búfer mide los
+  // bytes que llegaron, no la cadena ya decodificada.
+  const decoder = new TextDecoder("utf-8");
   proc.stdout.on("data", (chunk) => {
-    const s = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+    const s = typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
     buffer += s;
-    bufferBytes += Buffer.byteLength(s);
+    bufferBytes += typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.length;
     let nl: number;
     while ((nl = buffer.indexOf("\n")) !== -1) {
       const line = buffer.slice(0, nl).trim();
