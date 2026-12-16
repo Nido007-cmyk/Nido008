@@ -69,6 +69,8 @@ interface Settings {
   routingPreset?: RoutingPreset;
   modelRoleAssignments?: Partial<Record<ModelRole, string>>;
   adaptiveRoutingEnabled?: boolean;
+  /** Decodificación especulativa (src/inference/speculative.ts); apagada por defecto. */
+  speculativeEnabled?: boolean;
   /** Herramientas del agente que el usuario apagó. */
   disabledTools?: string[];
   /**
@@ -1310,6 +1312,26 @@ export async function getAdaptiveRoutingEnabled(): Promise<boolean> {
 export async function setAdaptiveRoutingEnabled(enabled: boolean): Promise<void> {
   return mutateSettings((s) => {
     s.adaptiveRoutingEnabled = enabled;
+  });
+}
+
+/**
+ * Decodificación especulativa (src/inference/speculative.ts), la
+ * forma del móvil (speculativeEnabled de la 0.1.127): apagada por
+ * defecto y experimental. Encendida, la próxima carga de un
+ * modelo con pareja medida lleva su borrador si la máquina tiene
+ * 8 GiB o más, el borrador está descargado y los dos caben sin
+ * quitar contexto. Un valor que no sea booleano cuenta como
+ * apagado.
+ */
+export async function getSpeculativeEnabled(): Promise<boolean> {
+  const s = await readSettings();
+  return boolOr(s.speculativeEnabled, false);
+}
+
+export async function setSpeculativeEnabled(enabled: boolean): Promise<void> {
+  return mutateSettings((s) => {
+    s.speculativeEnabled = enabled;
   });
 }
 

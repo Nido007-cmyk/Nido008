@@ -206,7 +206,12 @@ describe("tanda del rojo · paso 3 · el freno selectivo y la segunda letra (CM-
     // Nota de sucesión (2026-12-16, visión en PC): la sección de
     // Modelos para preguntar sobre fotos (roleVision, photoTitle,
     // photoNote, photoLanguages, photoProjectorFor, ×3) lo deja en 574.
-    expect(counts[0]).toBe(574);
+    // Nota de sucesión (2026-12-16, decodificación especulativa en PC):
+    // el ajuste del borrador en el grupo Motor (evalSpeculativeActive,
+    // evalSpeculativeEffect, evalSpeculativeLabel, evalSpeculativePair,
+    // evalSpeculativePairs, evalSpeculativeStats, ×3) lo deja en 580
+    // (574 de la visión más estas 6).
+    expect(counts[0]).toBe(580);
     expect(counts[1]).toBe(counts[0]);
     expect(counts[2]).toBe(counts[0]);
   });

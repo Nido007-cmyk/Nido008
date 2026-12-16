@@ -7,9 +7,12 @@ import { freemem, totalmem } from "node:os";
 import { noticeAgendaCustody } from "./noticeRuntime.ts";
 import { autostartEnabledNow, osNotificationsSupported } from "./noticeShell.ts";
 import { osNotificationSinkRegistered } from "../../src/notify/notifications.js";
+import { llamaEngine } from "../../src/inference/LlamaEngine.js";
+import { speculativeOffered, speculativePairNames } from "../../src/inference/speculative.js";
+import { DESKTOP_CATALOG } from "../../src/core/catalog.js";
 import { initializeVault, PasswordCustodyProvider, VaultBlobError } from "../../src/security/keyVault.js";
 import { VaultSession } from "../../src/security/vaultSession.js";
-import { DEFAULT_MAX_TOKENS, getCustomSystemPrompt, getDeepResearchMode, getGuideVisited, getHidePromptIdeas, getMaxTokens, getPersonalityId, getMemorySettings, getRoutingPreset, getModelRoleAssignments, getAdaptiveRoutingEnabled, getNoticesResident, getNoticesShowText, getFontScale, getReadAloudEnabled, getSendOnEnter, getVoiceInputEnabled, getVoiceSystemReserveEnabled, takeSettingsRecoveryNotice, setLanguageId } from "../../src/models/settings.js";
+import { DEFAULT_MAX_TOKENS, getCustomSystemPrompt, getDeepResearchMode, getGuideVisited, getHidePromptIdeas, getMaxTokens, getPersonalityId, getMemorySettings, getRoutingPreset, getModelRoleAssignments, getAdaptiveRoutingEnabled, getSpeculativeEnabled, getNoticesResident, getNoticesShowText, getFontScale, getReadAloudEnabled, getSendOnEnter, getVoiceInputEnabled, getVoiceSystemReserveEnabled, takeSettingsRecoveryNotice, setLanguageId } from "../../src/models/settings.js";
 import { getDisabledTools, getToolPermissionsState, getToolPermissionsUnreadableKind } from "../../src/agent/tools/toolPermissions.js";
 import { IDLE_TIMEOUT_MS, type Prefs, aboutData, conversations, dirs, diskStats, emergencyPhoto, handle, lastContextFraction, lastGenRate, libraryData, lockedEmergencyPhoto, modelList, onLocked, onUnlocked, pendingDeletes, prefs, recommendation, restoreUndoneAtBoot, rotationOutcome, savePrefs, session, settlePendingRotation, stringsFor, takeSurgeryOutcome, vaultExists } from "./services.ts";
 
@@ -88,6 +91,16 @@ export function registerVaultIpc(): void {
     routingPreset: session ? await getRoutingPreset().catch(() => "balanced" as const) : "balanced",
     modelRoleAssignments: session ? await getModelRoleAssignments().catch(() => ({})) : {},
     adaptiveRoutingEnabled: session ? await getAdaptiveRoutingEnabled().catch(() => false) : false,
+    // Decodificación especulativa (src/inference/speculative.ts):
+    // se ofrece solo con 8 GiB o más de RAM total y alguna pareja
+    // medida en el catálogo; el ajuste, el
+    // borrador de la carga residente y la aceptación de la última
+    // respuesta, para el grupo Motor de la casa Evaluation.
+    speculativeOffered: speculativeOffered(totalmem(), DESKTOP_CATALOG),
+    speculativeEnabled: session ? await getSpeculativeEnabled().catch(() => false) : false,
+    speculativeDraftId: session ? llamaEngine.getSpeculativeState().draftId : null,
+    speculativeStats: session ? llamaEngine.lastSpeculativeStats : null,
+    speculativePairs: speculativePairNames(DESKTOP_CATALOG),
     // E11 (paso 1): la posición del ajuste de envío, leída
     // de su ajuste (Intro envía por defecto): el composer
     // y la hoja de atajos la honran en la posición vigente.

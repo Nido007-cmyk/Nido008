@@ -73,11 +73,11 @@
  * retiene el suyo.
  */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { freemem, totalmem } from "node:os";
 import { join } from "node:path";
-import { getLlama, LlamaChatSession, LlamaCompletion } from "node-llama-cpp";
-import type { LlamaContext, LlamaGrammar, LlamaModel } from "node-llama-cpp";
+import { DraftSequenceTokenPredictor, getLlama, LlamaChatSession, LlamaCompletion } from "node-llama-cpp";
+import type { LlamaContext, LlamaContextSequence, LlamaGrammar, LlamaModel } from "node-llama-cpp";
 import { DESKTOP_CATALOG, type CatalogEntry } from "../core/catalog.js";
 import { DEFAULT_SYSTEM_PROMPT, type ChatMessageInput, type LoadReadback, type SamplingPresetName } from "../core/engine.js";
 import { verifiedModelPath } from "../core/loadPath.js";
@@ -106,6 +106,15 @@ import {
   type CrashGuardRecord,
 } from "./memoryLadder.js";
 import { recordInferenceEvent, type TelemetryStopReason } from "./telemetry.js";
+import {
+  draftCompatible,
+  draftFits,
+  draftPredictorOptions,
+  draftStatsFrom,
+  speculativeDecision,
+  type DraftStats,
+  type SpeculativeSkipReason,
+} from "./speculative.js";
 import { findRepetitionLoop, trimRepetitionLoop } from "./repetitionGuard.js";
 import { trimToCompleteSentences } from "./completeSentences.js";
 
@@ -161,6 +170,46 @@ export function llamaModelsDir(): string | null {
   return modelsDir;
 }
 
+/**
+ * Decodificación especulativa (speculative.ts): quién lee el
+ * ajuste. Lo registra la carcasa al arrancar (el ajuste vive en
+ * la bóveda); sin lector, o si la lectura falla, el ajuste
+ * cuenta como apagado, que es su valor por defecto. Se lee en
+ * cada carga, así que un cambio vale desde la próxima carga.
+ */
+let speculativeSettingReader: (() => Promise<boolean>) | null = null;
+
+export function setSpeculativeSettingReader(reader: (() => Promise<boolean>) | null): void {
+  speculativeSettingReader = reader;
+}
+
+async function readSpeculativeSetting(): Promise<boolean> {
+  if (!speculativeSettingReader) return false;
+  try {
+    return (await speculativeSettingReader()) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** ¿Está el fichero del borrador en disco con su tamaño firmado? */
+function draftOnDisk(entry: CatalogEntry): boolean {
+  if (!modelsDir) return false;
+  try {
+    return statSync(join(modelsDir, `${entry.id}.gguf`)).size === entry.fileBytes;
+  } catch {
+    return false;
+  }
+}
+
+/** Lo que la fachada sabe del borrador de la carga residente. */
+export interface SpeculativeState {
+  /** El id del borrador cargado, o null si el objetivo va solo. */
+  draftId: string | null;
+  /** Por qué va solo (null si lleva borrador). */
+  skipped: SpeculativeSkipReason | "load-failed" | "incompatible" | null;
+}
+
 function machineSnapshot(): MachineSnapshot {
   return { totalRamBytes: totalmem(), freeRamBytes: freemem() };
 }
@@ -195,6 +244,13 @@ class LlamaEngineFacade {
   private loadedKvCacheType: KvCacheType = "F16";
   /** La lectura de vuelta de la carga residente (VEL-1). */
   private loadReadback: LoadReadback | null = null;
+  /** El borrador de la carga residente (speculative.ts), si lo lleva. */
+  private draftModel: LlamaModel | null = null;
+  private draftContext: LlamaContext | null = null;
+  private draftEntry: CatalogEntry | null = null;
+  private speculativeSkip: SpeculativeState["skipped"] = null;
+  /** La aceptación del borrador en la última generación (null sin borrador). */
+  private lastDraftStats: DraftStats | null = null;
   private inFlight: AbortController | null = null;
   /** Serializa las generaciones: una a la vez, como el motor del móvil. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -237,6 +293,19 @@ class LlamaEngineFacade {
   /** El prompt de la última generación, o null si aún no hubo ninguna. */
   get lastPromptSent(): string | null {
     return this.lastSentPrompt;
+  }
+
+  /** Tokens del borrador propuestos y aceptados en la última generación (null sin borrador). */
+  get lastSpeculativeStats(): DraftStats | null {
+    return this.lastDraftStats;
+  }
+
+  /** El borrador de la carga residente, o por qué va sin él. */
+  getSpeculativeState(): SpeculativeState {
+    return {
+      draftId: this.draftEntry?.id ?? null,
+      skipped: this.isLoaded ? this.speculativeSkip : null,
+    };
   }
 
   get isLoaded(): boolean {
@@ -300,17 +369,21 @@ class LlamaEngineFacade {
     // de 2048, contra el veredicto de su propio plan.
     let contextSize: number;
     let planKvCacheType: KvCacheType | null = null;
-    if (approved) {
-      contextSize = approved.contextSize;
-    } else {
-      const snapshot = machineSnapshot();
-      if (this.entry && this.contextSize > 0) {
-        snapshot.releasableBytes = estimateWorkingSet(
+    // La foto antes de cargar, con el crédito del residente que
+    // sale: la del plan, y la misma contra la que se juzga si el
+    // borrador cabe junto al objetivo (speculative.ts).
+    const snapshot = machineSnapshot();
+    if (this.entry && this.contextSize > 0) {
+      snapshot.releasableBytes =
+        estimateWorkingSet(
           this.entry,
           this.contextSize,
           kvBytesPerElement(this.loadedKvCacheType),
-        ).totalBytes;
-      }
+        ).totalBytes + this.residentDraftBytes();
+    }
+    if (approved) {
+      contextSize = approved.contextSize;
+    } else {
       const plan = planDesktopContext(entry, snapshot, { safety });
       if (!plan || plan.fit === "red") {
         throw new Error(
@@ -385,9 +458,23 @@ class LlamaEngineFacade {
         context = await model.createContext({ ...contextOptions, flashAttention: false });
       }
     }
+    // El borrador va tras el objetivo, con su mismo contexto y
+    // su mismo tipo de KV; cualquier fallo deja el objetivo solo.
+    const resolvedKv: KvCacheType =
+      kvProfileName(context.kvCacheKeyType) === "Q8_0" ? "Q8_0" : "F16";
+    const draft = await this.loadDraft(llama, entry, context, {
+      contextSize,
+      kvCacheType: resolvedKv,
+      snapshot,
+      safety,
+    });
     await this.disposeNow();
     this.model = model;
     this.context = context;
+    this.draftModel = draft.model;
+    this.draftContext = draft.context;
+    this.draftEntry = draft.entry;
+    this.speculativeSkip = draft.skipped;
     this.entry = entry;
     this.loadedFilename = filename;
     this.contextSize = contextSize;
@@ -400,6 +487,97 @@ class LlamaEngineFacade {
       kvCacheValueType: context.kvCacheValueType,
       gpuLayers: model.gpuLayers,
     };
+  }
+
+  /** Los bytes estimados del borrador residente (0 si no hay). */
+  private residentDraftBytes(): number {
+    if (!this.draftEntry || this.contextSize <= 0) return 0;
+    return estimateWorkingSet(
+      this.draftEntry,
+      this.contextSize,
+      kvBytesPerElement(this.loadedKvCacheType),
+    ).totalBytes;
+  }
+
+  /**
+   * Carga el borrador de un objetivo si toca (speculative.ts):
+   * ajuste encendido, pareja medida, máquina de 8 GiB o más,
+   * fichero en disco, los dos caben juntos sin quitar contexto,
+   * la vía única de carga verifica su huella y la librería lo da
+   * por compatible con el objetivo. Nunca lanza: si
+   * algo falla, el objetivo va solo y la razón queda dicha.
+   */
+  private async loadDraft(
+    llama: Awaited<ReturnType<typeof getLlama>>,
+    target: CatalogEntry,
+    targetContext: LlamaContext,
+    plan: { contextSize: number; kvCacheType: KvCacheType; snapshot: MachineSnapshot; safety: number },
+  ): Promise<{
+    model: LlamaModel | null;
+    context: LlamaContext | null;
+    entry: CatalogEntry | null;
+    skipped: SpeculativeState["skipped"];
+  }> {
+    const none = (skipped: SpeculativeState["skipped"]) => ({
+      model: null,
+      context: null,
+      entry: null,
+      skipped,
+    });
+    const decision = speculativeDecision({
+      enabled: await readSpeculativeSetting(),
+      targetId: target.id,
+      totalRamBytes: plan.snapshot.totalRamBytes,
+      catalog: DESKTOP_CATALOG,
+      draftPresent: draftOnDisk,
+    });
+    if (!decision.use) return none(decision.reason);
+    const fits = draftFits({
+      target,
+      draft: decision.draft,
+      contextSize: plan.contextSize,
+      kvBytesPerElement: kvBytesPerElement(plan.kvCacheType),
+      snapshot: plan.snapshot,
+      safety: plan.safety,
+    });
+    if (!fits) return none("no-room");
+    let draftModel: LlamaModel | null = null;
+    try {
+      const draftPath = await verifiedModelPath(modelsDir ?? "", decision.draft);
+      draftModel = await llama.loadModel({
+        modelPath: draftPath,
+        defaultContextFlashAttention: "auto",
+        gpuLayers: "auto",
+      });
+      const kvOptions =
+        plan.kvCacheType === "Q8_0"
+          ? {
+              experimentalKvCacheKeyType: "Q8_0" as const,
+              experimentalKvCacheValueType: "Q8_0" as const,
+            }
+          : {};
+      const draftContext = await draftModel.createContext({
+        contextSize: plan.contextSize,
+        batchSize: 512,
+        threads: 0,
+        ...kvOptions,
+      });
+      if (!draftCompatible(targetContext, draftContext)) {
+        try {
+          await draftContext.dispose();
+        } catch { /* disposición en mejor esfuerzo */ }
+        try {
+          await draftModel.dispose();
+        } catch { /* disposición en mejor esfuerzo */ }
+        return none("incompatible");
+      }
+      return { model: draftModel, context: draftContext, entry: decision.draft, skipped: null };
+    } catch {
+      try {
+        await draftModel?.dispose();
+      } catch { /* disposición en mejor esfuerzo */ }
+      return none("load-failed");
+    }
   }
 
   /** La lectura de vuelta de la carga residente (VEL-1), o null. */
@@ -423,8 +601,14 @@ class LlamaEngineFacade {
   private async disposeNow(): Promise<void> {
     const context = this.context;
     const model = this.model;
+    const draftContext = this.draftContext;
+    const draftModel = this.draftModel;
     this.context = null;
     this.model = null;
+    this.draftContext = null;
+    this.draftModel = null;
+    this.draftEntry = null;
+    this.speculativeSkip = null;
     this.entry = null;
     this.loadedFilename = null;
     this.contextSize = 0;
@@ -435,6 +619,12 @@ class LlamaEngineFacade {
     } catch { /* disposición en mejor esfuerzo */ }
     try {
       await model?.dispose();
+    } catch { /* disposición en mejor esfuerzo */ }
+    try {
+      await draftContext?.dispose();
+    } catch { /* disposición en mejor esfuerzo */ }
+    try {
+      await draftModel?.dispose();
     } catch { /* disposición en mejor esfuerzo */ }
   }
 
@@ -770,9 +960,25 @@ class LlamaEngineFacade {
       libStopReason = reason;
     };
     this.lastHitLimit = false;
+    this.lastDraftStats = null;
     try {
       const grammar = await this.grammarFor(args.responseFormat);
-      const sequence = this.context.getSequence();
+      // Con borrador residente, la secuencia lleva su predictor
+      // (speculative.ts). Si el contexto del borrador no da
+      // secuencia, se genera sin él: el texto es el mismo.
+      let draftSequence: LlamaContextSequence | null = null;
+      if (this.draftContext) {
+        try {
+          draftSequence = this.draftContext.getSequence();
+        } catch {
+          draftSequence = null;
+        }
+      }
+      const sequence = draftSequence
+        ? this.context.getSequence({
+            tokenPredictor: new DraftSequenceTokenPredictor(draftSequence, draftPredictorOptions()),
+          })
+        : this.context.getSequence();
       try {
         if (args.messages && args.messages.length > 0) {
           settled = await this.generateFromMessages(sequence, args, {
@@ -800,7 +1006,11 @@ class LlamaEngineFacade {
           throw new Error("LlamaEngine: generate necesita messages o prompt");
         }
       } finally {
+        if (draftSequence) this.lastDraftStats = draftStatsFrom(sequence.tokenPredictions);
         await sequence.dispose().catch(() => undefined);
+        // La librería suelta el predictor con la secuencia, pero
+        // no la secuencia del borrador: esa se suelta aquí.
+        if (draftSequence) await draftSequence.dispose().catch(() => undefined); // silencio-justificado: soltar la secuencia del borrador es limpieza de mejor esfuerzo, como la del objetivo
       }
     } catch (err) {
       // Parada o plazo (F-4): las vías de abajo ya resuelven con
@@ -903,6 +1113,12 @@ class LlamaEngineFacade {
         samplingPreset: args.samplingPreset,
         temperature,
         nPredict: args.nPredict,
+        ...(this.lastDraftStats
+          ? {
+              draftProposed: this.lastDraftStats.proposed,
+              draftAccepted: this.lastDraftStats.accepted,
+            }
+          : {}),
       });
     }
     return settled;

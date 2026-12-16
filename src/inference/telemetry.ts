@@ -53,6 +53,13 @@ export interface InferenceTelemetryEvent {
   temperature?: number;
   nPredict: number;
   /**
+   * Decodificación especulativa (speculative.ts): tokens que el
+   * borrador propuso y el objetivo comprobó, y cuántos aceptó.
+   * Solo en generaciones con borrador; en el anillo en memoria.
+   */
+  draftProposed?: number;
+  draftAccepted?: number;
+  /**
    * Solo en eventos de rechazo del pre-flight (stopReason "rejected"):
    * las cifras que la comprobación de memoria vio al rechazar. Es lo
    * que permite distinguir en el aparato un rechazo del pre-flight de

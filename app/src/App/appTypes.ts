@@ -456,6 +456,13 @@ export interface Boot {
   routingPreset?: string;
   modelRoleAssignments?: Partial<Record<string, string>>;
   adaptiveRoutingEnabled?: boolean;
+  /** Decodificación especulativa: se ofrece con 8 GiB o más; el ajuste, el borrador residente y la aceptación de la última respuesta. */
+  speculativeOffered?: boolean;
+  speculativeEnabled?: boolean;
+  speculativeDraftId?: string | null;
+  speculativeStats?: { proposed: number; accepted: number } | null;
+  /** Las parejas medidas, con los nombres cortos del catálogo. */
+  speculativePairs?: Array<{ target: string; draft: string }>;
   sendOnEnter?: boolean;
   fontScaleStep?: string;
   rotationOutcome?: "done" | "recovered" | "failed" | "blocked" | null;

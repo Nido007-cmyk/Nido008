@@ -218,6 +218,44 @@ export function EvaluationView({
           />
         </label>
         <p className="muted small">{P("evalAdaptiveEffect")}</p>
+        {boot.speculativeOffered && (
+          <>
+            <label className="row-line">
+              <span>{P("evalSpeculativeLabel")}</span>
+              <input
+                type="checkbox"
+                checked={boot.speculativeEnabled ?? false}
+                disabled={locked}
+                onChange={(e) =>
+                  void window.nido
+                    .settingsSet({ speculativeEnabled: e.target.checked })
+                    .then(() => refresh())
+                }
+              />
+            </label>
+            <p className="muted small">{P("evalSpeculativeEffect")}</p>
+            {(boot.speculativePairs ?? []).length > 0 && (
+              <p className="muted small">
+                {fill(P("evalSpeculativePairs"), {
+                  pairs: (boot.speculativePairs ?? [])
+                    .map((pair) => fill(P("evalSpeculativePair"), pair))
+                    .join("; "),
+                })}
+              </p>
+            )}
+            {boot.speculativeEnabled && boot.speculativeDraftId && (
+              <p className="muted small">{P("evalSpeculativeActive")}</p>
+            )}
+            {boot.speculativeStats && (
+              <p className="muted small">
+                {fill(P("evalSpeculativeStats"), {
+                  accepted: boot.speculativeStats.accepted,
+                  proposed: boot.speculativeStats.proposed,
+                })}
+              </p>
+            )}
+          </>
+        )}
       </div>
 
       <div className="card">
