@@ -73,6 +73,14 @@ before it.
   heartbeat every 45; a backup made on the phone is named as such,
   with a pointer to portable memory; Spanish says "computadora"
   everywhere.
+- **Dependencies up to date.** semver 7.8.6 under the update
+  library and the installer builder closes the moderate GitHub
+  alert (a crafted version range could hang it); the quantum-safe
+  key exchange uses @noble/post-quantum 0.8.0; tar is 8.1.7 in the
+  core and 8.1.8 in the desktop shell. `npm audit` finds nothing in
+  either. The third-party notices are regenerated from this
+  version's lock files by a new `npm run notices`; they had stayed
+  on the 0.1.2 list.
 
 Not checked on a real computer: the safe emergency text and the
 figure notes with a model loaded, an Asian input method, Windows'
