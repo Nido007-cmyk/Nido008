@@ -189,7 +189,10 @@ const MIS_EN_PREFIX: [string, string, string][] = [
   ["back", "security", "pc:vault"],
   ["know", "security", "pc:vault"],
   ["page", "knowledge", "pc:docs"],
-  ["save", "tone", "pc:toneCustomSave"],
+  // Auditoría UI 2026-12-15: los permisos del agente nombran ya cada
+  // herramienta para personas («Save a note»), en la misma pestaña; la
+  // primera tarjeta con «save» como palabra entera es la de permisos.
+  ["save", "tone", "agentPermissions"],
   ["stop", "security", "pc:vault"],
   ["could", "security", "pc:vault"],
   ["under", "security", "pc:vault"],
@@ -367,9 +370,10 @@ const THEFT_ES: [string, string, string][] = [
   ["nombra", "memory", "models"],
   ["nota", "tone", "security"],
   ["nota", "memory", "security"],
-  ["persona", "about", "tone"],
-  ["pregunta", "knowledge", "tone"],
-  ["pregunta", "notices", "tone"],
+  // Auditoría UI 2026-12-15: «persona» y «pregunta» salen de esta tabla.
+  // Los permisos del agente (pestaña tone) dicen ya «Guardar una
+  // persona» y «Siempre te pregunta antes»: tone es dueña legítima de
+  // las dos palabras enteras y deja de ser ladrona.
   ["prepara", "about", "security"],
   ["procesa", "about", "models"],
   ["prueba", "knowledge", "security"],
@@ -560,7 +564,8 @@ const THEFT_PT: [string, string, string][] = [
   ["nota", "tone", "security"],
   ["nota", "memory", "security"],
   ["parar", "voice", "knowledge"],
-  ["pergunta", "notices", "tone"],
+  // Auditoría UI 2026-12-15: «pergunta» sale de esta tabla; los
+  // permisos del agente (pestaña tone) dicen «Sempre pergunta antes».
   ["prepara", "about", "security"],
   ["processa", "about", "models"],
   ["quer", "tone", "security"],

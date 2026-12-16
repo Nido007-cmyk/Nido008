@@ -476,12 +476,14 @@ describe("el turno entero: la ruta del modelo", () => {
       await deps(),
     );
     expect(r.researchPreempted).toBe(true);
-    expect(r.route).toBe("model");
+    // Auditoría 2026-12-15 (paridad con el móvil): declarada la
+    // emergencia y sin guía que la sirva en esta batería (la
+    // recuperación está simulada), manda la puerta antes de
+    // generar: texto seguro, con los fragmentos a la vista, y
+    // el modelo no escribe nada.
+    expect(r.route).toBe("safe-text");
     expect(r.sources).toHaveLength(2);
-    // Una sola generación, la del ejecutor de la ruta protegida:
-    // ninguna llamada lleva la instrucción de descomponer ni la
-    // de sintetizar perspectivas.
-    expect(facade.generate).toHaveBeenCalledTimes(1);
+    expect(facade.generate).toHaveBeenCalledTimes(0);
     for (const call of facade.generate.mock.calls) {
       const serialized = JSON.stringify(call[0]?.messages ?? call[0]?.prompt ?? "");
       expect(serialized).not.toContain("Divide esta pregunta de investigación");

@@ -29,7 +29,9 @@ Dentro del ámbito, porque protegen los datos de tu máquina:
   SALVORA y la única vía de carga que los comprueba antes de que
   nada corra).
 - Que la app abra un puerto a la escucha o haga conexiones de red
-  fuera de las descargas que tú inicias.
+  fuera de las descargas que inicias y de Mensajes NIDO en tu red
+  local, o que Mensajes NIDO acepte algo de fuera de la red local o
+  de alguien que no sea un contacto emparejado.
 - Todo lo que permita que un contenido dentro de la app (un
   documento, un paquete, un fichero de modelo) ejecute código o se
   salga de los límites de la propia app.
@@ -49,7 +51,7 @@ Fuera del ámbito:
 ## Versiones con soporte
 
 La versión con soporte es la última release publicada: hoy es
-la sexta alfa, v0.1.5-alpha. Los arreglos de seguridad llegan
+la séptima alfa, v0.1.6-alpha. Los arreglos de seguridad llegan
 a la última release. En una versión vieja, el arreglo es
 actualizar.
 
@@ -81,8 +83,12 @@ en sí.
 
 ## Cómo está hecho NIDO PC para ser seguro
 
-- **Sin superficie de red.** Después de las descargas que tú
-  apruebas, la app no necesita red y no abre puertos a la escucha.
+- **Sin superficie de internet.** Después de las descargas que tú
+  apruebas, la app no necesita internet. El único puerto a la
+  escucha es el de Mensajes NIDO, solo en tu red local, solo
+  después de aceptar sus condiciones y solo mientras NIDO está
+  desbloqueado; acepta únicamente direcciones de la red local y
+  un saludo cifrado con tus contactos emparejados.
 - **Solo descargas verificadas.** Cada modelo y cada paquete se
   comprueba por tamaño y huella SHA-256 contra el catálogo antes
   de que el motor nativo lo vea, por una única vía de carga.

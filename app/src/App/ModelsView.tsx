@@ -257,7 +257,16 @@ export function ModelsTab({
     // principal en el mismo gesto.
     const pending = window.nido.modelDownload(id);
     void pull(true);
-    const r = await pending;
+    // Auditoría 2026-12-15 (PF20): si el canal falla, la fila no se
+    // queda ocupada para siempre; se suelta y se vuelve a leer.
+    let r: Awaited<typeof pending>;
+    try {
+      r = await pending;
+    } catch {
+      setBusy(null);
+      void pull(true);
+      return;
+    }
     setBusy(null);
     applyModels(r, seq);
     // M-2 (PV-puerta): el aterrizaje al completar la
@@ -302,7 +311,14 @@ export function ModelsTab({
   const discard = async (id: string) => {
     setBusy(id);
     const seq = ++applySeq.current;
-    const r = await window.nido.modelDiscard(id);
+    let r: Awaited<ReturnType<typeof window.nido.modelDiscard>>;
+    try {
+      r = await window.nido.modelDiscard(id);
+    } catch {
+      setBusy(null);
+      void pull(true);
+      return;
+    }
     setBusy(null);
     applyModels(r, seq);
   };
@@ -315,7 +331,15 @@ export function ModelsTab({
   const deleteInstalled = async (id: string) => {
     setBusy(id);
     const seq = ++applySeq.current;
-    const r = await window.nido.modelDelete(id);
+    let r: Awaited<ReturnType<typeof window.nido.modelDelete>>;
+    try {
+      r = await window.nido.modelDelete(id);
+    } catch {
+      setBusy(null);
+      setConfirmDeleteModel(null);
+      void pull(true);
+      return;
+    }
     setBusy(null);
     setConfirmDeleteModel(null);
     if (r.ok) {
@@ -384,7 +408,15 @@ export function ModelsTab({
     setBusy(id);
     setLoadingId(id);
     const seq = ++applySeq.current;
-    const r = retryLess ? await window.nido.modelLoadRetryLess(id) : await window.nido.modelLoad(id);
+    let r: Awaited<ReturnType<typeof window.nido.modelLoad>>;
+    try {
+      r = retryLess ? await window.nido.modelLoadRetryLess(id) : await window.nido.modelLoad(id);
+    } catch {
+      setBusy(null);
+      setLoadingId(null);
+      void pull(true);
+      return;
+    }
     setBusy(null);
     setLoadingId(null);
     if (r.ok) {

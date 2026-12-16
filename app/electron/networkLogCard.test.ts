@@ -30,6 +30,7 @@ import {
   settingsSearchMatches,
 } from "../src/App/settingsSearch.ts";
 import { readAppSource } from "../src/App/appSource.testkit.js";
+import { setNumberLang } from "../../src/i18n/numberFormat.js";
 
 const readSource = (rel: string) => readFile(path.join(process.cwd(), rel), "utf8");
 
@@ -86,7 +87,7 @@ describe("C · la tarjeta del registro de red y su buscador", () => {
       kind: "download_failed",
       kindLabel: "Descarga fallida",
       endpoint: "huggingface.co/org/modelo/m.gguf",
-      bytesText: "512 B / 2.0 KB",
+      bytesText: "512 B / 2,0 KiB",
       error: "fetch failed",
     });
     expect(view.rows[1].kindLabel).toBe("Descarga iniciada");
@@ -111,13 +112,23 @@ describe("C · la tarjeta del registro de red y su buscador", () => {
     expect(view.total).toBe(35);
   });
 
-  it("C5 (R) · el formato de bytes cobra los cortes del móvil: «0 B» en cero, sin decimales en B, uno en KB y MB, dos en GB", () => {
-    expect(formatNetworkBytes(0)).toBe("0 B");
-    expect(formatNetworkBytes(-5)).toBe("0 B");
-    expect(formatNetworkBytes(512)).toBe("512 B");
-    expect(formatNetworkBytes(2048)).toBe("2.0 KB");
-    expect(formatNetworkBytes(3 * 1024 * 1024)).toBe("3.0 MB");
-    expect(formatNetworkBytes(2.5 * 1024 * 1024 * 1024)).toBe("2.50 GB");
+  it("C5 (R) · el formato de bytes cobra los cortes del móvil: «0 B» en cero, sin decimales en B, uno en KiB y MiB, dos en GiB, con el separador del idioma", () => {
+    try {
+      expect(formatNetworkBytes(0)).toBe("0 B");
+      expect(formatNetworkBytes(-5)).toBe("0 B");
+      expect(formatNetworkBytes(512)).toBe("512 B");
+      setNumberLang("es");
+      expect(formatNetworkBytes(2048)).toBe("2,0 KiB");
+      expect(formatNetworkBytes(3 * 1024 * 1024)).toBe("3,0 MiB");
+      expect(formatNetworkBytes(2.5 * 1024 * 1024 * 1024)).toBe("2,50 GiB");
+      setNumberLang("pt");
+      expect(formatNetworkBytes(2048)).toBe("2,0 KiB");
+      setNumberLang("en");
+      expect(formatNetworkBytes(2048)).toBe("2.0 KiB");
+      expect(formatNetworkBytes(2.5 * 1024 * 1024 * 1024)).toBe("2.50 GiB");
+    } finally {
+      setNumberLang("es");
+    }
   });
 
   it("C6 (R) · el buscador: la propiedad de security gana el espacio networkLog y la clave settingsMore.checkSection; buscar el título de la sección en es, en y pt aterriza en security", () => {

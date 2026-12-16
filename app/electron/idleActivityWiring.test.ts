@@ -105,6 +105,10 @@ const REARM_CHANNELS = [
   // UI B (UI-5): pedir el borrado pendiente y deshacerlo
   // son gesto y mutación, como el borrado de su familia.
   "nido:conversation-delete-pending",
+  // Auditoría de accesibilidad: sostener el aviso de
+  // deshacer (ratón o foco encima) es presencia de la
+  // persona sobre ese gesto, y lo pausa.
+  "nido:conversation-delete-hold",
   "nido:conversation-delete-undo",
   // Editar respuestas: guardar la edición es gesto y
   // mutación, como el borrado de su familia.
@@ -143,6 +147,8 @@ const REARM_CHANNELS = [
   "nido:p2p-link-start",
   "nido:p2p-link-stop",
   "nido:p2p-pair",
+  // PA20: denunciar a un contacto es gesto de la persona.
+  "nido:p2p-report",
   "nido:p2p-send",
   "nido:p2p-verify",
   "nido:memory-import-preview",

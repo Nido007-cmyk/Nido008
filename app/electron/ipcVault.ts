@@ -14,6 +14,9 @@ import { getDisabledTools, getToolPermissionsState, getToolPermissionsUnreadable
 import { IDLE_TIMEOUT_MS, type Prefs, aboutData, conversations, dirs, diskStats, emergencyPhoto, handle, lastContextFraction, lastGenRate, libraryData, lockedEmergencyPhoto, modelList, onLocked, onUnlocked, pendingDeletes, prefs, recommendation, restoreUndoneAtBoot, rotationOutcome, savePrefs, session, settlePendingRotation, stringsFor, takeSurgeryOutcome, vaultExists } from "./services.ts";
 
 /** Registra estos canales; installServices() la llama en su sitio de siempre. */
+/** PS11: el desbloqueo en vuelo (vuelo único). */
+let unlockInFlight = false;
+
 export function registerVaultIpc(): void {
   handle("nido:bootstrap", async () => ({
     ok: true,
@@ -92,7 +95,12 @@ export function registerVaultIpc(): void {
     // E11 (paso 6): el escalón de tamaño del texto, leído
     // del almacén: la superficie aplica su factor a
     // --font-scale y el selector lo enseña en su sitio.
-    fontScaleStep: session ? await getFontScale().catch(() => "standard" as const) : "standard",
+    // PF2 (auditoría 2026-12-15): sin sesión, el espejo público
+    // del escalón; así la puerta y la vuelta del autobloqueo
+    // respetan el tamaño que la persona eligió.
+    fontScaleStep: session
+      ? await getFontScale().catch(() => prefs.fontScaleStep ?? ("standard" as const))
+      : (prefs.fontScaleStep ?? "standard"),
     // E11 (O-1·E11): el desenlace de la rotación del
     // último desbloqueo, para que Seguridad lo enseñe.
     rotationOutcome,
@@ -170,6 +178,11 @@ export function registerVaultIpc(): void {
 
   handle("nido:vault-unlock", async (_e, args: { password: string }) => {
     if (!vaultExists()) return { ok: false, reason: "no-vault" };
+    // Auditoría 2026-12-15 (PS11): un solo desbloqueo a la vez: dos
+    // derivaciones de la clave en paralelo duplicaban el trabajo y
+    // podían asentar dos sesiones.
+    if (unlockInFlight) return { ok: false, reason: "busy" };
+    unlockInFlight = true;
     try {
       const provider = new PasswordCustodyProvider(args.password);
       const sess = await VaultSession.unlock(dirs().vault, [provider], {
@@ -187,6 +200,8 @@ export function registerVaultIpc(): void {
       // mal condena a la persona a reintentar para siempre.
       if (err instanceof VaultBlobError) return { ok: false, reason: "vault-corrupt" };
       return { ok: false, reason: "wrong-password" };
+    } finally {
+      unlockInFlight = false;
     }
   });
 

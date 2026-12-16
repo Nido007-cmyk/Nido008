@@ -1,7 +1,7 @@
 name: Build alpha installer
 
 # De un solo uso, a mano: construye el instalador de Windows de la
-# alfa v0.1.6-alpha desde este commit, tras typecheck y la suite
+# alfa v0.1.7-alpha desde este commit, tras typecheck y la suite
 # entera, y lo deja como artefacto del flujo junto a su .sha256 y
 # su build-seal.json. Publicar no es un paso de este flujo: la
 # release se compone aparte, con los activos verificados. El flujo
@@ -35,12 +35,13 @@ jobs:
       # seguridad que sostienen la bóveda (la escritura durable y el
       # respaldo), las de los arreglos de seguridad de las alfas
       # anteriores que esta versión conserva, y las de las curas de
-      # esta alfa: la pila de UI común con el móvil y el porte de la
-      # auditoría 0.1.146 (pregunta por números, red de persistencia,
-      # tabla fija de emergencia, ventana de mensajes, guardas de
-      # fallos mudos y de guion largo y el contrato de las curas).
+      # esta alfa: la pila de UI común con el móvil, el porte de la
+      # auditoría 0.1.146 y las dos auditorías del 15 de diciembre
+      # (interfaz pantalla por pantalla; funciones, emergencias,
+      # cifras contra la fuente, seguridad, accesibilidad y paridad
+      # con el móvil).
       - name: Security layer tests on Windows
-        run: npx vitest run src/security/durableFs.test.ts src/security/backup.test.ts src/security/keyVault.test.ts src/security/secureDatabase.test.ts src/security/dekBuffer.auditoriaExterna.test.ts src/security/wrapAad.auditoriaExterna.test.ts src/security/pageMacs.auditoriaExterna.test.ts src/security/plaintextScrub.auditoriaExterna.test.ts src/security/vaultWipe.windowState.test.ts src/inference/LlamaEngine.atomicRecords.test.ts src/models/packRegistries.atomic.test.ts src/models/settingsMarker.atomic.test.ts src/models/settings.toolsUnconfirmed.test.ts src/models/settings.ioFailure.test.ts src/models/settings.recovery.test.ts src/privacy/keyManager.atomic.test.ts src/services/packInstallRecords.atomic.test.ts src/agent/loop/routerCostRegex.test.ts src/agent/tools/toolPermissions.h10.test.ts src/services/conversationProvenance.test.ts src/services/answerReport.test.ts src/turn/turnPipeline.provenance.test.ts src/services/citations.test.ts src/services/answerFormat.test.ts src/services/orchestrator.citationNumbering.test.ts src/rag/movilParidad1209.test.ts src/rag/embeddingCompat.test.ts src/rag/enginePin.test.ts src/agent/loop/numberReading.test.ts src/agent/loop/chatComposition.test.ts src/agent/loop/emergencyFallback0146.test.ts app/src/App/turnWindow.test.ts src/silentCatch.guard.test.ts src/i18n/sinGuionLargo.test.ts app/electron/curas0146.contract.test.ts
+        run: npx vitest run src/security/durableFs.test.ts src/security/backup.test.ts src/security/keyVault.test.ts src/security/secureDatabase.test.ts src/security/dekBuffer.auditoriaExterna.test.ts src/security/wrapAad.auditoriaExterna.test.ts src/security/pageMacs.auditoriaExterna.test.ts src/security/plaintextScrub.auditoriaExterna.test.ts src/security/vaultWipe.windowState.test.ts src/inference/LlamaEngine.atomicRecords.test.ts src/models/packRegistries.atomic.test.ts src/models/settingsMarker.atomic.test.ts src/models/settings.toolsUnconfirmed.test.ts src/models/settings.ioFailure.test.ts src/models/settings.recovery.test.ts src/privacy/keyManager.atomic.test.ts src/services/packInstallRecords.atomic.test.ts src/agent/loop/routerCostRegex.test.ts src/agent/tools/toolPermissions.h10.test.ts src/services/conversationProvenance.test.ts src/services/answerReport.test.ts src/turn/turnPipeline.provenance.test.ts src/services/citations.test.ts src/services/answerFormat.test.ts src/services/orchestrator.citationNumbering.test.ts src/rag/movilParidad1209.test.ts src/rag/embeddingCompat.test.ts src/rag/enginePin.test.ts src/agent/loop/numberReading.test.ts src/agent/loop/chatComposition.test.ts src/agent/loop/emergencyFallback0146.test.ts app/src/App/turnWindow.test.ts src/silentCatch.guard.test.ts src/i18n/sinGuionLargo.test.ts app/electron/curas0146.contract.test.ts app/electron/uiAuditFamily.contract.test.ts src/i18n/agentToolLabels.test.ts app/electron/auditoriaFunciones1215.test.ts app/electron/auditoriaSeguridad1215.test.ts app/electron/auditoriaAccesibilidad1215.test.ts src/agent/loop/safetyAnswers.audit1215.test.ts src/turn/turnPipeline.emergencia1215.test.ts src/turn/turnPipeline.cifrasFuente.test.ts src/rag/sourceCheck.test.ts src/i18n/numberFormat.test.ts src/p2p/heartbeat.test.ts src/security/backupFromPhone.test.ts
         env:
           NIDO_TEST_ALLOW_MISSING_RESOURCES: "1"
       - name: Build the renderer and core
@@ -72,5 +73,5 @@ jobs:
           cp "$seal" build-seal.json
           # Un borrador anterior de esta misma alfa se retira antes: el
           # instalador que se verifica es el de este commit.
-          gh release delete v0.1.6-alpha --yes || true
-          gh release create v0.1.6-alpha --draft --prerelease --target "$GITHUB_SHA" --title "NIDO PC v0.1.6-alpha" --notes "Borrador: en verificación." "$f" "$f.sha256" build-seal.json
+          gh release delete v0.1.7-alpha --yes || true
+          gh release create v0.1.7-alpha --draft --prerelease --target "$GITHUB_SHA" --title "NIDO PC v0.1.7-alpha" --notes "Borrador: en verificación." "$f" "$f.sha256" build-seal.json

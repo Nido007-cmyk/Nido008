@@ -144,6 +144,7 @@ import { buildEvidenceCard, servedSourceIndex, type EvidenceCardData } from "../
 import { verifyGroundedAnswer, type GroundingChunk, type GroundingResult } from "../rag/grounding.js";
 import { answerFromGuide, answerFromGuideKey, coherenceSubstitute, type GuideAnswer } from "../rag/guideAnswerRun.js";
 import { guideAnswerProvenance } from "../rag/guideAnswer.js";
+import { findDateConflicts, findNumberConflicts, type NumberConflict } from "../rag/sourceCheck.js";
 import type { SentenceProvenance } from "../rag/provenance.js";
 import {
   composeFactsAnswer,
@@ -166,6 +167,7 @@ import {
   isEmergencySituation,
   isHealthQuestion,
   noSourcesOutcome,
+  emergencyTurnOutcome,
   shouldSubstituteSafeText,
 } from "../routing/emergencyGate.js";
 import { executeRoutingPlan, type ExecutableModel } from "../routing/executor.js";
@@ -404,6 +406,15 @@ export interface TurnResult {
    * sin insignia, nunca una insignia inventada.
    */
   provenance?: SentenceProvenance[];
+  /**
+   * Auditoría 2026-12-15 (paridad con el móvil, programa bounty,
+   * tanda 8): la caja de comprobación de fuentes. Solo en la ruta
+   * «unverified», donde ninguna otra puerta juzgó las cifras ni
+   * las fechas contra las fuentes: hasta dos frases de la fuente
+   * que contradicen una cifra o una fecha de la respuesta servida.
+   * Ausente cuando no hay ninguna.
+   */
+  numberConflicts?: NumberConflict[];
   /** ¿El modelo de generación quedó residente al cerrar el turno? */
   generationModelResident: boolean;
   /** ¿El turno cargó el modelo de generación (no residía al abrir)? */
@@ -1127,6 +1138,26 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       provenance: guideAnswerProvenance(guide.answer.text),
     });
   }
+  // Auditoría 2026-12-15 (paridad con el móvil, tanda de
+  // precedencia de la guía, pieza 2): declarada la situación
+  // de emergencia y sin guía que la sirva, manda la puerta
+  // ANTES de generar, haya o no fragmentos recuperados. Sin
+  // esto, «se acaba de caer mi abuela y no se puede levantar»
+  // con la recuperación llena caía al modelo con texto libre.
+  if (emergencyTurnOutcome({ isEmergency: isEmergencySituation(query), guideAnswered: false }) === "safe-text") {
+    // Como el móvil (chunks = retrievedChunks), los fragmentos
+    // recuperados quedan a la vista como fuentes del turno.
+    const safeText = healthSafeText(lang);
+    const gateSources = guide.retrieved ?? [];
+    return finish({
+      text: safeText,
+      route: "safe-text",
+      sources: gateSources,
+      evidence: buildEvidenceCard(gateSources, query),
+      researchPreempted,
+      provenance: healthSafeProvenance(safeText),
+    });
+  }
   // Cura 8 de la ronda 2 (H-4): si la recuperación es
   // irrelevante para el tipo del turno (traducción,
   // cálculo, código, saludo, charla), los fragmentos de
@@ -1459,9 +1490,21 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         ? judge.sentences
         : undefined;
 
+  // La caja de comprobación de fuentes, como el móvil: sobre el
+  // texto que se sirve, solo si el juez lo dejó sin verificar y
+  // hay fuentes; las cifras van primero y el tope es de dos notas.
+  const numberConflicts =
+    !coherence && !substituted && judge?.status === "unverified" && sources.length > 0
+      ? [
+          ...findNumberConflicts(servedText, sources),
+          ...findDateConflicts(servedText, sources, input.now ?? new Date()),
+        ].slice(0, 2)
+      : [];
+
   return finish({
     text: coherence ? coherence.text : servedText,
     route: coherence ? "guide-coherence" : substituted ? "model-safe-substituted" : "model",
+    numberConflicts: numberConflicts.length > 0 ? numberConflicts : undefined,
     sources: coherence ? coherence.chunks : sources,
     evidence,
     judgeMode: judge?.judgeMode,

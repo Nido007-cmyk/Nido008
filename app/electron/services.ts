@@ -18,18 +18,20 @@
  * los consumen (D-8), para que ningún turno lea por un handle
  * muerto en silencio.
  */
+import { pushCapped } from "./shellLog.ts";
+import { clearSavePaths } from "./savePathGrant.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { appendFile, copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { isAppUrl } from "./shell.ts";
 import { dispatchTextsFromStrings, noticeVaultUnlocked, startNoticeRuntime } from "./noticeRuntime.ts";
 import { applyAutostart, applyResidentSetting, autostartEnabledNow, installNoticeShell, refreshTrayMenu, trayTextsFromStrings } from "./noticeShell.ts";
 import { notifyNow } from "../../src/notify/notifications.js";
 import { getSharedNidoMessenger, setNidoBackgroundNotifier, shutdownSharedNidoMessenger } from "../../src/services/nidoMessenger.js";
-import { getConversation, getKnownMacs, setContactBlocked } from "../../src/p2p/store.js";
+import { getConversation, getKnownMacs, hasPeerReport, savePeerReport, setContactBlocked } from "../../src/p2p/store.js";
 import { reconnectKnownContactsOnce } from "../../src/p2p/startupReconnect.js";
 import { getP2pTermsAccepted, setP2pTermsAccepted } from "../../src/models/settings.js";
 import { loadFeatureFlags } from "../../src/config/featureFlags.js";
@@ -46,6 +48,7 @@ import { sourcePanelData } from "../../src/services/sourcePanel.js";
 import { exportCollection, setCollectionShareHandler, setImportCacheDirProvider, sweepOrphanedCollectionExports } from "../../src/services/documentImporter.js";
 import { setOcrDataDir } from "../../src/services/ocrEngine.js";
 import { migrateNumericFontScale } from "../../src/desktop/zoom.js";
+import type { FontScale } from "../../src/models/settings.js";
 import { extractLinkFromArgv, parseLink, resolveLink, type LinkResolution } from "../../src/desktop/enlaces.js";
 import { composePressDocument, type PressFace, type PressLang, type PressMessage } from "../../src/desktop/prensa.js";
 import { lessons as GUIDE_LESSONS } from "../../src/guide/catalog.js";
@@ -80,7 +83,7 @@ import { runProductionSpeedBench } from "./speedBenchService.ts";
 import { DownloadPaused } from "./core/download.ts";
 import { DESKTOP_CATALOG } from "../../src/core/catalog.js";
 import { DEFAULT_SYSTEM_PROMPT } from "../../src/core/engine.js";
-import { DEFAULT_MEMORY_SETTINGS, getCustomSystemPrompt, getDisabledToolNames, getEmergencyRegion, getPersonalityId, getMemorySettings, setActiveModelId, setCustomSystemPrompt, setDeepResearchMode, setDisabledToolNames, setEmergencyRegion, setHidePromptIdeas, setLanguageId, setMaxTokens, setMemorySettings, setNoticesAutostart, setNoticesResident, setNoticesShowText, setPersonalityId, setRoutingPreset, setModelRoleAssignment, setAdaptiveRoutingEnabled, setFontScale, setReadAloudEnabled, setSendOnEnter, setVoiceInputEnabled, setVoiceSystemReserveEnabled } from "../../src/models/settings.js";
+import { DEFAULT_MEMORY_SETTINGS, getCustomSystemPrompt, getDisabledToolNames, getEmergencyRegion, getPersonalityId, getMemorySettings, setActiveModelId, setCustomSystemPrompt, setDeepResearchMode, setDisabledToolNames, setEmergencyRegion, setHidePromptIdeas, setLanguageId, setMaxTokens, setMemorySettings, setNoticesAutostart, setNoticesResident, setNoticesShowText, setPersonalityId, setRoutingPreset, setModelRoleAssignment, setAdaptiveRoutingEnabled, getFontScale, setFontScale, setReadAloudEnabled, setSendOnEnter, setVoiceInputEnabled, setVoiceSystemReserveEnabled } from "../../src/models/settings.js";
 import { markToolPermissionsPending, markToolPermissionsUnreadable, setDisabledTools } from "../../src/agent/tools/toolPermissions.js";
 import { loadDisabledToolsWithDiagnostic } from "../../src/services/toolPermissionsLoad.js";
 import { PERSONALITIES } from "../../src/constants/personalities.js";
@@ -105,6 +108,7 @@ import { registerAgendaIpc } from "./ipcAgenda.ts";
 import { registerVoiceIpc } from "./ipcVoice.ts";
 import { buildPressPdf, composeTurnMaterial, stringsFor, surfaceString, sweepShellTempDirs } from "./turnMaterial.ts";
 import { modelManagerData, packsData } from "./surfaceData.ts";
+import { runInBackground } from "./background.ts";
 export { stringsFor, sweepShellTempDirs } from "./turnMaterial.ts";
 export { plainModelLabel, modelList, recommendation } from "./modelListData.ts";
 export { modelManagerData, aboutData, packsData, packGuideSections, libraryData } from "./surfaceData.ts";
@@ -161,6 +165,16 @@ export interface Prefs {
    * bloqueada.
    */
   emergencyRegion?: string;
+  /**
+   * PF2 (auditoría 2026-12-15): el espejo público del escalón de
+   * tamaño del texto. La elección vive sellada en el almacén; sin
+   * espejo, la pantalla de desbloqueo y la vuelta tras el
+   * autobloqueo pintaban siempre el tamaño estándar, aunque la
+   * persona hubiera elegido el grande. Se escribe al elegirlo y se
+   * re-sincroniza en cada desbloqueo, como la región; su único
+   * lector es la foto bloqueada.
+   */
+  fontScaleStep?: FontScale;
 }
 
 interface StoredTurn {
@@ -194,6 +208,10 @@ interface StoredTurn {
    * superficie pinta su línea al servir la conversación,
    * también tras reabrirla. */
   provenance?: SentenceProvenance[];
+  /** Auditoría 2026-12-15 (espejo del móvil): las notas de la
+   * caja de comprobación de fuentes de esta respuesta, validadas
+   * al cargar como la procedencia. */
+  numberConflicts?: Array<{ unit: string; sourceSentence: string; omission?: boolean }>;
   /** La marca de «Reportar» de esta respuesta (ISO): vive
    * dentro del turno, como editedAt; borrar el turno o la
    * conversación la borra con ellos. */
@@ -208,6 +226,24 @@ interface Conversation {
   summary: string | null;
   summarizedTurns: number;
   turns: StoredTurn[];
+}
+
+/** Auditoría 2026-12-15: la forma guardada de las notas de la
+ * caja de comprobación de fuentes; lo que no la tiene cae a
+ * «sin nota», nunca a una nota inventada. Como mucho dos. */
+export function validNumberConflicts(
+  raw: unknown,
+): Array<{ unit: string; sourceSentence: string; omission?: boolean }> | null {
+  if (!Array.isArray(raw)) return null;
+  const out: Array<{ unit: string; sourceSentence: string; omission?: boolean }> = [];
+  for (const c of raw.slice(0, 2)) {
+    if (!c || typeof c !== "object") return null;
+    const { unit, sourceSentence, omission } = c as Record<string, unknown>;
+    if (typeof unit !== "string" || typeof sourceSentence !== "string" || sourceSentence.trim() === "") return null;
+    if (omission !== undefined && typeof omission !== "boolean") return null;
+    out.push(omission === undefined ? { unit, sourceSentence } : { unit, sourceSentence, omission });
+  }
+  return out.length > 0 ? out : null;
 }
 
 export const LOCALES = { es, en, pt } as const;
@@ -262,7 +298,14 @@ export function setDeleteUndoWindowMsForTests(ms: number): void {
  * se CANCELA, no se finaliza: guardar sin sesión es un
  * no-op sellado, así que finalizar al bloquear borraría
  * en memoria sin persistir, la peor de las formas. */
-export const pendingDeletes = new Map<string, ReturnType<typeof setTimeout>>();
+export const pendingDeletes = new Map<string, ReturnType<typeof setTimeout> | null>();
+/** Auditoría 2026-12-15 (PF10): el plazo de cada pendiente y, mientras
+ * la persona tiene el aviso bajo el ratón o el foco, lo que le quedaba.
+ * Un pendiente retenido vive en pendingDeletes con valor null. */
+const pendingDeleteDeadline = new Map<string, number>();
+const pendingDeleteRemaining = new Map<string, number>();
+/** Al soltar un aviso retenido, la ventana nunca vuelve con menos de esto. */
+export const DELETE_RESUME_MIN_MS = 2_000;
 export let currentAbort: AbortController | null = null;
 // #118-B: el banco de velocidad en curso. La exclusión
 // mutua con el motor se cobra en las tres puertas: con un
@@ -378,7 +421,23 @@ function prefsPath(): string {
   return path.join(app.getPath("userData"), "nido-prefs.json");
 }
 
+/** Auditoría 2026-12-15 (PF16): el idioma elegido, solo cuando las
+ * preferencias ya se leyeron. Antes de leerlas, prefs.lang vale el
+ * «en» de siembra y no es la elección de nadie. */
+let prefsLoaded = false;
+export function chosenLangIfLoaded(): Lang | null {
+  return prefsLoaded ? prefs.lang : null;
+}
+
 async function loadPrefs(): Promise<void> {
+  try {
+    await loadPrefsInner();
+  } finally {
+    prefsLoaded = true;
+  }
+}
+
+async function loadPrefsInner(): Promise<void> {
   let raw: string;
   try {
     raw = await readFile(prefsPath(), "utf8");
@@ -426,6 +485,7 @@ async function loadPrefs(): Promise<void> {
         typeof parsed.emergencyRegion === "string" && /^[A-Z]{2}$/.test(parsed.emergencyRegion)
           ? parsed.emergencyRegion
           : undefined,
+      fontScaleStep: isFontScale(parsed.fontScaleStep) ? parsed.fontScaleStep : undefined,
       surgeryOutcome:
         parsed.surgeryOutcome &&
         (parsed.surgeryOutcome.gesture === "restore" || parsed.surgeryOutcome.gesture === "wipe") &&
@@ -561,7 +621,8 @@ function senderOk(event: Electron.IpcMainInvokeEvent, channel: string): boolean 
     !win.isDestroyed() &&
     event.senderFrame != null &&
     isAppUrl(event.senderFrame.url);
-  if (!ok) ipcRejectedAttempts.push({ channel, at: new Date().toISOString() });
+  // Auditoría 2026-12-15 (PS7): con tope, como el registro del shell.
+  if (!ok) pushCapped(ipcRejectedAttempts, { channel, at: new Date().toISOString() });
   return ok;
 }
 
@@ -665,10 +726,15 @@ const nidoMessaging = createNidoMessaging({
       | undefined;
     const title = typeof nido?.notifyTitle === "string" ? nido.notifyTitle : "NIDO";
     const body = typeof nido?.notifyBody === "string" ? nido.notifyBody : "New NIDO message";
-    void notifyNow({ title, body });
+    runInBackground("aviso del sistema", notifyNow({ title, body }));
   },
   setBackgroundNotifier: (fn) => setNidoBackgroundNotifier(fn),
   setBlocked: (pkHex, blocked) => setContactBlocked(pkHex, blocked),
+  openReportMail: (url) => shell.openExternal(url),
+  markPeerReported: (pkHex) => savePeerReport(pkHex),
+  peerReported: (pkHex) => hasPeerReport(pkHex),
+  reportLang: () => prefs.lang,
+  appVersion: () => app.getVersion(),
   t: (key, vars) => {
     let value: unknown = stringsFor(prefs.lang);
     for (const part of key.split(".")) value = (value as Record<string, unknown> | undefined)?.[part];
@@ -749,6 +815,9 @@ export async function onUnlocked(sess: VaultSession): Promise<void> {
     await setFontScale(migrateNumericFontScale(captured)).catch(() => undefined);
     await savePrefs().catch(() => undefined);
   }
+  // PF2: el espejo público del tamaño del texto se re-sincroniza
+  // en cada desbloqueo, tras la migración, como el de la región.
+  await mirrorFontScale(await getFontScale().catch(() => prefs.fontScaleStep ?? "standard"));
   // E3.7 (la fijación que la cabecera de dataDir.ts declaraba
   // pendiente de esta etapa): el directorio de paquetes y el de
   // embeddings también se fijan a los datos de la app. Sin estas
@@ -842,7 +911,7 @@ export async function onUnlocked(sess: VaultSession): Promise<void> {
     };
   }
   sess.onLock(() => {
-    void onLocked();
+    runInBackground("bloqueo", onLocked());
   });
   await loadConversations();
   // E11 (paso 9): la base del índice se abre con la sesión
@@ -944,7 +1013,7 @@ export async function onUnlocked(sess: VaultSession): Promise<void> {
   // E8 (paso 3): con la base ya abierta, el ejecutor reconcilia
   // su agenda y corre la pasada de recuperación: lo que venció
   // con la bóveda bloqueada se presenta ahora, entero.
-  void noticeVaultUnlocked();
+  runInBackground("avisos al desbloquear", noticeVaultUnlocked());
   // E8 (paso 6): el menú de la bandeja relee su estado tras
   // el desbloqueo (el contador de sin atender ya es real).
   refreshTrayMenu();
@@ -955,7 +1024,7 @@ export async function onUnlocked(sess: VaultSession): Promise<void> {
   // Mensajes NIDO: con la bóveda abierta, las claves P2P se leen; si la
   // persona ya aceptó las condiciones, el enlace arranca solo, en vuelo
   // olvidado (el desbloqueo no espera a la red).
-  void nidoMessaging.onUnlocked();
+  runInBackground("mensajería al desbloquear", nidoMessaging.onUnlocked());
 }
 
 export async function onLocked(): Promise<void> {
@@ -963,6 +1032,9 @@ export async function onLocked(): Promise<void> {
   tornDown = true;
   loadEpoch += 1;
   drainPendingConfirms();
+  // PS3: las rutas concedidas por el diálogo de guardar no
+  // sobreviven al bloqueo.
+  clearSavePaths();
   // UI-5: el bloqueo CANCELA el pendiente del borrado,
   // no lo finaliza (guardar sin sesión es un no-op
   // sellado: finalizar aquí borraría en memoria sin
@@ -1014,7 +1086,7 @@ export async function onLocked(): Promise<void> {
   // (hallazgo 23 de la ronda 2): Kokoro se libera al
   // bloquear, y la vista detiene su bucle en su oyente de
   // bloqueo, para las dos voces.
-  void voiceProcessManager?.releaseSpeech();
+  runInBackground("liberar la voz", voiceProcessManager?.releaseSpeech());
   // La barrida de los temporales en claro de la carcasa
   // (caza ronda 3): al bloquear, ningún fichero de
   // export-tmp ni de paste-tmp puede estar vivo (el
@@ -1038,7 +1110,7 @@ export async function onLocked(): Promise<void> {
   // mensajero se descarta entera (su destroy detiene el enlace) y el
   // estado del panel se limpia en este mismo tick, sin esperar a la red:
   // la sesión se suelta a continuación, síncrona como siempre.
-  void nidoMessaging.onLocked();
+  runInBackground("mensajería al bloquear", nidoMessaging.onLocked());
   session = null;
   conversations = [];
   // #116: el seguimiento pendiente del enrutador muere
@@ -1457,6 +1529,11 @@ async function loadConversations(): Promise<void> {
             if (valid) turn.provenance = valid;
             else delete turn.provenance;
           }
+          if (turn.numberConflicts !== undefined) {
+            const valid = validNumberConflicts(turn.numberConflicts);
+            if (valid) turn.numberConflicts = valid;
+            else delete turn.numberConflicts;
+          }
           if (turn.reportedAt !== undefined && typeof turn.reportedAt !== "string") {
             delete turn.reportedAt;
           }
@@ -1525,10 +1602,38 @@ async function finalizeConversationDelete(id: string): Promise<boolean> {
  * duplica el temporizador. */
 export function schedulePendingDelete(id: string): void {
   if (pendingDeletes.has(id)) return;
+  armPendingDelete(id, deleteUndoWindowMs);
+}
+
+function armPendingDelete(id: string, ms: number): void {
   const timer = setTimeout(() => {
-    void expirePendingDelete(id);
-  }, deleteUndoWindowMs);
+    runInBackground("caducar un borrado pendiente", expirePendingDelete(id));
+  }, ms);
   pendingDeletes.set(id, timer);
+  pendingDeleteDeadline.set(id, Date.now() + ms);
+}
+
+/** Auditoría 2026-12-15 (PF10, WCAG 2.2.1): retener o soltar la
+ * ventana de deshacer mientras la persona tiene el aviso bajo el ratón
+ * o el foco. Retener guarda lo que quedaba y desarma; soltar re-arma
+ * con eso (nunca menos de DELETE_RESUME_MIN_MS). Devuelve si había
+ * pendiente. Bloquear la bóveda cancela también los retenidos. */
+export function holdPendingDelete(id: string, hold: boolean): boolean {
+  if (!pendingDeletes.has(id)) return false;
+  const timer = pendingDeletes.get(id) ?? null;
+  if (hold) {
+    if (timer === null) return true;
+    clearTimeout(timer);
+    const left = (pendingDeleteDeadline.get(id) ?? Date.now()) - Date.now();
+    pendingDeleteRemaining.set(id, Math.max(0, left));
+    pendingDeletes.set(id, null);
+    return true;
+  }
+  if (timer !== null) return true;
+  const left = pendingDeleteRemaining.get(id) ?? deleteUndoWindowMs;
+  pendingDeleteRemaining.delete(id);
+  armPendingDelete(id, Math.max(left, DELETE_RESUME_MIN_MS));
+  return true;
 }
 
 /** La expiración del pendiente: si hay un turno en
@@ -1542,22 +1647,26 @@ async function expirePendingDelete(id: string): Promise<void> {
     pendingDeletes.set(
       id,
       setTimeout(() => {
-        void expirePendingDelete(id);
+        runInBackground("caducar un borrado pendiente", expirePendingDelete(id));
       }, 2_000),
     );
     return;
   }
   pendingDeletes.delete(id);
+  pendingDeleteDeadline.delete(id);
+  pendingDeleteRemaining.delete(id);
   await finalizeConversationDelete(id);
 }
 
 /** Deshacer el pendiente: desarma y desmarca. Devuelve
  * si había pendiente. */
 export function cancelPendingDelete(id: string): boolean {
+  if (!pendingDeletes.has(id)) return false;
   const timer = pendingDeletes.get(id);
-  if (!timer) return false;
-  clearTimeout(timer);
+  if (timer) clearTimeout(timer);
   pendingDeletes.delete(id);
+  pendingDeleteDeadline.delete(id);
+  pendingDeleteRemaining.delete(id);
   return true;
 }
 
@@ -1567,8 +1676,10 @@ export function cancelPendingDelete(id: string): boolean {
  * pieza, y tras desbloquear cada conversación está
  * ahí, como si el borrado no se hubiera pedido. */
 function clearPendingDeletes(): void {
-  for (const timer of pendingDeletes.values()) clearTimeout(timer);
+  for (const timer of pendingDeletes.values()) if (timer) clearTimeout(timer);
   pendingDeletes.clear();
+  pendingDeleteDeadline.clear();
+  pendingDeleteRemaining.clear();
 }
 
 export async function saveConversations(): Promise<void> {
@@ -2072,6 +2183,7 @@ async function runOneTurn(
       judgeMode: result.judgeMode,
       judgeStatus: result.judgeStatus,
       provenance: provenanceForStorage(result.provenance),
+      numberConflicts: result.numberConflicts,
       sources: panelSources,
       evidence: result.evidence,
       warnings: result.warnings,
@@ -2103,7 +2215,7 @@ async function runOneTurn(
   // El resumen guardado: al crecer la conversación, los turnos
   // viejos se condensan con el productor de resúmenes (la misma
   // fachada, E-6) y quedan en el almacén cifrado.
-  void maybeSummarize(conv, lang);
+  runInBackground("resumen de la conversación", maybeSummarize(conv, lang));
   return {
     ok: true,
     result: {
@@ -2345,6 +2457,18 @@ export async function currentSpeedSummaries(light: boolean): Promise<Map<string,
  * un código bien formado entra; el espejo no se mueve si
  * ya dice lo mismo, y su persistencia es la de las prefs.
  */
+/** PF2: el escritor del espejo del tamaño del texto, con la misma forma. */
+export async function mirrorFontScale(step: FontScale): Promise<void> {
+  if (!isFontScale(step)) return;
+  if (prefs.fontScaleStep === step) return;
+  prefs = { ...prefs, fontScaleStep: step };
+  await savePrefs().catch(() => undefined); // silencio-justificado: el espejo es una comodidad; la verdad sigue sellada en el almacén
+}
+
+export function isFontScale(v: unknown): v is FontScale {
+  return v === "small" || v === "compact" || v === "standard" || v === "large" || v === "extra-large";
+}
+
 async function mirrorEmergencyRegion(code: string): Promise<void> {
   if (!/^[A-Z]{2}$/.test(code)) return;
   if (prefs.emergencyRegion === code) return;
@@ -2689,12 +2813,13 @@ export async function installServices(): Promise<void> {
         return { ok: false, reason: "build-failed" };
       }
       const dir = path.join(app.getPath("userData"), "export-tmp");
-      await mkdir(dir, { recursive: true });
+      // PS12: los temporales solo para esta cuenta del sistema.
+      await mkdir(dir, { recursive: true, mode: 0o700 });
       draftPath = path.join(
         dir,
         `draft-${Date.now()}-${randomUUID().slice(0, 8)}.pdf`,
       );
-      await writeFile(draftPath, pdf);
+      await writeFile(draftPath, pdf, { mode: 0o600 });
       const win = BrowserWindow.fromWebContents(event.sender) ?? undefined;
       const opts = { defaultPath: doc.defaultName };
       const r = win
@@ -2989,6 +3114,7 @@ export async function installServices(): Promise<void> {
         args?.fontScaleStep === "extra-large"
       ) {
         await setFontScale(args.fontScaleStep);
+        await mirrorFontScale(args.fontScaleStep);
       }
       if (Array.isArray(args?.disabledTools)) {
         // Los permisos del agente: el cuarto campo del canal que

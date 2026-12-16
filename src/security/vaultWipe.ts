@@ -84,6 +84,10 @@ export const WIPE_CENSUS: readonly string[] = [
   "assets",
   "export-tmp",
   "paste-tmp",
+  // Auditoría 2026-12-15 (PS10): la agenda cifrada de avisos y el
+  // registro de la mesa M-02 también viven en la base de userData.
+  "notice-agenda.bin",
+  "m02-registro.jsonl",
 ];
 
 /** La hoja que borra un punto del censo (fichero o directorio entero). */

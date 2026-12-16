@@ -21,7 +21,7 @@ const isWindows = process.platform === "win32";
 
 export default defineConfig({
   test: {
-    setupFiles: ["./src/test/windowsFsSetup.ts", "./src/test/toolPermissionsSetup.ts"],
+    setupFiles: ["./src/test/windowsFsSetup.ts", "./src/test/toolPermissionsSetup.ts", "./src/test/p2pTermsSetup.ts"],
     ...(isWindows ? { testTimeout: 30_000, hookTimeout: 60_000 } : {}),
   },
 });
