@@ -172,6 +172,21 @@ export const MODEL_DESCRIPTIONS: Record<string, Record<SupportLang, string>> = {
     en: "The large Gemma, with official QAT quantization and hybrid attention, under the Gemma terms.",
     pt: "O Gemma grande, com quantização QAT oficial e atenção híbrida, sob os termos do Gemma.",
   },
+  "lfm2-vl-450m-q4_0": {
+    es: "El modelo de fotos: contesta preguntas sobre una foto o una captura, sin internet. Responde en español e inglés. Necesita su proyector de visión. Su licencia limita el uso comercial a entidades con menos de 10 millones de dólares de ingresos al año.",
+    en: "The photo model: it answers questions about a photo or a screenshot, offline. It answers in Spanish and English. It needs its vision projector. Its license limits commercial use to entities with under 10 million US dollars in yearly revenue.",
+    pt: "O modelo de fotos: responde perguntas sobre uma foto ou uma captura de tela, sem internet. Responde em espanhol e inglês. Precisa do seu projetor de visão. Sua licença limita o uso comercial a entidades com menos de 10 milhões de dólares de receita por ano.",
+  },
+  "lfm2-vl-450m-mmproj-q8_0": {
+    es: "Los ojos del modelo de fotos: descárgalo junto a ese modelo para que pueda ver tus fotos.",
+    en: "The eyes of the photo model: download it together with that model so it can see your photos.",
+    pt: "Os olhos do modelo de fotos: baixe junto com esse modelo para que ele possa ver suas fotos.",
+  },
+  "gemma-4-e4b-it-mmproj": {
+    es: "Funciona junto al modelo Gemma 4 E4B para que conteste preguntas sobre fotos en español, inglés y portugués, cuando Gemma 4 es tu modelo de chat.",
+    en: "Works together with the Gemma 4 E4B model so it can answer questions about photos in Spanish, English and Portuguese, when Gemma 4 is your chat model.",
+    pt: "Funciona junto com o modelo Gemma 4 E4B para que ele responda perguntas sobre fotos em espanhol, inglês e português, quando o Gemma 4 é o seu modelo de chat.",
+  },
   "multilingual-e5-small-q8": {
     es: "El modelo de búsqueda de NIDO: convierte tus paquetes y tus documentos en vectores en español, inglés y portugués, para encontrarlos por su significado. NIDO lo gestiona por su cuenta.",
     en: "NIDO's search model: it turns your packs and your documents into vectors in Spanish, English and Portuguese, so they can be found by what they mean. NIDO manages it on its own.",

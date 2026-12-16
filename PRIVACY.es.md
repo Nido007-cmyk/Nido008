@@ -31,6 +31,13 @@ sale nunca del aparato. No hay sincronización, ni servicio de
 respaldo, ni copia en la nube: no podríamos leer tus datos ni
 queriendo, porque nunca los recibimos.
 
+Cuando preguntas en el chat sobre una foto o una captura de
+pantalla, el modelo de fotos la mira en tu computadora, sin red.
+NIDO trabaja con una copia temporal, reducida y sin los metadatos
+de la foto (como la ubicación), y borra esa copia en cuanto
+termina la respuesta. La conversación guarda tu pregunta, no la
+imagen.
+
 Si pierdes tu contraseña, tus datos no se pueden recuperar. Es el
 precio honesto de este diseño, y la app lo dice cuando creas tu
 bóveda.

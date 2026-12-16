@@ -251,3 +251,23 @@ describe("la puerta M1 en generate() (ronda 9, paso 4)", () => {
     expect(isNativeGateTaken()).toBe(false);
   });
 });
+
+describe("isGenerating: la pregunta sobre una foto no descarga el chat mientras escribe", () => {
+  it("es true con una generación en línea (encolada o corriendo) y false al asentarse", async () => {
+    await llamaEngine.load(FILENAME);
+    expect(llamaEngine.isGenerating).toBe(false);
+    const b1 = newBlocker();
+    world.blockers = [b1];
+    const p1 = llamaEngine.generate({
+      messages: [{ role: "user", content: "cuenta algo" }],
+      nPredict: 64,
+    });
+    // Al llamar ya cuenta, antes de que el doble arranque.
+    expect(llamaEngine.isGenerating).toBe(true);
+    await vi.waitFor(() => expect(world.promptStarted).toBe(1));
+    expect(llamaEngine.isGenerating).toBe(true);
+    b1.release();
+    await p1;
+    expect(llamaEngine.isGenerating).toBe(false);
+  });
+});

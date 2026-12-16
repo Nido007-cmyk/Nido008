@@ -45,8 +45,10 @@ describe("agenda y modelos con el kit", () => {
 
   it("en modelos solo queda el ancho de la barra, que depende de los bytes", () => {
     const styles = models.match(/style=\{\{/g)?.length ?? 0;
-    expect(styles).toBe(2);
-    expect(models.match(/role="progressbar"/g)?.length).toBe(2);
+    // Tres barras: la de los modelos de chat, la del modelo de
+    // búsqueda y la de los modelos de foto (preguntar sobre fotos).
+    expect(styles).toBe(3);
+    expect(models.match(/role="progressbar"/g)?.length).toBe(3);
   });
 
   it("borrar un modelo del disco pide confirmación con el botón de peligro", () => {

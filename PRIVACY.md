@@ -27,6 +27,12 @@ derived from your password and never leaves the device. There is
 no sync, no backup service and no cloud copy: we could not read
 your data even if we wanted to, because we never receive it.
 
+When you ask about a photo or a screenshot in the chat, the photo
+model looks at it on your computer, with no network. NIDO works on
+a temporary copy, scaled down and without the photo's metadata
+(such as location), and deletes that copy as soon as the answer
+ends. The conversation keeps your question, not the image.
+
 If you lose your password, your data cannot be recovered. That is
 the honest price of this design, and the app says so when you
 create your vault.

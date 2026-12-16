@@ -203,11 +203,15 @@ describe("tanda del rojo · paso 3 · el freno selectivo y la segunda letra (CM-
     // Nota de sucesión (2026-12-15, auditoría · paridad PC, PA19): el
     // respaldo del móvil que se nombra como tal en lugar de «dañado»
     // (vaultRestoreFromPhone, ×3) lo deja en 569 (568 de la accesibilidad más esta).
+    // Nota de sucesión (2026-12-16, visión en PC): la sección de
+    // Modelos para preguntar sobre fotos (roleVision, photoTitle,
+    // photoNote, photoLanguages, photoProjectorFor, ×3) lo deja en 574.
     // Nota de sucesión (2026-12-16, decodificación especulativa en PC):
     // el ajuste del borrador en el grupo Motor (evalSpeculativeActive,
     // evalSpeculativeEffect, evalSpeculativeLabel, evalSpeculativePair,
-    // evalSpeculativePairs, evalSpeculativeStats, ×3) lo deja en 575.
-    expect(counts[0]).toBe(575);
+    // evalSpeculativePairs, evalSpeculativeStats, ×3) lo deja en 580
+    // (574 de la visión más estas 6).
+    expect(counts[0]).toBe(580);
     expect(counts[1]).toBe(counts[0]);
     expect(counts[2]).toBe(counts[0]);
   });
@@ -241,9 +245,10 @@ describe("tanda del rojo · paso 3 · el freno selectivo y la segunda letra (CM-
     expect(count(actionFn, "disabled={disabled} onClick={() => void load(m.id, false)}")).toBe(2);
   });
 
-  it("6 · guarda de coherencia: ModelInfo declara redSource, las cuatro llamadas a fitText pasan la fuente de su tarjeta y ninguna letra de rojo se pinta fuera de fitText", () => {
+  it("6 · guarda de coherencia: ModelInfo declara redSource, las cinco llamadas a fitText pasan la fuente de su tarjeta y ninguna letra de rojo se pinta fuera de fitText", () => {
     expect(modelInfo).toContain("redSource?:");
-    expect(count(appSrc, "fitText(m.fit, m.redSource, P)")).toBe(3);
+    // La fila del modelo de visión (preguntar sobre fotos) suma la cuarta llamada de fila.
+    expect(count(appSrc, "fitText(m.fit, m.redSource, P)")).toBe(4);
     expect(appSrc).toContain("fitText(recFit, recCard?.redSource ?? null, P)");
     // Ninguna letra de rojo fuera de fitText: cada
     // aparición de las dos claves pintadas vive en su

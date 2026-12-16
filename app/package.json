@@ -4,6 +4,7 @@
   },
   "dependencies": {
     "@balena/unbzip2-stream": "1.4.2",
+    "@fugood/llama.node": "1.8.0",
     "@napi-rs/canvas": "1.2.1",
     "@tesseract.js-data/eng": "1.0.0",
     "@tesseract.js-data/por": "1.0.0",

@@ -32,6 +32,20 @@ motor precompilados por plataforma y GPU (CUDA, Vulkan, Metal)
 cuando la máquina la ofrece. Se carga un modelo cada vez; cambiar
 de modelo libera el anterior.
 
+Las preguntas sobre una foto o una captura de pantalla van por una
+segunda vía, porque node-llama-cpp no admite imágenes. Usan el
+soporte multimodal de llama.cpp a través de `@fugood/llama.node`, en
+un proceso de utilidad aparte que vive lo que dura una pregunta:
+carga en la CPU el modelo de visión y su proyector, contesta y se
+cierra. El modelo de visión es el pequeño LFM2-VL-450M con su
+proyector, o Gemma 4 E4B con su propio proyector cuando Gemma 4 E4B
+es el modelo de chat activo. Antes de cargar, la misma cuenta de
+memoria decide si el modelo de visión cabe junto al de chat o si el
+de chat tiene que descargarse para la pregunta. La foto se lee de
+una copia temporal, reducida y recodificada sin sus metadatos, que
+se borra al terminar la respuesta. El código vive en `src/vision/`
+y en `app/electron/visionProcess.ts`.
+
 ## Si un modelo cabe se calcula, no se intuye
 
 El conjunto de trabajo de un modelo se cuenta entero antes de
@@ -114,7 +128,7 @@ como no ejecutado, nunca se presenta como probado.
 
 ## Licencias
 
-NIDO PC es MIT (ver [LICENSE](../../LICENSE)). llama.cpp y
-node-llama-cpp son MIT. Cada modelo conserva su propia licencia,
+NIDO PC es MIT (ver [LICENSE](../../LICENSE)). llama.cpp,
+node-llama-cpp y `@fugood/llama.node` son MIT. Cada modelo conserva su propia licencia,
 enseñada en su ficha antes de descargarlo; la app nunca
 redistribuye pesos de modelos.
