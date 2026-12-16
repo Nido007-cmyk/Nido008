@@ -253,7 +253,17 @@ describe("las herramientas del turno", () => {
     expect(h.clients[0].callTool).not.toHaveBeenCalled();
     confirm.mockResolvedValueOnce(true);
     expect(await tools.handlers.mcp__github__busca({})).toBe("hecho busca");
-    expect(h.clients[0].callTool).toHaveBeenCalledWith("busca", {});
+    expect(h.clients[0].callTool).toHaveBeenCalledWith("busca", {}, undefined);
+  });
+
+  it("la señal del turno llega hasta el programa: parar el turno le avisa (C-1)", async () => {
+    const h = harness([gh]);
+    await h.mgr.onUnlocked();
+    await h.settle();
+    const ctrl = new AbortController();
+    const tools = h.mgr.turnTools(async () => true, (k) => k, ctrl.signal)!;
+    expect(await tools.handlers.mcp__github__busca({})).toBe("hecho busca");
+    expect(h.clients[0].callTool).toHaveBeenCalledWith("busca", {}, ctrl.signal);
   });
 
   it("un programa caído deja de aportar herramientas", async () => {

@@ -173,12 +173,18 @@ export function formatMcpResult(result: McpCallResult, t: McpT): string {
 
 /** Lo que el turno necesita de una conexión viva. */
 export interface McpCaller {
-  callTool(name: string, args: Record<string, unknown>): Promise<McpCallResult>;
+  callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpCallResult>;
 }
 
 /**
  * Handlers de las herramientas de un servidor, cada uno detrás de su
  * confirmación. Sin canal de confirmación, withConfirmation bloquea.
+ * La señal del turno, si viene, viaja hasta la llamada: parar el
+ * turno le dice al programa que se canceló (notifications/cancelled)
+ * en vez de dejarlo terminar la acción por su cuenta (hallazgo C-1
+ * de la caza de errores del 2026-12-16). La espera de la
+ * confirmación no se interrumpe: la señal solo entra en la llamada,
+ * que es lo que corre después del sí.
  */
 export function buildMcpHandlers(
   serverId: string,
@@ -186,6 +192,7 @@ export function buildMcpHandlers(
   caller: McpCaller,
   requestConfirm: RequestConfirm | undefined,
   t: McpT,
+  signal?: AbortSignal,
 ): Record<string, ToolHandler> {
   const out: Record<string, ToolHandler> = {};
   for (const e of entries) {
@@ -193,7 +200,7 @@ export function buildMcpHandlers(
       e.nidoName,
       async (args) => {
         try {
-          return formatMcpResult(await caller.callTool(e.serverToolName, args), t);
+          return formatMcpResult(await caller.callTool(e.serverToolName, args, signal), t);
         } catch {
           return t("callFailed", { server: serverId, tool: flat(e.serverToolName, 80) });
         }

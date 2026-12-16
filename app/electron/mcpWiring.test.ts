@@ -48,7 +48,7 @@ describe("MCP · el turno del chat", () => {
   it("sus herramientas usan la misma confirmación que las de NIDO, en la conversación", () => {
     expect(turn).toContain("const requestConfirm = (req: ConfirmRequest) =>\n    askConfirm(event, {");
     expect(turn).toContain("handlers: buildToolHandlers({ requestConfirm }),");
-    expect(turn).toContain("mcpTools: mcp.turnTools(requestConfirm, mcpString),");
+    expect(turn).toContain("mcpTools: mcp.turnTools(requestConfirm, mcpString, abort.signal),");
     expect(turn).not.toMatch(/turnTools\(\s*async\s*\(\)\s*=>\s*true/);
   });
 

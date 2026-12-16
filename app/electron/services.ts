@@ -2234,8 +2234,10 @@ async function runOneTurn(
   const deps = await productionTurnDeps({
     handlers: buildToolHandlers({ requestConfirm }),
     // Las herramientas de los servidores MCP listos; cada llamada
-    // pregunta en esta conversación antes de ir al programa.
-    mcpTools: mcp.turnTools(requestConfirm, mcpString),
+    // pregunta en esta conversación antes de ir al programa, y la
+    // señal de ESTE turno viaja hasta el programa: si la persona
+    // para, el servidor recibe la cancelación (C-1).
+    mcpTools: mcp.turnTools(requestConfirm, mcpString, abort.signal),
     packFacts: async () => {
       const all = await loadAllPackFacts();
       return { regions: all.regions, facts: all.facts };

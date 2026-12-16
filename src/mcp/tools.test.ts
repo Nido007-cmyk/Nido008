@@ -116,7 +116,7 @@ describe("la confirmación de cada llamada", () => {
     const asked: ConfirmRequest[] = [];
     const handlers = buildMcpHandlers("eco", entries, { callTool }, async (req) => (asked.push(req), true), t);
     expect(await handlers.mcp__eco__eco({ texto: "hola" })).toBe("eco: hola");
-    expect(callTool).toHaveBeenCalledWith("eco", { texto: "hola" });
+    expect(callTool).toHaveBeenCalledWith("eco", { texto: "hola" }, undefined);
     expect(asked).toHaveLength(1);
     expect(asked[0]).toEqual({
       tool: "mcp__eco__eco",
@@ -124,6 +124,14 @@ describe("la confirmación de cada llamada", () => {
       message: "callMessage(server=eco,tool=eco,args=texto: hola)",
       scope: "callScope(server=eco,tool=eco)",
     });
+  });
+
+  it("la señal del turno viaja hasta la llamada al programa (C-1)", async () => {
+    const callTool = vi.fn(async () => result);
+    const ctrl = new AbortController();
+    const handlers = buildMcpHandlers("eco", entries, { callTool }, async () => true, t, ctrl.signal);
+    expect(await handlers.mcp__eco__eco({ texto: "hola" })).toBe("eco: hola");
+    expect(callTool).toHaveBeenCalledWith("eco", { texto: "hola" }, ctrl.signal);
   });
 
   it("vuelve a preguntar en la segunda llamada: no hay «permitir siempre»", async () => {

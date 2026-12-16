@@ -299,9 +299,10 @@ export function createMcpManager(deps: McpManagerDeps) {
     /**
      * Las herramientas de los servidores listos para un turno del chat,
      * cada una detrás de su confirmación. Sin ninguno listo, undefined
-     * y el turno es el de siempre.
+     * y el turno es el de siempre. La señal del turno, si viene, llega
+     * hasta cada llamada al programa (C-1).
      */
-    turnTools(requestConfirm: RequestConfirm, t: McpT): TurnDeps["mcpTools"] {
+    turnTools(requestConfirm: RequestConfirm, t: McpT, signal?: AbortSignal): TurnDeps["mcpTools"] {
       const ready = [...live.values()].filter((l) => l.status === "ready" && l.client && !l.client.closed && l.entries.length > 0);
       if (ready.length === 0) return undefined;
       const definitions = ready.flatMap((l) => l.entries.map((e) => e.definition));
@@ -309,7 +310,14 @@ export function createMcpManager(deps: McpManagerDeps) {
         {},
         ...ready.map((l) => {
           const client = l.client!;
-          return buildMcpHandlers(l.config.id, l.entries, { callTool: (name, args) => client.callTool(name, args) }, requestConfirm, t);
+          return buildMcpHandlers(
+            l.config.id,
+            l.entries,
+            { callTool: (name, args, sig) => client.callTool(name, args, sig) },
+            requestConfirm,
+            t,
+            signal,
+          );
         }),
       );
       return {
