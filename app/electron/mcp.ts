@@ -52,6 +52,8 @@ export interface McpServerStateDto {
   serverName: string | null;
   tools: { name: string; description: string }[];
   skipped: { name: string; reason: McpToolSkipped["reason"] }[];
+  /** La lista llegó cortada del servidor (tope de páginas): hay herramientas que no se ven. */
+  toolsTruncated: boolean;
 }
 
 export interface McpStateDto {
@@ -80,6 +82,7 @@ interface Live {
   serverName: string | null;
   entries: McpToolEntry[];
   skipped: McpToolSkipped[];
+  toolsTruncated: boolean;
   /** Cada arranque tiene su número: un arranque viejo que termina tarde no pisa al nuevo. */
   generation: number;
 }
@@ -123,6 +126,7 @@ export function createMcpManager(deps: McpManagerDeps) {
       serverName: null,
       entries: [],
       skipped: [],
+      toolsTruncated: false,
       generation: gen,
     };
     live.set(config.id, l);
@@ -135,6 +139,7 @@ export function createMcpManager(deps: McpManagerDeps) {
           l.error = l.error ?? "exited";
           l.client = null;
           l.entries = [];
+          l.toolsTruncated = false;
         });
         if (!current()) {
           client.close();
@@ -142,9 +147,12 @@ export function createMcpManager(deps: McpManagerDeps) {
         }
         l.client = client;
         l.serverName = client.serverName;
-        const tools = await client.listTools();
+        const listed = await client.listTools();
         if (!current()) return;
-        const built = buildMcpToolEntries(config.id, tools);
+        // El corte de páginas viaja al estado: el servidor se marca
+        // listo, pero no como si su lista fuera la entera (C-3).
+        l.toolsTruncated = listed.truncated;
+        const built = buildMcpToolEntries(config.id, listed.tools);
         l.entries = built.entries;
         l.skipped = built.skipped;
         l.status = "ready";
@@ -175,6 +183,7 @@ export function createMcpManager(deps: McpManagerDeps) {
           serverName: l?.serverName ?? null,
           tools: (l?.entries ?? []).map((e) => ({ name: e.serverToolName, description: e.definition.description })),
           skipped: (l?.skipped ?? []).map((s) => ({ name: s.serverToolName, reason: s.reason })),
+          toolsTruncated: l?.toolsTruncated ?? false,
         };
       }),
     };

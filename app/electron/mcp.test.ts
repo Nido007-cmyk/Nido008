@@ -22,7 +22,10 @@ function fakeClient(tools: { name: string; inputSchema?: unknown }[], name = "fa
   const client = {
     serverName: name,
     closed: false,
-    listTools: vi.fn(async () => tools.map((t) => ({ name: t.name, description: `herramienta ${t.name}`, inputSchema: t.inputSchema ?? {} }))),
+    listTools: vi.fn(async () => ({
+      tools: tools.map((t) => ({ name: t.name, description: `herramienta ${t.name}`, inputSchema: t.inputSchema ?? {} })),
+      truncated: false,
+    })),
     callTool: vi.fn(async (tool: string) => ({ text: `hecho ${tool}`, isError: false, skippedParts: 0 })),
     close: vi.fn(() => {
       client.closed = true;
@@ -106,6 +109,23 @@ describe("la vida de los servidores", () => {
     ]);
     expect(st.servers[0].tools.map((t) => t.name)).toEqual(["busca"]);
     expect(st.servers[0].skipped).toEqual([{ name: "lista", reason: "unsupported-params" }]);
+    expect(st.servers[0].toolsTruncated).toBe(false);
+  });
+
+  it("una lista cortada en el servidor se ve en el estado, no se presenta como entera (C-3)", async () => {
+    const h = harness([gh], async () => {
+      const c = fakeClient([{ name: "busca" }]);
+      c.listTools = vi.fn(async () => ({
+        tools: [{ name: "busca", description: "herramienta busca", inputSchema: {} }],
+        truncated: true,
+      }));
+      return c as unknown as McpClient;
+    });
+    await h.mgr.onUnlocked();
+    await h.settle();
+    const st = (await h.call("nido:mcp-state")) as McpStateDto;
+    expect(st.servers[0].status).toBe("ready");
+    expect(st.servers[0].toolsTruncated).toBe(true);
   });
 
   it("al bloquear cierra todos los programas, y con la bóveda bloqueada no se cambia nada", async () => {

@@ -155,15 +155,16 @@ describe("la lista de herramientas", () => {
         return true;
       }),
     );
-    const tools = await client.listTools();
+    const { tools, truncated } = await client.listTools();
     expect(tools.map((t) => t.name)).toEqual(["uno", "dos"]);
+    expect(truncated).toBe(false);
     expect(tools[0].description).toBe("Primera");
     const lists = srv.received.filter((m) => m.method === "tools/list");
     expect(lists.map((m) => m.params)).toEqual([{}, { cursor: "p2" }]);
     client.close();
   });
 
-  it("un servidor que nunca deja de paginar se corta en diez páginas", async () => {
+  it("un servidor que nunca deja de paginar se corta en diez páginas y el corte se dice (C-3)", async () => {
     let page = 0;
     const { client } = await connectFake(
       standard((m, s) => {
@@ -173,8 +174,9 @@ describe("la lista de herramientas", () => {
         return true;
       }),
     );
-    const tools = await client.listTools();
+    const { tools, truncated } = await client.listTools();
     expect(tools).toHaveLength(10);
+    expect(truncated).toBe(true);
     client.close();
   });
 });
@@ -301,7 +303,7 @@ describe("lo que el servidor manda por su cuenta", () => {
         return true;
       }),
     );
-    expect((await client.listTools()).map((t) => t.name)).toEqual(["uno"]);
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["uno"]);
     expect(srv.killed).toBe(false);
     client.close();
   });
@@ -349,7 +351,7 @@ describe("un servidor de verdad", () => {
     try {
       const client = await connectMcp({ command: process.execPath, args: [script] }, { clientVersion: "0.1.7", onExit });
       expect(client.serverName).toBe("eco");
-      const tools = await client.listTools();
+      const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).toEqual(["eco"]);
       const r = await client.callTool("eco", { texto: "hola" });
       expect(r.text).toBe("eco: hola sin-variable");
