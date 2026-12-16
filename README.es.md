@@ -85,6 +85,14 @@ siempre presente.
   cada conexión que la app ha hecho: de qué clase fue, a
   dónde fue, cuántos datos llevó y cuándo. Nunca el
   contenido.
+- **Herramientas de otros programas (MCP), con un sí para cada
+  uso.** Todavía no está en ninguna versión publicada. NIDO no
+  trae ninguna: tú añades en Ajustes, junto a los permisos del
+  agente, un programa que hable MCP, y NIDO lo arranca mientras
+  está desbloqueado. Cada vez que el agente quiere usar una de
+  sus herramientas, NIDO te pregunta primero en la conversación,
+  con el programa, la herramienta y los datos exactos que le
+  enviaría.
 - **Una guía integrada.** La sección Aprende, dentro de la
   Biblioteca, enseña cada función con ejemplos que se pueden
   tocar, escrita solo para lo que la app hace de verdad.
@@ -146,6 +154,9 @@ abajo.
   necesita internet. El único puerto a la escucha es el de
   Mensajes NIDO en tu red local, y solo después de aceptar
   sus condiciones (detalles en [PRIVACY.es.md](PRIVACY.es.md)).
+  Si añades un programa para las herramientas MCP, NIDO habla
+  con él solo en esta computadora, por su entrada y salida,
+  pero ese programa puede usar internet por su cuenta.
 - Sin cuentas, sin telemetría, sin analítica: nada llama a
   casa.
 - Tus datos se guardan cifrados. Si pierdes la contraseña,

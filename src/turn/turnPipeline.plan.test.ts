@@ -93,10 +93,11 @@ import {
   resetConversationState,
 } from "../agent/loop/toolRouter.js";
 
-async function deps(): Promise<TurnDeps> {
+async function deps(partial: Partial<TurnDeps> = {}): Promise<TurnDeps> {
   return productionTurnDeps({
     handlers: {} as TurnDeps["handlers"],
     packFacts: async () => ({ regions: [], facts: [] }),
+    ...partial,
   });
 }
 
@@ -121,6 +122,19 @@ describe("planTurn: el plan antes del envío", () => {
       await deps(),
     );
     expect(outcome.kind).toBe("preempted");
+  });
+
+  it("herramientas MCP (pieza 7): la pregunta que nombra un servidor MCP activo no se convierte en plan, como en el turno", async () => {
+    const mcpTools: TurnDeps["mcpTools"] = {
+      definitions: [],
+      handlers: {},
+      servers: [{ id: "aqueducts", toolNames: [] }],
+    };
+    const outcome = await planTurn(
+      { query: Q, lang: "en", systemPrompt: "", researchMode: true },
+      await deps({ mcpTools }),
+    );
+    expect(outcome.kind).toBe("not-deep");
   });
 
   it("sin el modo activo no hay plan", async () => {

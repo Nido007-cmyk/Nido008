@@ -20,6 +20,10 @@ este repositorio.
   absoluto. La única excepción, dentro de tu propia red, son los
   Mensajes NIDO, y solo después de aceptar sus condiciones: mira
   más abajo.
+- Las herramientas de otros programas (MCP) no hacen nada hasta
+  que tú añades un programa. NIDO habla con él solo en esta
+  computadora y te pregunta antes de cada uso de sus
+  herramientas: mira más abajo.
 
 ## Lo que se queda en tu máquina
 
@@ -91,6 +95,36 @@ Releases, verificables como la primera. Si algún día se
 activa una fuente de actualización, la comprobación solo
 correrá cuando tú la pidas y solo leerá las releases de este
 repositorio, y esta página lo dirá antes.
+
+### Herramientas de otros programas (MCP)
+
+Las herramientas MCP todavía no están en ninguna versión
+publicada. NIDO no trae ningún programa MCP, y nada cambia hasta
+que tú añades uno en Ajustes, junto a los permisos del agente.
+Cuando añades uno:
+
+- NIDO arranca ese programa cuando desbloqueas NIDO y lo cierra
+  cuando NIDO se bloquea o se cierra. Lo arranca directamente,
+  sin consola de comandos, y habla con él solo por la entrada y
+  la salida estándar del programa: NIDO no abre ninguna conexión
+  de red para esto.
+- El programa funciona con los permisos de tu usuario. Por su
+  cuenta puede usar internet o tus archivos, y NIDO no puede ni
+  verlo ni limitarlo; no aparece en el registro de red. Añade
+  solo programas en los que confíes.
+- Sus herramientas solo se ofrecen en los turnos del chat. Cada
+  vez que NIDO quiere usar una, te pregunta primero en la
+  conversación, con el programa, la herramienta y los datos
+  exactos que le enviaría. Nada llega al programa si dices que no
+  o si nadie responde, y no existe «permitir siempre».
+- Lo que apruebas se envía a ese programa, y NIDO no puede
+  controlar lo que el programa haga con ello después. Lo que el
+  programa responde se trata como contenido no confiable.
+- El programa recibe solo las pocas variables de entorno que
+  necesita para arrancar, como dónde están los programas y tus
+  carpetas; ninguna propia de NIDO.
+- La lista de programas se guarda con tus ajustes, cifrada con
+  tu bóveda.
 
 ## Lo que la app no hace nunca
 

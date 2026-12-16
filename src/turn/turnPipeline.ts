@@ -117,6 +117,8 @@ import { chatChoiceStore, choiceTurnKind } from "../agent/loop/toolRouter.js";
 import { describePolicyConfirmation } from "../agent/policy/confirmText.js";
 import type { PolicyDecision } from "../agent/policy/policyEngine.js";
 import type { ToolHandler } from "../agent/tools/dispatcher.js";
+import type { ToolDefinition } from "../agent/tools/manifest.js";
+import { queryMentionsMcp } from "../mcp/tools.js";
 import i18n from "../i18n/index.js";
 import { productionAgentEngine } from "../inference/agentEngine.js";
 import { llamaEngine, llamaModelsDir } from "../inference/LlamaEngine.js";
@@ -258,6 +260,18 @@ export interface TurnDeps {
   engine: AgentEngine;
   /** Los handlers reales de las herramientas (con su confirmación). */
   handlers: Record<string, ToolHandler>;
+  /**
+   * Herramientas MCP (pieza 7): las de los servidores MCP activos de la
+   * persona, cada handler detrás de su confirmación. Se suman a las de
+   * NIDO en el bucle de herramientas, y una pregunta que nombra el
+   * servidor o una herramienta suya va a ese bucle. Sin ellas, el turno
+   * es el de siempre.
+   */
+  mcpTools?: {
+    definitions: readonly ToolDefinition[];
+    handlers: Record<string, ToolHandler>;
+    servers: readonly { id: string; toolNames: readonly string[] }[];
+  };
   /**
    * La confirmación a nivel de política (la del dispatcher): la
    * superficie la responde; el texto del diálogo lo construye
@@ -493,6 +507,11 @@ function modelOnDisk(modelId: string): boolean {
  * reinicio no lo conocía y la elección sobrevivía al cambio
  * de conversación y de idioma.
  */
+
+/** Herramientas MCP (pieza 7): la misma regla para runTurn y planTurn. */
+function mcpForcesAct(query: string, deps: TurnDeps): boolean {
+  return deps.mcpTools !== undefined && queryMentionsMcp(query, deps.mcpTools.servers);
+}
 
 /**
  * La puerta de memoria de los turnos «recordar» (H-GUIA-1,
@@ -951,6 +970,9 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       deps.choiceStore.current = null;
     }
   }
+  // Herramientas MCP (pieza 7): una pregunta que nombra un servidor
+  // MCP activo o una de sus herramientas va al bucle de herramientas.
+  if (intent !== "actuar" && mcpForcesAct(query, deps)) intent = "actuar";
   if (intent === "actuar" || intent === "recordar") {
     let gateOpen = intent === "actuar";
     if (!gateOpen) {
@@ -959,7 +981,8 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     if (gateOpen) {
       const loopResult = await runAgentLoop(query, {
         engine: deps.engine,
-        handlers: deps.handlers,
+        handlers: deps.mcpTools ? { ...deps.mcpTools.handlers, ...deps.handlers } : deps.handlers,
+        extraTools: deps.mcpTools?.definitions,
         lang,
         loadMemory: deps.loadMemory,
         contactSearch: deps.contactSearch,
@@ -1565,7 +1588,7 @@ export async function planTurn(input: TurnInput, deps: TurnDeps): Promise<Resear
   // pregunta abierta si el envío no ocurre; el turno real
   // clasifica en su forma por defecto y sí la consume.
   const intent = classifyIntent(query, { peek: true });
-  if (intent === "actuar") return { kind: "not-deep" };
+  if (intent === "actuar" || mcpForcesAct(query, deps)) return { kind: "not-deep" };
   // Cura 9 de la ronda 2 (H-7): «recordar» solo aparta el
   // turno del plan si la puerta de memoria de runTurn se
   // ABRE (el mismo ayudante): con la puerta cerrada el

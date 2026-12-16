@@ -30,6 +30,10 @@ In scope, because they protect the data on your machine:
   outside the downloads you start and NIDO messages on your local
   network, or NIDO messages accepting anything from outside the
   local network or from someone who is not a paired contact.
+- An MCP tool running without your yes in the conversation, or
+  with different data than you approved; NIDO starting an MCP
+  program you did not add, or while NIDO is locked; or NIDO
+  itself opening a network connection for MCP.
 - Anything that lets content inside the app (a document, a pack, a
   model file) execute code or escape the app's own limits.
 
@@ -37,6 +41,9 @@ Out of scope:
 
 - Issues that require physical access to an unlocked computer, or
   malware already running with your user's permissions.
+- What an MCP program you added does on its own, outside the tool
+  calls you approve. It runs with your user's permissions; report
+  its problems to its authors.
 - The AI model's answers being wrong, rude or unhelpful. That is a
   quality problem, not a vulnerability; please report it as a bug.
 - Vulnerabilities in third-party components that do not affect
@@ -80,7 +87,9 @@ will not pursue legal action over the research itself.
   needs no internet. The only listening port is NIDO messages, only
   on your local network, only after you accept its terms and only
   while NIDO is unlocked; it accepts local network addresses only
-  and an encrypted handshake with your paired contacts.
+  and an encrypted handshake with your paired contacts. MCP
+  programs you add talk to NIDO through their standard input and
+  output, never through a port.
 - **Verified downloads only.** Every model and pack is checked by
   size and SHA-256 hash against the catalog before the native
   engine ever sees it, through one single load path.
@@ -93,7 +102,9 @@ will not pursue legal action over the research itself.
   the catalog pin; SALVORA packs also by their Ed25519 signature.
 - **The agent asks first.** Anything that changes something on
   your machine goes through an explicit confirmation, and every
-  tool has its own switch in Settings.
+  NIDO tool has its own switch in Settings. Every use of an MCP
+  tool asks you first, whatever it does, and every MCP program
+  has its own switch.
 
 ## The trust chain for downloads and packs
 

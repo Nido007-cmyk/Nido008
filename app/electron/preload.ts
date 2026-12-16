@@ -86,6 +86,12 @@ contextBridge.exposeInMainWorld("nido", {
     agendaExport: (kind: string) => ipcRenderer.invoke("nido:agenda-export", {kind}),
     noticeAct: (args: unknown) => ipcRenderer.invoke("nido:notice-act", args),
     // Mensajes NIDO (el mensajero del móvil, por la Wi-Fi local).
+    // Herramientas MCP (mcp.ts, canales nido:mcp-*).
+    mcpState: () => ipcRenderer.invoke("nido:mcp-state"),
+    mcpSave: (server: unknown) => ipcRenderer.invoke("nido:mcp-save", server),
+    mcpRemove: (id: string) => ipcRenderer.invoke("nido:mcp-remove", {id}),
+    mcpSetEnabled: (id: string, enabled: boolean) => ipcRenderer.invoke("nido:mcp-set-enabled", {id, enabled}),
+    mcpReconnect: (id: string) => ipcRenderer.invoke("nido:mcp-reconnect", {id}),
     p2pState: () => ipcRenderer.invoke("nido:p2p-state"),
     p2pAcceptTerms: () => ipcRenderer.invoke("nido:p2p-accept-terms"),
     p2pLinkStart: () => ipcRenderer.invoke("nido:p2p-link-start"),

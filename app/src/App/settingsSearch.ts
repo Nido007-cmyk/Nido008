@@ -47,6 +47,8 @@ interface TabOwnership {
   pcKeys: string[];
   /** Títulos que la vista pinta como literales (los nombres de idioma). */
   extraText: string[];
+  /** Espacios enteros que se miran después de todo lo anterior. */
+  trailingSpaces?: string[];
 }
 
 const OWNERSHIP: Record<SettingsSearchTab, TabOwnership> = {
@@ -82,6 +84,13 @@ const OWNERSHIP: Record<SettingsSearchTab, TabOwnership> = {
     pcPrefixes: [],
     pcKeys: ["toneCustomLabel", "toneCustomPlaceholder", "toneCustomSave"],
     extraText: [],
+    // Las herramientas MCP (pieza 7): su tarjeta, detrás de la
+    // de permisos del agente, pinta el espacio entero `pcMcp`
+    // (los textos de la confirmación de cada llamada viven
+    // aparte, en `pcMcpConfirm`, porque esta pestaña no los
+    // pinta). Va detrás de las demás tarjetas: la nueva no les
+    // quita las palabras que ya aterrizaban en ellas.
+    trailingSpaces: ["pcMcp"],
   },
   models: {
     spaces: ["modelLoadErrorCard", "catalogItemCard", "ramBudget"],
@@ -166,7 +175,7 @@ export function buildSettingsSearchIndex(
   for (const tab of SETTINGS_SEARCH_TABS) {
     const own = OWNERSHIP[tab];
     const leaves: string[] = [...own.extraText];
-    for (const space of own.spaces) collectLeaves(strings[space], leaves);
+    for (const space of [...own.spaces, ...(own.trailingSpaces ?? [])]) collectLeaves(strings[space], leaves);
     for (const [key, value] of Object.entries(pcSurface)) {
       if (
         own.pcKeys.includes(key) ||
@@ -289,6 +298,11 @@ export function settingsSearchLanding(
   });
   if (own.pcKeys.length === 0 && own.extraText.length > 0 && owners.length > 0) {
     owners[0].text = foldSettingsSearchText(`${owners[0].text} ${own.extraText.join(" ")}`);
+  }
+  for (const space of own.trailingSpaces ?? []) {
+    const leaves: string[] = [];
+    collectLeaves(strings[space], leaves);
+    owners.push({ anchor: space, text: foldSettingsSearchText(leaves.join(" ")) });
   }
   // Bucle B-2 · pasada 1: palabra completa. El primer
   // dueño, en el orden declarado, que contiene cada

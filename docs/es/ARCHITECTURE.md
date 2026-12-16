@@ -66,6 +66,20 @@ implementación vive en `src/core/ram.ts` y en
   (`src/p2p/lan/nodeLanManager.ts`, anuncio mDNS en
   `src/p2p/lan/mdns.ts`), y solo tras aceptar sus condiciones y
   con la bóveda abierta; sin eso, cero sockets.
+- **Herramientas MCP: ninguna red desde NIDO, un sí antes de cada
+  llamada.** El cliente MCP opcional (`src/mcp/client.ts`,
+  gestionado por `app/electron/mcp.ts`) solo arranca programas que
+  la persona añadió en Ajustes, sin consola de comandos y solo con
+  la bóveda abierta, y habla JSON-RPC por su entrada y salida
+  estándar; no abre ningún socket para esto. Cada herramienta MCP
+  entra en el catálogo del turno del chat detrás de
+  `withConfirmation` (`src/mcp/tools.ts`): cada llamada enseña el
+  programa, la herramienta y los argumentos exactos y necesita un
+  sí, con la misma comprobación de argumentos congelados que las
+  herramientas propias de NIDO. Las descripciones y los resultados
+  son salida de herramienta no confiable. El programa corre con los
+  permisos de la persona y puede usar la red por su cuenta, cosa
+  que NIDO ni ve ni registra.
 - **Una sola puerta verificada.** Cada fichero de modelo se
   comprueba por tamaño exacto y sha256 contra el catálogo en una
   única función (`src/core/loadPath.ts`) antes de que el

@@ -779,6 +779,12 @@ export interface NidoBridge {
   onTurnPhase(cb: (p: { phase: string }) => void): () => void;
   onConfirmRequest(cb: (p: ConfirmPayload) => void): () => void;
   onVaultLocked(cb: () => void): () => void;
+  // Herramientas MCP (preload.ts, canales nido:mcp-*).
+  mcpState(): Promise<McpStateResult>;
+  mcpSave(server: { id: string; command: string; args: string[]; enabled: boolean }): Promise<McpStateResult>;
+  mcpRemove(id: string): Promise<McpStateResult>;
+  mcpSetEnabled(id: string, enabled: boolean): Promise<McpStateResult>;
+  mcpReconnect(id: string): Promise<McpStateResult>;
   // Mensajes NIDO (preload.ts, canales nido:p2p-*).
   p2pState(): Promise<NidoPanelState>;
   p2pAcceptTerms(): Promise<NidoPanelState>;
@@ -948,3 +954,19 @@ declare global {
     nido: NidoBridge;
   }
 }
+
+// Estado de los servidores MCP (app/electron/mcp.ts).
+export interface McpServerView {
+  id: string;
+  command: string;
+  args: string[];
+  enabled: boolean;
+  status: "off" | "starting" | "ready" | "error";
+  error: "spawn-failed" | "exited" | "timeout" | "protocol" | "server-error" | "too-large" | "closed" | null;
+  serverName: string | null;
+  tools: { name: string; description: string }[];
+  skipped: { name: string; reason: "unsupported-params" | "bad-name" | "too-many" }[];
+}
+export type McpStateResult =
+  | { ok: true; unlocked: boolean; servers: McpServerView[] }
+  | { ok: false; reason: string };

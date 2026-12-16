@@ -36,6 +36,9 @@ import { reconnectKnownContactsOnce } from "../../src/p2p/startupReconnect.js";
 import { getP2pTermsAccepted, setP2pTermsAccepted } from "../../src/models/settings.js";
 import { loadFeatureFlags } from "../../src/config/featureFlags.js";
 import { createNidoMessaging, NIDO_P2P_QUIET_CHANNELS } from "./nidoMessaging.ts";
+import { createMcpManager, NIDO_MCP_QUIET_CHANNELS } from "./mcp.ts";
+import { getMcpServers, setMcpServers } from "../../src/models/settings.js";
+import type { ConfirmRequest } from "../../src/agent/tools/confirm.js";
 import { pokeTaskRuntime, startTaskRuntime } from "./taskRuntime.ts";
 import { voiceHostFactory, VoiceProcessManager } from "./voiceProcess.ts";
 import { PasswordCustodyProvider, vaultBlobPath, type CustodyLevel } from "../../src/security/keyVault.js";
@@ -660,6 +663,7 @@ export const QUIET_CHANNELS: ReadonlySet<string> = new Set([
   "nido:voice-assets",
   // Mensajes NIDO: la foto del panel y la lectura de una conversación.
   ...NIDO_P2P_QUIET_CHANNELS,
+  ...NIDO_MCP_QUIET_CHANNELS,
 ]);
 
 export function handle(
@@ -741,6 +745,24 @@ const nidoMessaging = createNidoMessaging({
     const template = typeof value === "string" ? value : key;
     return template.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => vars?.[k] ?? "");
   },
+});
+
+// Herramientas MCP (pieza 7): los servidores que la persona añade en
+// Ajustes. Viven con la bóveda abierta y sus herramientas solo entran
+// en los turnos del chat, cada llamada con su confirmación.
+export function mcpString(key: string, vars?: Record<string, string>): string {
+  const sec = (stringsFor(prefs.lang) as Record<string, unknown>).pcMcpConfirm as Record<string, unknown> | undefined;
+  const v = sec?.[key];
+  const text = typeof v === "string" ? v : key;
+  return vars ? text.replace(/\{\{(\w+)\}\}/g, (m, name: string) => vars[name] ?? m) : text;
+}
+
+export const mcp = createMcpManager({
+  handle,
+  unlocked: () => session != null,
+  readServers: () => getMcpServers(),
+  writeServers: (servers) => setMcpServers(servers),
+  clientVersion: app.getVersion(),
 });
 
 // ---------------------------------------------------------------------
@@ -1025,6 +1047,7 @@ export async function onUnlocked(sess: VaultSession): Promise<void> {
   // persona ya aceptó las condiciones, el enlace arranca solo, en vuelo
   // olvidado (el desbloqueo no espera a la red).
   runInBackground("mensajería al desbloquear", nidoMessaging.onUnlocked());
+  runInBackground("MCP al desbloquear", mcp.onUnlocked());
 }
 
 export async function onLocked(): Promise<void> {
@@ -1111,6 +1134,7 @@ export async function onLocked(): Promise<void> {
   // estado del panel se limpia en este mismo tick, sin esperar a la red:
   // la sesión se suelta a continuación, síncrona como siempre.
   runInBackground("mensajería al bloquear", nidoMessaging.onLocked());
+  runInBackground("MCP al bloquear", mcp.onLocked());
   session = null;
   conversations = [];
   // #116: el seguimiento pendiente del enrutador muere
@@ -1932,17 +1956,19 @@ async function runOneTurn(
   // modelo descargado a mitad de sesión entra en el siguiente
   // turno sin reiniciar nada (obligación del llamador, §2.1 de la
   // preparación de la cura).
+  const requestConfirm = (req: ConfirmRequest) =>
+    askConfirm(event, {
+      kind: "tool",
+      tool: req.tool,
+      title: req.title,
+      scope: req.scope ?? null,
+      message: req.message,
+    });
   const deps = await productionTurnDeps({
-    handlers: buildToolHandlers({
-      requestConfirm: (req) =>
-        askConfirm(event, {
-          kind: "tool",
-          tool: req.tool,
-          title: req.title,
-          scope: req.scope ?? null,
-          message: req.message,
-        }),
-    }),
+    handlers: buildToolHandlers({ requestConfirm }),
+    // Las herramientas de los servidores MCP listos; cada llamada
+    // pregunta en esta conversación antes de ir al programa.
+    mcpTools: mcp.turnTools(requestConfirm, mcpString),
     packFacts: async () => {
       const all = await loadAllPackFacts();
       return { regions: all.regions, facts: all.facts };
@@ -2485,6 +2511,8 @@ export async function installServices(): Promise<void> {
     // limpia en el registro de sesión nativa, para que el
     // cruce del próximo arranque no la lea como una muerte.
     llamaEngine.stampNativeSessionCleanExit();
+    // Pieza 7: los programas MCP no sobreviven a NIDO.
+    mcp.shutdown();
   });
   app.on("window-all-closed", () => drainPendingConfirms());
   // E11 (paso 7): la llegada en frío: si el arranque trae
@@ -2679,6 +2707,7 @@ export async function installServices(): Promise<void> {
   // los proveedores ya registrados.
 
   nidoMessaging.install();
+  mcp.install();
 
   registerVaultIpc();
 
