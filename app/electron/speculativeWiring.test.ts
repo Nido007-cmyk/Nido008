@@ -65,7 +65,7 @@ describe("decodificación especulativa: el cableado de PC", () => {
   });
 
   it("la foto sirve si se ofrece, el ajuste, el borrador residente, la aceptación y las parejas", () => {
-    expect(ipcVault).toContain("speculativeOffered: speculativeOffered(totalmem())");
+    expect(ipcVault).toContain("speculativeOffered: speculativeOffered(totalmem(), DESKTOP_CATALOG)");
     expect(ipcVault).toContain("speculativeEnabled: session ? await getSpeculativeEnabled().catch(() => false) : false");
     expect(ipcVault).toContain("speculativeDraftId: session ? llamaEngine.getSpeculativeState().draftId : null");
     expect(ipcVault).toContain("speculativeStats: session ? llamaEngine.lastSpeculativeStats : null");

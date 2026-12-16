@@ -121,11 +121,13 @@ describe("speculativeDecision (la forma del móvil)", () => {
     });
   });
 
-  it("el ajuste solo se ofrece con 8 GiB o más", () => {
-    expect(speculativeOffered(SPECULATIVE_MIN_TOTAL_RAM)).toBe(true);
-    expect(speculativeOffered(SPECULATIVE_MIN_TOTAL_RAM - 1)).toBe(false);
-    expect(speculativeOffered(null)).toBe(false);
-    expect(speculativeOffered(Number.POSITIVE_INFINITY)).toBe(false);
+  it("el ajuste solo se ofrece con 8 GiB o más y alguna pareja en el catálogo", () => {
+    expect(speculativeOffered(SPECULATIVE_MIN_TOTAL_RAM, DESKTOP_CATALOG)).toBe(true);
+    expect(speculativeOffered(SPECULATIVE_MIN_TOTAL_RAM - 1, DESKTOP_CATALOG)).toBe(false);
+    expect(speculativeOffered(null, DESKTOP_CATALOG)).toBe(false);
+    expect(speculativeOffered(Number.POSITIVE_INFINITY, DESKTOP_CATALOG)).toBe(false);
+    // Sin ninguna pareja en el catálogo la casilla no aparece.
+    expect(speculativeOffered(SPECULATIVE_MIN_TOTAL_RAM, [])).toBe(false);
   });
 });
 

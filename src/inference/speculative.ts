@@ -87,12 +87,20 @@ export function draftFor(
   return catalog.find((e) => e.id === draftId) ?? null;
 }
 
-/** ¿Se ofrece el ajuste en esta máquina? (solo por la RAM total) */
-export function speculativeOffered(totalRamBytes: number | null | undefined): boolean {
+/**
+ * ¿Se ofrece el ajuste en esta máquina? Hace falta RAM total
+ * suficiente y al menos una pareja medida en el catálogo: sin
+ * pareja la casilla no aparece, porque no haría nada.
+ */
+export function speculativeOffered(
+  totalRamBytes: number | null | undefined,
+  catalog: readonly CatalogEntry[],
+): boolean {
   return (
     typeof totalRamBytes === "number" &&
     Number.isFinite(totalRamBytes) &&
-    totalRamBytes >= SPECULATIVE_MIN_TOTAL_RAM
+    totalRamBytes >= SPECULATIVE_MIN_TOTAL_RAM &&
+    speculativePairNames(catalog).length > 0
   );
 }
 

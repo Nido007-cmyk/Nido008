@@ -92,10 +92,11 @@ export function registerVaultIpc(): void {
     modelRoleAssignments: session ? await getModelRoleAssignments().catch(() => ({})) : {},
     adaptiveRoutingEnabled: session ? await getAdaptiveRoutingEnabled().catch(() => false) : false,
     // Decodificación especulativa (src/inference/speculative.ts):
-    // se ofrece solo con 8 GiB o más de RAM total; el ajuste, el
+    // se ofrece solo con 8 GiB o más de RAM total y alguna pareja
+    // medida en el catálogo; el ajuste, el
     // borrador de la carga residente y la aceptación de la última
     // respuesta, para el grupo Motor de la casa Evaluation.
-    speculativeOffered: speculativeOffered(totalmem()),
+    speculativeOffered: speculativeOffered(totalmem(), DESKTOP_CATALOG),
     speculativeEnabled: session ? await getSpeculativeEnabled().catch(() => false) : false,
     speculativeDraftId: session ? llamaEngine.getSpeculativeState().draftId : null,
     speculativeStats: session ? llamaEngine.lastSpeculativeStats : null,
