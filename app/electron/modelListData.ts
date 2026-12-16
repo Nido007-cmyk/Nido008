@@ -80,7 +80,8 @@ export function modelList(): unknown {
   return DESKTOP_CATALOG.map((entry) => {
     const installed = existsSync(path.join(d.models, `${entry.id}.gguf`));
     const snapshot = machineSnapshot();
-    const plan = installed ? planDesktopContext(entry, snapshot) : null;
+    // Un proyector no tiene contexto propio: sin plan ni insignia.
+    const plan = installed && entry.kind !== "projector" ? planDesktopContext(entry, snapshot) : null;
     const w = plan?.workingSet;
     return {
       id: entry.id,

@@ -756,6 +756,9 @@ describe("cobro 2 · cada ejemplo toma la ruta declarada, por el turno real (uni
         "model",
         "model-safe-substituted",
         "pack-facts",
+        // Pieza 5 del informe comparativo: la pregunta sobre una
+        // foto, servida por el modelo de visión tras la seguridad.
+        "photo",
         // E14: la ruta de la capa de lugares, asentada en la
         // guarda con su etapa, como la de la investigación.
         "places",

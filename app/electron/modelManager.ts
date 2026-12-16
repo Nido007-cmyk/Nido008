@@ -61,7 +61,7 @@ import { LocalEngine, type LoadReadback } from "./core/engine.js";
 import { censusModels, type DiskState } from "./core/library.js";
 import { LoadRefusal } from "./core/loadPath.js";
 import { canonicalBudgetBytes, machineSnapshot } from "./core/machine.js";
-import { deriveCards, type ModelCard, type ModelTransfer } from "./core/modelCards.js";
+import { deriveCards, isPhotoModelKind, type ModelCard, type ModelTransfer } from "./core/modelCards.js";
 import {
   estimateWorkingSet,
   kvBytesPerElement,
@@ -564,6 +564,11 @@ export class ModelManager {
 
   private async activateNow(id: string): Promise<void> {
     const entry = this.entry(id);
+    // Los modelos de foto no se activan: el de visión se carga
+    // solo, en su propio proceso, el tiempo de una pregunta.
+    if (isPhotoModelKind(entry.kind)) {
+      throw new Error(`model manager: «${id}» es un modelo de fotos y no se activa como modelo de chat`);
+    }
     if (this.resident?.entry.id === id) return;
     this.errors.delete(id);
 

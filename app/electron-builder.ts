@@ -68,7 +68,16 @@ export default {
             // estos paquetes es la pierna P-7 de E12, no de esta
             // etapa.
             "node_modules/sherpa-onnx-node",
-            "node_modules/sherpa-onnx-*"
+            "node_modules/sherpa-onnx-*",
+            // Visión (preguntar sobre fotos): el proceso de visión
+            // carga el .node del paquete de plataforma de
+            // @fugood/llama.node por require; un .node no se abre
+            // desde dentro del asar. El JavaScript del paquete
+            // principal se queda dentro: Electron lo lee del asar
+            // y resuelve el .node desempaquetado (medido con el
+            // paquete de Linux: el proceso de visión carga el motor
+            // desde resources/app.asar).
+            "node_modules/@fugood/node-llama-*"
         ]
     },
     productName: productName,
@@ -233,6 +242,27 @@ export default {
             // la escucha: win32-x64.node PE en el paquete linux).
             ...(process.argv.includes("--win")
                 ? ["node_modules/better-sqlite3-multiple-ciphers/prebuilds/win32-${arch}.node"]
+                : []),
+            // Visión (preguntar sobre fotos): @fugood/llama.node
+            // trae el código fuente de llama.cpp (unos 28 MB que la
+            // app nunca compila) y npm instala además sus variantes
+            // CUDA, Vulkan y WASM. Al paquete viajan solo su
+            // JavaScript y el binario por defecto (CPU) de la
+            // plataforma y arquitectura del destino, el único que
+            // el proceso de visión carga. El paquete de plataforma
+            // se llama por process.platform (linux, win32, darwin):
+            // en Linux la macro ${os} coincide; para Windows y Mac
+            // va su línea expresa, condicionada al destino como la
+            // de la base cifrada.
+            "!node_modules/@fugood/llama.node/src/**/*",
+            "!node_modules/@fugood/llama.node/CMakeLists.txt",
+            "!node_modules/@fugood/node-llama-*/**/*",
+            "node_modules/@fugood/node-llama-${os}-${arch}/**/*",
+            ...(process.argv.includes("--win")
+                ? ["node_modules/@fugood/node-llama-win32-${arch}/**/*"]
+                : []),
+            ...(process.argv.includes("--mac")
+                ? ["node_modules/@fugood/node-llama-darwin-${arch}/**/*"]
                 : [])
         ]
     },

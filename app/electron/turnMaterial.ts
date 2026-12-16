@@ -102,7 +102,11 @@ export async function buildPressPdf(
 export async function sweepShellTempDirs(): Promise<number> {
   const base = app.getPath("userData");
   let deleted = 0;
-  for (const name of ["export-tmp", "paste-tmp"]) {
+  // photo-tmp: las copias preparadas de las fotos que se
+  // preguntan al modelo de visión (src/vision/photoPrep.ts);
+  // cada pregunta borra la suya, y esto barre las de un cierre
+  // a medias.
+  for (const name of ["export-tmp", "paste-tmp", "photo-tmp"]) {
     const dir = path.join(base, name);
     let names: string[];
     try {

@@ -84,6 +84,22 @@ Generated from the production dependencies in the
 ## MIT
 
 - `@balena/unbzip2-stream` 1.4.2
+- `@fugood/llama.node` 1.8.0
+- `@fugood/node-llama-darwin-arm64` 1.8.0
+- `@fugood/node-llama-darwin-x64` 1.8.0
+- `@fugood/node-llama-linux-arm64` 1.8.0
+- `@fugood/node-llama-linux-arm64-cuda` 1.8.0
+- `@fugood/node-llama-linux-arm64-snapdragon` 1.8.0
+- `@fugood/node-llama-linux-arm64-vulkan` 1.8.0
+- `@fugood/node-llama-linux-x64` 1.8.0
+- `@fugood/node-llama-linux-x64-cuda` 1.8.0
+- `@fugood/node-llama-linux-x64-vulkan` 1.8.0
+- `@fugood/node-llama-wasm` 1.8.0
+- `@fugood/node-llama-win32-arm64` 1.8.0
+- `@fugood/node-llama-win32-arm64-vulkan` 1.8.0
+- `@fugood/node-llama-win32-x64` 1.8.0
+- `@fugood/node-llama-win32-x64-cuda` 1.8.0
+- `@fugood/node-llama-win32-x64-vulkan` 1.8.0
 - `@huggingface/jinja` 0.5.13
 - `@kwsites/file-exists` 1.1.1
 - `@kwsites/promise-deferred` 1.1.1

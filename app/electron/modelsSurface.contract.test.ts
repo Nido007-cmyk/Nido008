@@ -103,12 +103,14 @@ describe("UI A · contratos de la superficie de modelos", () => {
     expect(handler).toContain('P("deleteDiskFailed")');
   });
 
-  it("UI-1 · las dos barras pintan la línea desde el mismo ayudante (R)", () => {
+  it("UI-1 · las barras pintan la línea desde el mismo ayudante (R)", () => {
     // Un solo ayudante para las dos barras: ningún sitio
     // calcula su tasa por su cuenta, y el módulo se
     // invoca una sola vez en la vista, dentro de él.
-    expect(count(modelsTab, 'className="progress-rate"')).toBe(2);
-    expect(count(modelsTab, "rateLine(m)")).toBe(4);
+    // La tercera barra, la de los modelos de foto (preguntar
+    // sobre fotos), usa el mismo ayudante: 3 líneas, 6 llamadas.
+    expect(count(modelsTab, 'className="progress-rate"')).toBe(3);
+    expect(count(modelsTab, "rateLine(m)")).toBe(6);
     expect(count(appSrc, "rateFromSamples(")).toBe(1);
     expect(appSrc).toContain('from "./downloadRate.ts"');
     // La hoja cobra la línea junto a la del progreso.

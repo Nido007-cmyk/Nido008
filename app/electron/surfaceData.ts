@@ -57,6 +57,7 @@ export function serializeCard(
     plainLabel: plainModelLabel(card.entry.label),
     kind: card.entry.kind,
     role: card.entry.role,
+    projectorFor: card.entry.projectorFor ?? null,
     license: card.entry.license,
     ...licenseFields(card.entry),
     // F-22: la ficha enseña la descripción gobernada por

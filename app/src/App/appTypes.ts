@@ -248,6 +248,8 @@ export interface ModelInfo {
    * desde §5 del bloque del loop; el resto llega solo con la
    * lista del gestor. */
   role?: string;
+  /** Solo en los proyectores de visión: el id del modelo con el que van. */
+  projectorFor?: string | null;
   /** F-22: la descripción gobernada que la ficha pinta,
    * compuesta en el principal por idioma de sesión; null
    * para el modelo no registrado (el bge). */
