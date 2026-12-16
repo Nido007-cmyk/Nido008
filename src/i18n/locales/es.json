@@ -1998,7 +1998,7 @@
     "writeReminderAt": "Crear el recordatorio «{{text}}» para {{when}}.",
     "writeRememberFact": "Recordar este dato: «{{content}}».",
     "writeSavePerson": "Guardar a {{name}} en tu agenda de NIDO.",
-    "writeOther": "Usar la herramienta {{tool}}.",
+    "writeOther": "Guardar algo en NIDO con una acción nueva.",
     "writeScope": "Solo esto, una vez: {{action}}"
   }
 }
