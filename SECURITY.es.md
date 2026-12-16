@@ -51,7 +51,7 @@ Fuera del ámbito:
 ## Versiones con soporte
 
 La versión con soporte es la última release publicada: hoy es
-la séptima alfa, v0.1.6-alpha. Los arreglos de seguridad llegan
+la octava alfa, v0.1.7-alpha. Los arreglos de seguridad llegan
 a la última release. En una versión vieja, el arreglo es
 actualizar.
 
