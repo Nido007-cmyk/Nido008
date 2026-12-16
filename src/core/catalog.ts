@@ -163,6 +163,21 @@ export const DESKTOP_CATALOG: readonly CatalogEntry[] = [
     internalNote: "El otro de la foto del dueño. MoE de 8B con ~1,5B activos por token: el más rápido de la evaluación de la casa en móvil (~15 tok/s en un teléfono de 12 GB). Su arquitectura declarada es cota conservadora: solo 6 de sus 24 capas son de atención, así que la KV real es ~4× menor que la estimada — se declara, no se esconde. Ojo a su licencia: no es Apache; el uso comercial está limitado a entidades bajo 10 M USD de ingresos anuales (§5) y NIDO lo descarga del repo de LiquidAI, nunca lo redistribuye. Razona antes de responder: su cadena se retira del texto asentado, como en el móvil.",
   },
   {
+    id: "gemma-4-e2b-it-q4_0",
+    label: "Gemma 4 E2B IT (Q4_0)",
+    kind: "llm",
+    fileBytes: 2_841_481_184,
+    arch: { layers: 35, kvHeads: 1, headDim: 320, vocab: 262144 },
+    maxContext: 32768,
+    license: "Apache-2.0",
+    sourceUrl:
+      "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/6938c58e698502037401a5f19f6905f2fb2f7dee/gemma-4-E2B-it-Q4_0.gguf",
+    revision: "6938c58e698502037401a5f19f6905f2fb2f7dee",
+    sha256: "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
+    role: "alternative",
+    internalNote: "La Gemma 4 pequeña de Google, en el GGUF de ggml-org fijado al commit verificado: la misma entrada que el móvil firmó el 2026-12-15 (PR #573 de Nido), con sus bytes y su huella contrastados contra el LFS de ese commit. Su arquitectura declarada es cota conservadora, como en el móvil: 28 de sus 35 capas son de ventana (512 tokens) y 20 reutilizan KV anterior, así que la KV real es menor que la estimada. Entra como alternativa ligera de la familia Gemma 4; su proyector de visión no se ofrece en PC (la visión de PC va con la E4B).",
+  },
+  {
     id: "gemma-4-e4b-it-q4_0",
     label: "Gemma 4 E4B IT (QAT Q4_0)",
     kind: "llm",

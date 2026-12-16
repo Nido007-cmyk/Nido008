@@ -122,6 +122,11 @@ export const MODEL_DESCRIPTIONS: Record<string, Record<SupportLang, string>> = {
     en: "Google's alternative, with official QAT quantization.",
     pt: "A alternativa do Google, com quantização QAT oficial.",
   },
+  "gemma-4-e2b-it-q4_0": {
+    es: "La Gemma 4 pequeña de Google: más ligera que la E4B, para PCs modestos.",
+    en: "Google's smaller Gemma 4: lighter than the E4B, for modest PCs.",
+    pt: "A Gemma 4 menor do Google: mais leve que a E4B, para PCs modestos.",
+  },
   "qwen3-8b-q4km": {
     es: "El fuerte moderno de Qwen3: una generación después del 7B clásico, con licencia Apache pura.",
     en: "The modern Qwen3 strong model: one generation after the classic 7B, under a pure Apache license.",

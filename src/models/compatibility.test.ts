@@ -10,6 +10,9 @@
  * HOJA-2A §4.1 (la réplica de la matemática validada antes
  * contra el censo del móvil), con 18 filas — las 17 LLM que
  * el catálogo de PC traía más el 0.5B que el acto 2A añade.
+ * La fila de la Gemma 4 E2B entró con su entrada del catálogo
+ * (PR #105, 2026-12-16): roja en la Tab (su fichero solo ya pasa
+ * del presupuesto que deja la reserva) y verde en 8 GiB.
  * La diferencia de forma que mueve casillas: en PC ninguna
  * entrada declara `defaultNCtx` (el adaptador lo deja
  * ausente), así que todo veredicto se deriva con techo 4096;
@@ -68,6 +71,7 @@ const BIG_RAM = 8 * GB;
 const CENSUS: Record<string, [Compatibility, Compatibility]> = {
   "gemma-3-12b-it-q4km": ["red", "red"],
   "gemma-3-27b-it-qat-q4_0": ["red", "red"],
+  "gemma-4-e2b-it-q4_0": ["red", "green"],
   "gemma-4-e4b-it-q4_0": ["red", "green"],
   "lfm2.5-8b-a1b-q4km": ["red", "green"],
   "llama-3.1-8b-instruct-q4km": ["red", "green"],

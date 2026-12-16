@@ -131,6 +131,7 @@ const CURATED_CAPABILITIES: Readonly<Record<string, ModelCapabilities>> = {
     sampling: { temperature: 0.2, topK: 80, repeatPenalty: 1.05 },
   },
   "gemma-4-e4b-it-q4_0": { roles: [], sampling: { topP: 0.95, topK: 64 } },
+  "gemma-4-e2b-it-q4_0": { roles: [], sampling: { topP: 0.95, topK: 64 } },
   "multilingual-e5-small-q8": { roles: ["embedding"] },
 };
 
