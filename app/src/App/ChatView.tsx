@@ -602,11 +602,17 @@ export function ChatView({
       setConfirm(p);
       setPhase("phaseApproval");
     });
+    // Pasada como usuario (2026-12-16): una tarjeta que la carcasa dio
+    // por respondida en «no» (parar, bloquear) se cierra aquí también.
+    const offCancelled = window.nido.onConfirmCancelled((p) => {
+      setConfirm((cur) => (cur && p.ids.includes(cur.id) ? null : cur));
+    });
     return () => {
       buffer.dispose();
       offToken();
       offPhase();
       offConfirm();
+      offCancelled();
       if (streamBufferRef.current === buffer) streamBufferRef.current = null;
     };
   }, []);

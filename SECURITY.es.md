@@ -39,8 +39,9 @@ Dentro del ámbito, porque protegen los datos de tu máquina:
   propio NIDO abra una conexión de red para MCP.
 - Que la API local conteste sin su clave, acepte una petición de
   una página web o de fuera de esta computadora, funcione apagada o
-  con NIDO bloqueado, o deje que otra app guarde o haga algo sin tu
-  confirmación en la ventana de NIDO.
+  con NIDO bloqueado, deje que otra app guarde o haga algo sin tu
+  confirmación en la ventana de NIDO, o le deje leer tus mensajes
+  NIDO sin esa confirmación.
 - Todo lo que permita que un contenido dentro de la app (un
   documento, un paquete, un fichero de modelo) ejecute código o se
   salga de los límites de la propia app.

@@ -68,7 +68,14 @@ export function EmergencyView({
     const off = window.nido.onConfirmRequest((p) => {
       if (p.kind === "tool" || p.kind === "policy") setConfirm(p);
     });
-    return off;
+    // Pasada como usuario (2026-12-16): la tarjeta drenada se cierra.
+    const offCancelled = window.nido.onConfirmCancelled((p) => {
+      setConfirm((cur) => (cur && p.ids.includes(cur.id) ? null : cur));
+    });
+    return () => {
+      off();
+      offCancelled();
+    };
   }, []);
   // La guía de RCP se puede escuchar entera (paso 2 de E9):
   // el texto es el de la guía del porte (CPR_GUIDE, palabra

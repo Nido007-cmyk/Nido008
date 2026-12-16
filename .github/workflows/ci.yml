@@ -41,6 +41,10 @@ jobs:
       # mismo arreglo que la CI del móvil).
       - run: sudo apt-get install -y --no-install-recommends age && age --version
       - run: npm run typecheck
+      # La carcasa y el renderizador (app/) tienen su propio tsconfig: la
+      # comprobación de la raíz no los cubría (auditoría en solo lectura,
+      # 2026-12-16).
+      - run: npm run typecheck --prefix app
       # Cada regla firme de la constitución con sus pruebas y casos
       # reales (el mismo barrido que la CI del móvil).
       - run: node scripts/check-constitution.mjs --github

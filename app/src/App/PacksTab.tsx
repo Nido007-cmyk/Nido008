@@ -60,7 +60,14 @@ export function PacksTab({ boot, refresh }: { boot: Boot; refresh: () => Promise
     const off = window.nido.onConfirmRequest((p) => {
       if (p.kind === "pack-import") setPackConfirm(p);
     });
-    return off;
+    // Pasada como usuario (2026-12-16): la tarjeta drenada se cierra.
+    const offCancelled = window.nido.onConfirmCancelled((p) => {
+      setPackConfirm((cur) => (cur && p.ids.includes(cur.id) ? null : cur));
+    });
+    return () => {
+      off();
+      offCancelled();
+    };
   }, []);
 
   const stateLabel = (row: PackRowView): string => {

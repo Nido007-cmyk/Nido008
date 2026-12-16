@@ -124,6 +124,18 @@ describe("servidor de la API local", () => {
     expect(r.json()).toEqual({ object: "list", data: [{ id: "nido", object: "model", created: 0, owned_by: "nido" }] });
   });
 
+  it("un rechazo cierra su conexión: sin clave no se pueden retener las conexiones del tope (auditoría en solo lectura, 2026-12-16)", async () => {
+    const { port } = await start();
+    for (const opts of [{}, { headers: { authorization: "Bearer nope" } }, { headers: { ...auth, origin: "https://ejemplo.com" } }]) {
+      const r = await call(port, opts);
+      expect([401, 403]).toContain(r.status);
+      expect(r.headers.connection).toBe("close");
+    }
+    const ok = await call(port, { headers: auth });
+    expect(ok.status).toBe(200);
+    expect(ok.headers.connection).not.toBe("close");
+  });
+
   it("sin la clave buena no atiende nada", async () => {
     const { port, seen } = await start();
     expect((await call(port, {})).status).toBe(401);

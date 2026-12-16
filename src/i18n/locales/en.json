@@ -1918,6 +1918,7 @@
     "statusOff": "Off",
     "statusStarting": "Starting…",
     "statusReady": "Ready, with {{count}} tools",
+    "statusReadyOne": "Ready, with 1 tool",
     "statusError": "Not working: {{cause}}",
     "errSpawnFailed": "the program couldn't be opened",
     "errExited": "the program closed",
@@ -1928,6 +1929,7 @@
     "errClosed": "the connection to the program closed",
     "toolsLabel": "Its tools",
     "skippedLabel": "Ones NIDO can't use",
+    "toolsTruncated": "The program has more tools than NIDO could read: only the first ones are shown.",
     "skipUnsupported": "asks for data NIDO can't pass yet",
     "skipBadName": "its name isn't valid",
     "skipTooMany": "goes past the limit of 40 per program",
@@ -1944,6 +1946,7 @@
     "add": "Add",
     "added": "Added. If it's on, NIDO starts it now.",
     "errInvalidId": "That short name won't work: use lowercase letters, digits and hyphens, starting with a letter.",
+    "errDuplicateId": "You already have a program with that name. Remove it first or pick another one.",
     "errInvalidCommand": "Write the program on a single line.",
     "errShellScript": "NIDO doesn't open .cmd or .bat files. Use node with the path to the .js file, or an .exe.",
     "errInvalidArgs": "There are too many arguments, or one is too long.",
@@ -1962,7 +1965,8 @@
     "resultEmpty": "The program returned nothing.",
     "resultSkipped": "({{count}} parts that weren't text were left out)",
     "resultError": "The program says the tool failed:",
-    "callFailed": "“{{tool}}” from “{{server}}” couldn't be used."
+    "callFailed": "“{{tool}}” from “{{server}}” couldn't be used.",
+    "callTooLarge": "NIDO did not use “{{tool}}” from “{{server}}”: the data went over {{max}} characters and does not fit in full in the question. Nothing was sent to the program."
   },
   "pcLocalApi": {
     "title": "Local API",
@@ -1999,6 +2003,8 @@
     "writeRememberFact": "Remember this fact: “{{content}}”.",
     "writeSavePerson": "Save {{name}} in your NIDO contacts.",
     "writeOther": "Save something in NIDO with a new kind of action.",
+    "readInboxTitle": "Another app wants to read your NIDO messages",
+    "readInbox": "Read your unread NIDO messages and hand them over. They will be marked as read.",
     "writeScope": "Only this, once: {{action}}"
   }
 }
