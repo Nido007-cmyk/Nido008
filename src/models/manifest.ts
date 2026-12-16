@@ -134,7 +134,17 @@ const CURATED_CAPABILITIES: Readonly<Record<string, ModelCapabilities>> = {
   "multilingual-e5-small-q8": { roles: ["embedding"] },
 };
 
-export const MODEL_CATALOG: CatalogModel[] = DESKTOP_CATALOG.map((entry) => ({
+/**
+ * Pieza 5 del informe comparativo (visión en PC): las entradas de
+ * fotos del catálogo (el modelo «vision» y los proyectores) no
+ * entran en este manifiesto. La cadena portada del móvil (enrutado,
+ * presupuesto, modelo por defecto) solo razona sobre generación y
+ * búsqueda; las preguntas sobre fotos eligen su modelo en
+ * src/vision/photoQuestion.ts, leyendo el catálogo de escritorio.
+ */
+export const MODEL_CATALOG: CatalogModel[] = DESKTOP_CATALOG.flatMap((entry) =>
+  entry.kind === "llm" || entry.kind === "embedding" ? [{ ...entry, kind: entry.kind }] : [],
+).map((entry) => ({
   id: entry.id,
   kind: entry.kind,
   label: entry.label,

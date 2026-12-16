@@ -194,3 +194,37 @@ describe("paso 2 · derivación de tarjetas", () => {
     }
   });
 });
+
+describe("modelos de foto · tarjetas de solo transferencia", () => {
+  const photoIds = DESKTOP_CATALOG.filter((e) => e.kind === "vision" || e.kind === "projector").map((e) => e.id);
+
+  it("el modelo de visión y los proyectores en disco no ofrecen «usar»: no se activan desde el gestor", () => {
+    const census = new Map<string, DiskState>(
+      photoIds.map((id) => [id, { kind: "installed", verified: true } as DiskState]),
+    );
+    const cards = derive({ totalRamBytes: 16 * GiB }, { census });
+    expect(photoIds.length).toBe(3);
+    for (const id of photoIds) {
+      const card = byId(cards, id);
+      expect(card.state).toBe("on-disk");
+      expect(card.action).toBe("none");
+    }
+  });
+
+  it("sin descargar, el gesto es descargar; y un proyector no trae plan de contexto ni insignia de encaje", () => {
+    const cards = derive({ totalRamBytes: 16 * GiB });
+    for (const id of photoIds) expect(byId(cards, id).action).toBe("download");
+    for (const e of DESKTOP_CATALOG.filter((x) => x.kind === "projector")) {
+      const card = byId(cards, e.id);
+      expect(card.plan).toBeNull();
+      expect(card.redSource).toBeNull();
+      expect(card.degradation).toBe("none");
+    }
+    expect(byId(cards, "lfm2-vl-450m-q4_0").plan).not.toBeNull();
+  });
+
+  it("los modelos de chat en disco siguen ofreciendo «usar»", () => {
+    const census = new Map<string, DiskState>([["qwen3-4b-instruct-2507-q4km", { kind: "installed", verified: true } as DiskState]]);
+    expect(byId(derive({ totalRamBytes: 16 * GiB }, { census }), "qwen3-4b-instruct-2507-q4km").action).toBe("use");
+  });
+});
