@@ -154,8 +154,8 @@ describe("descripciones de la ficha de modelos (F-22)", () => {
 
   it("G-2: ninguna descripción registrada contiene voz interna, en ningún idioma", () => {
     const ids = Object.keys(MODEL_DESCRIPTIONS);
-    // 19 + las tres entradas de fotos (pieza 5: el modelo de fotos y sus dos proyectores).
-    expect(ids.length).toBe(22);
+    // 20 + las tres entradas de fotos (pieza 5: el modelo de fotos y sus dos proyectores).
+    expect(ids.length).toBe(23);
     for (const id of ids) {
       for (const lang of ["es", "en", "pt"] as const) {
         const text = MODEL_DESCRIPTIONS[id][lang];
