@@ -97,8 +97,8 @@ local también aparece en el registro de red.
 
 ### Otras apps de esta computadora (API local)
 
-La API local todavía no está en ninguna versión publicada. Está
-apagada hasta que la enciendes en Ajustes, en Seguridad. Cuando
+La API local está en NIDO PC desde la 0.1.8. Está apagada hasta
+que la enciendes en Ajustes, en Seguridad. Cuando
 está encendida, y solo mientras NIDO esté desbloqueado:
 
 - Escucha solo en esta computadora (127.0.0.1), en el puerto
@@ -145,8 +145,8 @@ repositorio, y esta página lo dirá antes.
 
 ### Herramientas de otros programas (MCP)
 
-Las herramientas MCP todavía no están en ninguna versión
-publicada. NIDO no trae ningún programa MCP, y nada cambia hasta
+Las herramientas MCP están en NIDO PC desde la 0.1.8. NIDO no
+trae ningún programa MCP, y nada cambia hasta
 que tú añades uno en Ajustes, junto a los permisos del agente.
 Cuando añades uno:
 

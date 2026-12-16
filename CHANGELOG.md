@@ -4,6 +4,40 @@ All notable changes to NIDO PC are recorded here. Versions are
 early alphas while the app matures; each one promises fewer
 failures than the one before it.
 
+## 0.1.8-alpha (2026-12-16)
+
+- **An optional local API for your other apps.** Other apps on
+  this computer can use NIDO the way they use OpenAI's API
+  (`/v1/models` and `/v1/chat/completions`, model name `nido`).
+  It is off until you turn it on in Settings › Security. It
+  listens only on this computer (127.0.0.1, port 11470 unless
+  you pick another), only while NIDO is unlocked, and only for
+  apps that send the key NIDO creates. Web pages are refused.
+  Every answer still goes through NIDO's checks. Anything NIDO
+  would save or do for that app, and reading your NIDO
+  messages, asks you first in NIDO's window.
+- **Tools from other programs (MCP), with a yes for every use.**
+  You can connect programs that speak MCP in Settings (up to 10
+  programs, 40 tools each). NIDO comes with none. Each tool is
+  offered only in chat. Every call asks you first and shows the
+  exact data it would send, in full. A call with more than
+  8,000 characters of data is neither asked nor made. There is
+  no "always allow".
+- **Gemma 4 E2B in the catalog**, the same entry as on the
+  phone.
+
+Fixes:
+
+- With the local API on, the person in front of NIDO comes
+  first: a question typed in the chat (Emergency included)
+  stops a question from another app instead of being refused.
+- Confirmation cards that NIDO closed (when you stop, lock, or
+  the other app hangs up) also close in the window.
+- Requests without the key close their connection.
+- Adding an MCP program with a name you already use no longer
+  replaces the old one.
+- A tool list that was cut short is now shown as cut.
+
 ## 0.1.7-alpha (2026-12-15)
 
 The eighth public alpha of NIDO PC for Windows. It carries the
