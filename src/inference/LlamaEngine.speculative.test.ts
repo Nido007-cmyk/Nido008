@@ -150,6 +150,7 @@ vi.mock("../core/loadPath.js", async (importOriginal) => {
 import { DESKTOP_CATALOG } from "../core/catalog.js";
 import { estimateWorkingSet, KV_FP16_BYTES } from "../core/ram.js";
 import { llamaEngine, setLlamaModelsDir, setSpeculativeSettingReader } from "./LlamaEngine.js";
+import { _setSpeculativeDraftsForTests } from "./speculative.js";
 import { clearTelemetry, getRecentTelemetry } from "./telemetry.js";
 
 const TARGET = "qwen2.5-7b-instruct-q4km";
@@ -172,9 +173,14 @@ function writeDraftFile(bytes: number): void {
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "nido-spec-"));
   setLlamaModelsDir(dir);
+  // El catálogo de PC no ofrece ninguna pareja (la medida del
+  // 2026-12-16 no dejó ninguna más rápida): la del móvil, solo aquí,
+  // para ejercer la carga con borrador.
+  _setSpeculativeDraftsForTests({ [TARGET]: DRAFT });
 });
 
 afterAll(() => {
+  _setSpeculativeDraftsForTests(null);
   setSpeculativeSettingReader(null);
   rmSync(dir, { recursive: true, force: true });
 });
@@ -227,6 +233,17 @@ describe("la carga del borrador", () => {
     });
     await llamaEngine.load(TARGET_FILE, undefined, { contextSize: 4096 });
     expect(llamaEngine.getSpeculativeState().skipped).toBe("off");
+  });
+
+  it("con las parejas reales del catálogo (ninguna), hasta el Qwen2.5-7B va solo", async () => {
+    _setSpeculativeDraftsForTests(null);
+    try {
+      await llamaEngine.load(TARGET_FILE, undefined, { contextSize: 4096 });
+      expect(fake.loadedPaths).toEqual([`/fake/${TARGET}.gguf`]);
+      expect(llamaEngine.getSpeculativeState()).toEqual({ draftId: null, skipped: "no-pair" });
+    } finally {
+      _setSpeculativeDraftsForTests({ [TARGET]: DRAFT });
+    }
   });
 
   it("un modelo sin pareja medida va solo", async () => {

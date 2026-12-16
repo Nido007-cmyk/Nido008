@@ -897,8 +897,7 @@
             "steps": [
               "Abra a seção Modelos e toque em «Abrir a Avaliação» no cartão dela.",
               "Em «Banco de velocidade», toque em «Medir a velocidade» e espere as três passadas: o cartão mostra a média, a mais lenta e a mais rápida, e quanto tempo levou a carga se o banco precisou carregar o modelo. Se não quiser esperar, toque em «Parar»: o banco para e não deixa medida.",
-              "Se há um turno em curso, os controles travam e o banco espera: o modelo não pode estar em dois lugares ao mesmo tempo.",
-              "Em computadores com 8 GB ou mais, «Rascunho especulativo (experimental)», no grupo Motor, carrega um modelo pequeno da mesma família como rascunho do grande: o grande decide cada token, então a qualidade não muda, e a velocidade não é garantida. É preciso ter o rascunho baixado, e vale a partir da próxima vez que o modelo for carregado. Logo abaixo você vê quantos tokens do rascunho foram aceitos na última resposta."
+              "Se há um turno em curso, os controles travam e o banco espera: o modelo não pode estar em dois lugares ao mesmo tempo."
             ],
             "examples": [
               "quão rápido o modelo responde no meu computador?"

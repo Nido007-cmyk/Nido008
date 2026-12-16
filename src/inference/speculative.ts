@@ -20,8 +20,9 @@
  *  - Solo parejas de la MISMA familia con el mismo vocabulario,
  *    las dos firmadas en el catálogo de escritorio, y solo las
  *    que la medida de PC dejó más rápidas
- *    (docs/perf/ESPECULATIVA_PC_*.md). Lo vigila
- *    speculative.test.ts sobre el catálogo entero.
+ *    (docs/perf/ESPECULATIVA_PC_*.md). Hoy no hay ninguna: ver
+ *    SPECULATIVE_DRAFTS. Lo vigila speculative.test.ts sobre el
+ *    catálogo entero.
  *  - Solo en máquinas con 8 GiB o más de RAM total, con el
  *    ajuste encendido (apagado por defecto) y el borrador
  *    descargado y verificado.
@@ -51,10 +52,33 @@ import {
   type ModelSpec,
 } from "../core/ram.js";
 
-/** Modelo objetivo → su borrador (ids del catálogo de escritorio). */
-export const SPECULATIVE_DRAFTS: Readonly<Record<string, string>> = {
-  "qwen2.5-7b-instruct-q4km": "qwen2.5-0.5b-instruct-q4km",
-};
+/**
+ * Modelo objetivo → su borrador (ids del catálogo de escritorio).
+ *
+ * Vacío a propósito: la medida del 2026-12-16
+ * (docs/perf/ESPECULATIVA_PC_2026-12-16.md) no dejó ninguna pareja
+ * más rápida en Linux ni en Windows sin tarjeta gráfica, así que
+ * no se ofrece ninguna (decisión del dueño: «Sin pareja por ahora»).
+ * Una pareja entra aquí solo con una medida que la deje más rápida,
+ * y entonces la casilla del grupo Motor aparece sola.
+ */
+export const SPECULATIVE_DRAFTS: Readonly<Record<string, string>> = Object.freeze({});
+
+let activeDrafts: Readonly<Record<string, string>> = SPECULATIVE_DRAFTS;
+
+/** Las parejas en uso (las de SPECULATIVE_DRAFTS fuera de las pruebas). */
+export function speculativeDrafts(): Readonly<Record<string, string>> {
+  return activeDrafts;
+}
+
+/**
+ * Solo para pruebas: cambia las parejas en uso para ejercer la carga
+ * con borrador mientras el catálogo no ofrece ninguna. null vuelve a
+ * SPECULATIVE_DRAFTS.
+ */
+export function _setSpeculativeDraftsForTests(drafts: Readonly<Record<string, string>> | null): void {
+  activeDrafts = drafts ?? SPECULATIVE_DRAFTS;
+}
 
 /** RAM total mínima de la máquina para ofrecerla (la cifra del móvil). */
 export const SPECULATIVE_MIN_TOTAL_RAM = 8 * GIB;
@@ -82,7 +106,7 @@ export function draftFor(
   targetId: string | undefined,
   catalog: readonly CatalogEntry[],
 ): CatalogEntry | null {
-  const draftId = targetId ? SPECULATIVE_DRAFTS[targetId] : undefined;
+  const draftId = targetId ? activeDrafts[targetId] : undefined;
   if (!draftId) return null;
   return catalog.find((e) => e.id === draftId) ?? null;
 }
@@ -204,7 +228,7 @@ export function speculativePairNames(
   catalog: readonly CatalogEntry[],
 ): Array<{ target: string; draft: string }> {
   const pairs: Array<{ target: string; draft: string }> = [];
-  for (const [targetId, draftId] of Object.entries(SPECULATIVE_DRAFTS)) {
+  for (const [targetId, draftId] of Object.entries(activeDrafts)) {
     const target = catalog.find((e) => e.id === targetId);
     const draft = catalog.find((e) => e.id === draftId);
     if (target && draft) pairs.push({ target: shortModelName(target), draft: shortModelName(draft) });

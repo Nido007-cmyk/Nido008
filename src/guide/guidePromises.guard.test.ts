@@ -14,8 +14,8 @@
  * La unidad de juicio es el CAMPO de la lección (`title`, `what`,
  * cada `steps[i]`, cada `examples[i]`, `tip`), identificado como
  * `modules[m].lessons[l]#<id>.<campo>`, y cada cadena de la carcasa
- * como unidad `carcasa.<clave>`: 250 unidades por idioma, 750 en
- * total (249 y 747 antes del paso del borrador especulativo; 234 y 702 al nacer la guarda en F-19; los 45 pasos de
+ * como unidad `carcasa.<clave>`: 249 unidades por idioma, 747 en
+ * total (234 y 702 al nacer la guarda en F-19; los 45 pasos de
  * las cuatro lecciones que los traían vacíos, pegados por la
  * unidad de los pasos de la guía, suman 15 por idioma). Nivel 1 (GG-1 a GG-10): marcos prohibidos en todo el
  * subárbol, ejemplos y carcasa incluidos; ninguna negación los
@@ -319,17 +319,16 @@ describe("guarda de promesas de la guía (F-19 · D-6)", () => {
   // 29 lecciones por idioma, el conjunto de ids del catálogo y
   // el censo entero de unidades, para que la guarda no barra en
   // silencio una guía encogida el día que un local pierda una
-  // lección por accidente. (2026-12-16: el paso del borrador
-  // especulativo en la lección de Evaluación suma 1 por idioma.)
-  it("la enumeración cobra las 29 lecciones del catálogo y las 750 unidades", () => {
+  // lección por accidente.
+  it("la enumeración cobra las 29 lecciones del catálogo y las 747 unidades", () => {
     const catalogIds = CATALOG_LESSONS.map((l) => l.id).sort();
     expect(catalogIds).toHaveLength(29);
     for (const lang of LOCALES) {
       const { units, lessonIds } = guideUnits(lang);
       expect([...lessonIds].sort(), `ids de la guía en ${lang}`).toEqual(catalogIds);
-      expect(units.length, `unidades de juicio en ${lang}`).toBe(250);
+      expect(units.length, `unidades de juicio en ${lang}`).toBe(249);
     }
-    expect(ALL_UNITS).toHaveLength(750);
+    expect(ALL_UNITS).toHaveLength(747);
   });
 
   // Nivel 1: prohibido en todo el subárbol, ejemplos y carcasa

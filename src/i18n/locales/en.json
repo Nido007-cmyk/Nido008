@@ -897,8 +897,7 @@
             "steps": [
               "Open the Models section and press “Open Evaluation” on its card.",
               "Under “Speed bench”, press “Measure speed” and wait for the three runs: the card gives you the average, the slowest and the fastest, and how long the load took if the bench had to load the model. If you don't want to wait, press “Stop”: the bench stops and records no measurement.",
-              "If a turn is in progress, the knobs lock and the bench waits: the model cannot be in two places at once.",
-              "On computers with 8 GB or more, “Speculative draft model (experimental)”, in the Engine group, loads a small model from the same family as a draft for the large one: the large model decides every token, so quality does not change, and speed is not guaranteed. The draft model must be downloaded, and it applies from the next time the model loads. Below it you will see how many draft tokens were accepted in the last answer."
+              "If a turn is in progress, the knobs lock and the bench waits: the model cannot be in two places at once."
             ],
             "examples": [
               "how fast does the model answer on my computer?"
