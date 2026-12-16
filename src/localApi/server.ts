@@ -331,6 +331,13 @@ export function startLocalApiServer(deps: LocalApiServerDeps, opts: { port: numb
     }
     if (url === `/v1/models/${LOCAL_API_MODEL_ID}`) {
       req.resume();
+      // Como su hermana /v1/models: solo GET (hallazgo A-1 de la caza
+      // de errores del 2026-12-16; sin esto, un POST recibía un 200
+      // que parecía el éxito de otra cosa).
+      if (req.method !== "GET") {
+        note("models", 405);
+        return sendJson(res, 405, errorBody("method_not_allowed", "Use GET."), { Allow: "GET" });
+      }
       note("models", 200);
       return sendJson(res, 200, { id: LOCAL_API_MODEL_ID, object: "model", created: 0, owned_by: "nido" });
     }

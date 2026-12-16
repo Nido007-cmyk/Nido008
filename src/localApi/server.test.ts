@@ -297,6 +297,18 @@ describe("servidor de la API local", () => {
     expect((await call(port, { method: "POST", path: "/v1/models", headers: auth })).status).toBe(405);
   });
 
+  it("el modelo suelto también exige GET (A-1)", async () => {
+    const { port } = await start();
+    const ok = await call(port, { path: "/v1/models/nido", headers: auth });
+    expect(ok.status).toBe(200);
+    expect(ok.json().id).toBe("nido");
+    const post = await call(port, { method: "POST", path: "/v1/models/nido", headers: auth });
+    expect(post.status).toBe(405);
+    expect(post.headers.allow).toBe("GET");
+    expect(post.json().error.code).toBe("method_not_allowed");
+    expect((await call(port, { method: "DELETE", path: "/v1/models/nido", headers: auth })).status).toBe(405);
+  });
+
   it("el aviso de cada petición no lleva contenido", async () => {
     const { port, notes } = await start();
     await call(port, { method: "POST", path: "/v1/chat/completions", headers: chatHeaders, body: chatBody() });
