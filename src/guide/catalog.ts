@@ -421,7 +421,7 @@ export const lessons: GuideLessonDecl[] = [
     // misma tanda que la construye.
     id: "evaluacion-y-banco",
     module: "la-app",
-    labels: ["pcSurface.evalTitle"],
+    labels: ["pcSurface.evalTitle", "pcSurface.evalSpeculativeLabel"],
     examples: [{ route: "model-judged" }],
   },
 ];

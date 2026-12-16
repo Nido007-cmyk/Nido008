@@ -897,7 +897,8 @@
             "steps": [
               "Open the Models section and press “Open Evaluation” on its card.",
               "Under “Speed bench”, press “Measure speed” and wait for the three runs: the card gives you the average, the slowest and the fastest, and how long the load took if the bench had to load the model. If you don't want to wait, press “Stop”: the bench stops and records no measurement.",
-              "If a turn is in progress, the knobs lock and the bench waits: the model cannot be in two places at once."
+              "If a turn is in progress, the knobs lock and the bench waits: the model cannot be in two places at once.",
+              "On computers with 8 GB or more, “Speculative draft model (experimental)”, in the Engine group, loads a small model from the same family as a draft for the large one: the large model decides every token, so quality does not change, and speed is not guaranteed. The draft model must be downloaded, and it applies from the next time the model loads. Below it you will see how many draft tokens were accepted in the last answer."
             ],
             "examples": [
               "how fast does the model answer on my computer?"
@@ -1531,6 +1532,12 @@
     "evalRoleReasoning": "Reasoning",
     "evalRoleVerifier": "Verifier",
     "evalRolesLabel": "Model per role",
+    "evalSpeculativeActive": "The loaded model is using its draft right now.",
+    "evalSpeculativeEffect": "A small model from the same family proposes tokens and the large model checks them in one pass. The large model decides every token, so quality does not change. Speed is not guaranteed. The draft model must be downloaded. It applies the next time the model loads, and only if both fit in memory without cutting context.",
+    "evalSpeculativeLabel": "Speculative draft model (experimental)",
+    "evalSpeculativePair": "{{target}}, with {{draft}} as the draft",
+    "evalSpeculativePairs": "Models with a draft: {{pairs}}.",
+    "evalSpeculativeStats": "Last answer: {{accepted}} of {{proposed}} draft tokens accepted.",
     "evalTitle": "Evaluation",
     "loadEarlier": "Show earlier messages",
     "answerReady": "NIDO answered. The answer is the last message in the conversation.",

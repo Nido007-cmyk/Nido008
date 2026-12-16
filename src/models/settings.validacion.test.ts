@@ -179,12 +179,22 @@ describe("N-1 pieza 3 · los booleanos sirven booleanos", () => {
       [{ deepResearchMode: "yes" }, () => S.getDeepResearchMode(), false],
       [{ sendOnEnter: "no" }, () => S.getSendOnEnter(), true],
       [{ adaptiveRoutingEnabled: "off" }, () => S.getAdaptiveRoutingEnabled(), true],
+      [{ speculativeEnabled: "yes" }, () => S.getSpeculativeEnabled(), false],
     ];
     for (const [fixture, read, expected] of rows) {
       files.clear();
       seed(fixture);
       expect(await read()).toBe(expected);
     }
+  });
+
+  it("decodificación especulativa: apagada por defecto, se enciende y se apaga", async () => {
+    seed({});
+    expect(await S.getSpeculativeEnabled()).toBe(false);
+    await S.setSpeculativeEnabled(true);
+    expect(await S.getSpeculativeEnabled()).toBe(true);
+    await S.setSpeculativeEnabled(false);
+    expect(await S.getSpeculativeEnabled()).toBe(false);
   });
 
   it("la tabla de memoria: los booleanos de getMemorySettings caen a su defecto", async () => {

@@ -34,6 +34,7 @@ import { getSharedNidoMessenger, setNidoBackgroundNotifier, shutdownSharedNidoMe
 import { getConversation, getKnownMacs, hasPeerReport, savePeerReport, setContactBlocked } from "../../src/p2p/store.js";
 import { reconnectKnownContactsOnce } from "../../src/p2p/startupReconnect.js";
 import { getP2pTermsAccepted, setP2pTermsAccepted } from "../../src/models/settings.js";
+import { getSpeculativeEnabled, setSpeculativeEnabled } from "../../src/models/settings.js";
 import { loadFeatureFlags } from "../../src/config/featureFlags.js";
 import { createNidoMessaging, NIDO_P2P_QUIET_CHANNELS } from "./nidoMessaging.ts";
 import { pokeTaskRuntime, startTaskRuntime } from "./taskRuntime.ts";
@@ -63,7 +64,7 @@ import { recoverPendingRotation } from "../../src/security/keyRotation.js";
 import { recoverPendingRestore } from "../../src/security/backup.js";
 import { embeddingEngine, setEmbeddingModelsDir } from "../../src/rag/embed.js";
 import { activeEmbeddingModel } from "../../src/rag/embeddingSwitch.js";
-import { llamaEngine, setLlamaModelsDir } from "../../src/inference/LlamaEngine.js";
+import { llamaEngine, setLlamaModelsDir, setSpeculativeSettingReader } from "../../src/inference/LlamaEngine.js";
 import { listModelLoadMeasurements, modelSpeedSummaries, recordInferenceEvent, recordModelLoadMeasurement, type ModelSpeedSummary } from "../../src/inference/telemetry.js";
 import { wireProductionEngines } from "../../src/inference/agentEngine.js";
 import { buildToolHandlers } from "../../src/agent/tools/handlers.js";
@@ -2659,6 +2660,9 @@ export async function installServices(): Promise<void> {
   // El directorio de modelos se registra ya: el censo de presencia
   // y la recomendación de S-8 se miden antes de desbloquear.
   setLlamaModelsDir(dirs().models);
+  // Decodificación especulativa: la fachada lee el ajuste en cada
+  // carga. Sin sesión (bóveda cerrada) cuenta como apagado.
+  setSpeculativeSettingReader(async () => (session ? await getSpeculativeEnabled() : false));
   // H-3: el directorio de paquetes se registra también ya, y
   // no se desregistra al bloquear (abajo): los paquetes son
   // contenido público, leído por su pin de integridad y no
@@ -2958,7 +2962,7 @@ export async function installServices(): Promise<void> {
     return { ok: true, memorySettings: await getMemorySettings().catch(() => null) };
   });
 
-  handle("nido:settings-set", async (_e, args: { personality?: string; memoryAutoSummarize?: boolean; memoryHistoryTurnThreshold?: number; memoryMaxSavedSessions?: number; memoryAutoGenerateTitles?: boolean; customSystemPrompt?: string; disabledTools?: unknown; noticesShowText?: boolean; noticesResident?: boolean; noticesAutostart?: boolean; voiceInputEnabled?: boolean; readAloudEnabled?: boolean; voiceSystemReserveEnabled?: boolean; deepResearchMode?: boolean; sendOnEnter?: boolean; fontScaleStep?: string; emergencyRegion?: string; maxTokens?: number; hidePromptIdeas?: boolean; routingPreset?: string; modelRoleAssignments?: unknown; adaptiveRoutingEnabled?: boolean }) => {
+  handle("nido:settings-set", async (_e, args: { personality?: string; memoryAutoSummarize?: boolean; memoryHistoryTurnThreshold?: number; memoryMaxSavedSessions?: number; memoryAutoGenerateTitles?: boolean; customSystemPrompt?: string; disabledTools?: unknown; noticesShowText?: boolean; noticesResident?: boolean; noticesAutostart?: boolean; voiceInputEnabled?: boolean; readAloudEnabled?: boolean; voiceSystemReserveEnabled?: boolean; deepResearchMode?: boolean; sendOnEnter?: boolean; fontScaleStep?: string; emergencyRegion?: string; maxTokens?: number; hidePromptIdeas?: boolean; routingPreset?: string; modelRoleAssignments?: unknown; adaptiveRoutingEnabled?: boolean; speculativeEnabled?: boolean }) => {
     // A-3 y A-7: las escrituras selladas exigen la sesión viva
     // (una escritura desde una lectura degradada reescribiría el
     // fichero sellado desde defaults) y su resultado se cobra:
@@ -3092,6 +3096,9 @@ export async function installServices(): Promise<void> {
           const v = incoming[role];
           await setModelRoleAssignment(role, typeof v === "string" && v.length > 0 ? v : undefined);
         }
+      }
+      if (typeof args?.speculativeEnabled === "boolean") {
+        await setSpeculativeEnabled(args.speculativeEnabled);
       }
       if (typeof args?.adaptiveRoutingEnabled === "boolean") {
         await setAdaptiveRoutingEnabled(args.adaptiveRoutingEnabled);

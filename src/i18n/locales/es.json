@@ -897,7 +897,8 @@
             "steps": [
               "Abre la sección Modelos y pulsa «Abrir Evaluación» en su tarjeta.",
               "En «Banco de velocidad», pulsa «Medir la velocidad» y espera las tres pasadas: la tarjeta te da la media, la más lenta y la más rápida, y cuánto tardó la carga si el banco tuvo que cargar el modelo. Si no quieres esperar, pulsa «Detener»: el banco se para y no deja medida.",
-              "Si hay un turno en curso, las perillas se bloquean y el banco espera: el modelo no puede estar en dos sitios a la vez."
+              "Si hay un turno en curso, las perillas se bloquean y el banco espera: el modelo no puede estar en dos sitios a la vez.",
+              "En máquinas con 8 GB o más, «Borrador especulativo (experimental)», en el grupo Motor, carga un modelo pequeño de la misma familia como borrador del grande: el grande decide cada token, así que la calidad no cambia, y la velocidad no está garantizada. Hace falta tener el borrador descargado y vale desde la próxima carga del modelo. Debajo verás cuántos tokens del borrador se aceptaron en la última respuesta."
             ],
             "examples": [
               "¿qué tan rápido responde el modelo en mi computadora?"
@@ -1531,6 +1532,12 @@
     "evalRoleReasoning": "Razonamiento",
     "evalRoleVerifier": "Verificador",
     "evalRolesLabel": "Modelo por rol",
+    "evalSpeculativeActive": "El modelo cargado ahora lleva su borrador.",
+    "evalSpeculativeEffect": "Un modelo pequeño de la misma familia propone tokens y el modelo grande los comprueba de una vez. El grande decide cada token, así que la calidad no cambia. La velocidad no está garantizada. Hay que tener descargado el borrador. Se aplica la próxima vez que se cargue el modelo y solo si caben los dos en la memoria sin quitar contexto.",
+    "evalSpeculativeLabel": "Borrador especulativo (experimental)",
+    "evalSpeculativePair": "{{target}}, con {{draft}} de borrador",
+    "evalSpeculativePairs": "Modelos con borrador: {{pairs}}.",
+    "evalSpeculativeStats": "Última respuesta: {{accepted}} de {{proposed}} tokens del borrador aceptados.",
     "evalTitle": "Evaluación",
     "loadEarlier": "Ver mensajes anteriores",
     "answerReady": "NIDO ha respondido. La respuesta es el último mensaje de la conversación.",
