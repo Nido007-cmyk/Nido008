@@ -84,6 +84,11 @@ function harness(opts: { unlocked?: boolean; terms?: boolean } = {}) {
       notifier = fn;
     },
     setBlocked: vi.fn(async () => true),
+    openReportMail: vi.fn(async (_url: string) => undefined),
+    markPeerReported: vi.fn(async (_pk: string) => undefined),
+    peerReported: vi.fn(async (_pk: string) => false),
+    reportLang: () => "es",
+    appVersion: () => "0.1.7",
     t: (key: string, vars?: Record<string, string>) => `[${key}${vars ? " " + JSON.stringify(vars) : ""}]`,
     beforeStart: vi.fn(async () => {
       order.push("flags");
@@ -108,10 +113,10 @@ function harness(opts: { unlocked?: boolean; terms?: boolean } = {}) {
 }
 
 describe("nidoMessaging · canales", () => {
-  it("registra los once canales y solo dos son de silencio", () => {
+  it("registra los doce canales y solo dos son de silencio", () => {
     const h = harness();
     expect([...h.handlers.keys()].sort()).toEqual([...NIDO_P2P_CHANNELS].sort());
-    expect(NIDO_P2P_CHANNELS).toHaveLength(11);
+    expect(NIDO_P2P_CHANNELS).toHaveLength(12);
     expect([...NIDO_P2P_QUIET_CHANNELS].sort()).toEqual(["nido:p2p-conversation", "nido:p2p-state"]);
     // services.ts envía el evento con este literal (lo lee el censo de canales).
     expect(NIDO_P2P_EVENT).toBe("nido:p2p-event");
@@ -123,7 +128,7 @@ describe("nidoMessaging · canales", () => {
     expect(st.unlocked).toBe(false);
     expect(st.identity).toBeNull();
     expect(h.m.ensureIdentity).not.toHaveBeenCalled();
-    for (const ch of ["nido:p2p-pair", "nido:p2p-send", "nido:p2p-connect", "nido:p2p-block", "nido:p2p-delete"]) {
+    for (const ch of ["nido:p2p-pair", "nido:p2p-send", "nido:p2p-connect", "nido:p2p-block", "nido:p2p-delete", "nido:p2p-report"]) {
       expect(await h.call(ch, { code: "x", pkHex: PK_A, alias: "LAN:10.0.0.2:4242" })).toMatchObject({
         ok: false,
         reason: "locked",
@@ -152,7 +157,7 @@ describe("nidoMessaging · canales", () => {
     expect(st.linking).toBe(true);
     expect(st.identity).toEqual({ code: "NIDO1:codigo", fingerprint: "MIA-HUELLA" });
     expect(st.contacts).toEqual([
-      { pkHex: PK_A, name: "Ana", verified: false, blocked: false, fingerprint: "AAAA-BBBB", online: false },
+      { pkHex: PK_A, name: "Ana", verified: false, blocked: false, fingerprint: "AAAA-BBBB", online: false, reported: false },
     ]);
   });
 });
@@ -286,6 +291,33 @@ describe("nidoMessaging · chat, conectar y contactos", () => {
     expect(h.deps.setBlocked).toHaveBeenCalledWith(PK_A, true);
     expect(await h.call("nido:p2p-delete", { pkHex: PK_A })).toEqual({ ok: true });
     expect(h.m.removeContact).toHaveBeenCalledWith(PK_A);
+  });
+
+  it("PA20 · denunciar abre el correo sin mensajes y solo marca si se abrió", async () => {
+    const h = harness();
+    expect(await h.call("nido:p2p-report", { pkHex: "x" })).toMatchObject({ reason: "invalid" });
+    expect(await h.call("nido:p2p-report", { pkHex: PK_B })).toMatchObject({ reason: "not-found" });
+    expect(await h.call("nido:p2p-report", { pkHex: PK_A })).toEqual({ ok: true });
+    const url = h.deps.openReportMail.mock.calls[0][0] as string;
+    expect(url.startsWith("mailto:")).toBe(true);
+    const body = decodeURIComponent(url.split("body=")[1]);
+    expect(body).toContain("Ana");
+    expect(body).toContain("a".repeat(16) + "…");
+    expect(body).not.toContain("hola");
+    expect(h.deps.markPeerReported).toHaveBeenCalledWith(PK_A);
+    expect(h.events).toContainEqual({ kind: "changed" });
+  });
+
+  it("PA20 · sin app de correo no se marca, y lo ya denunciado no vuelve a abrir el correo", async () => {
+    const h = harness();
+    h.deps.openReportMail.mockRejectedValueOnce(new Error("sin correo"));
+    expect(await h.call("nido:p2p-report", { pkHex: PK_A })).toEqual({ ok: false, reason: "no-mail" });
+    expect(h.deps.markPeerReported).not.toHaveBeenCalled();
+    h.deps.peerReported.mockResolvedValue(true);
+    expect(await h.call("nido:p2p-report", { pkHex: PK_A })).toEqual({ ok: true, already: true });
+    expect(h.deps.openReportMail).toHaveBeenCalledTimes(1);
+    const st = (await h.call("nido:p2p-state")) as { contacts: { reported: boolean }[] };
+    expect(st.contacts[0].reported).toBe(true);
   });
 
   it("verificar pasa la clave al mensajero", async () => {

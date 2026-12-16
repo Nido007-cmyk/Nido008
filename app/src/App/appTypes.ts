@@ -318,6 +318,9 @@ export interface StoredTurn {
   editedAt?: string;
   /** CM-1 (espejo del móvil): la procedencia por frase guardada. */
   provenance?: SentenceProvenance[];
+  /** Auditoría 2026-12-15 (espejo del móvil): las notas de la caja
+   * de comprobación de fuentes (una cifra o fecha que no coincide). */
+  numberConflicts?: Array<{ unit: string; sourceSentence: string; omission?: boolean }>;
   /** La marca persistida de «Reportar» de esta respuesta. */
   reportedAt?: string;
 }
@@ -642,6 +645,7 @@ export interface NidoBridge {
   researchSessionDelete(args: unknown): Promise<{ ok: boolean }>;
   conversationDeletePending(id: string): Promise<{ ok: boolean; reason?: string; undoWindowMs?: number }>;
   conversationDeleteUndo(id: string): Promise<{ ok: boolean; reason?: string }>;
+  conversationDeleteHold(id: string, hold: boolean): Promise<{ ok: boolean; reason?: string }>;
   conversationEditAnswer(args: {
     conversationId: string;
     turnIndex: number;
@@ -792,6 +796,7 @@ export interface NidoBridge {
   p2pConnect(alias: string): Promise<{ ok: boolean; reason?: string; error?: string }>;
   p2pBlock(pkHex: string, blocked: boolean): Promise<{ ok: boolean; reason?: string; error?: string }>;
   p2pDelete(pkHex: string): Promise<{ ok: boolean; reason?: string; error?: string }>;
+  p2pReport(pkHex: string): Promise<{ ok: boolean; reason?: string; error?: string; already?: boolean }>;
   onP2PEvent(cb: (payload: unknown) => void): () => void;
   linkPending(args: { afterSeq: number }): Promise<{
     ok: boolean;
@@ -803,7 +808,7 @@ export interface NidoBridge {
     reason?: string;
     hits?: { conversationId: string; messageIndex: number }[];
   }>;
-  backupExport(args: { destPath: string; backupPassword: string }): Promise<{
+  backupExport(args: { destPath: string; backupPassword: string; vaultPassword: string }): Promise<{
     ok: boolean;
     reason?: string;
     message?: string;
@@ -814,7 +819,7 @@ export interface NidoBridge {
   // una vez y no se guarda); la previa de importar enseña
   // los conteos y la cabecera sin fusionar nada; el gesto
   // devuelve los conteos de la fusión, con los saltados.
-  memoryExport(args: { destPath: string }): Promise<{
+  memoryExport(args: { destPath: string; vaultPassword: string }): Promise<{
     ok: boolean;
     reason?: string;
     message?: string;

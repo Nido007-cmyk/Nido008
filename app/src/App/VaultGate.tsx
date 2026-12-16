@@ -8,6 +8,7 @@ import { type Boot } from "./appTypes.ts";
 import { type Strings, EmergencyNumberList, fill, lookup } from "./appShared.tsx";
 import { Banner, Button, Checkbox, TextField } from "../kit/index.ts";
 import { Icon } from "../icons.tsx";
+import { localeTag, numberLang } from "../../../src/i18n/numberFormat.js";
 
 // ---------------------------------------------------------------------
 // La puerta de la bóveda
@@ -55,12 +56,17 @@ export function VaultGate({
         ? await window.nido.vaultCreate(password)
         : await window.nido.vaultUnlock(password);
       if (r.ok) onDone();
+      // PS11: otro desbloqueo ya en curso no es una contraseña mala.
+      else if (r.reason === "busy") return;
       else if (!creating && r.reason === "vault-corrupt") setError(P("vaultCorrupt"));
       else if (creating && r.reason === "already-exists") setError(P("vaultExists"));
       else if (creating && r.reason === "password-too-short") setError(P("vaultShort"));
       else setError(P("vaultWrong"));
     } catch {
-      // La caída no nombra una razón que no se cobró.
+      // La caída no nombra una razón que no se cobró, pero tampoco
+      // calla (auditoría 2026-12-15, PF21): sin aviso, la persona
+      // pulsaba y no pasaba nada.
+      setError(P("vaultGateFailed"));
     } finally {
       setBusy(false);
     }
@@ -101,6 +107,8 @@ export function VaultGate({
         return P("vaultRestorePasswordRequired");
       case "too-new":
         return P("vaultRestoreTooNew");
+      case "from-phone":
+        return P("vaultRestoreFromPhone");
       case "orphans":
         return fill(P("vaultRestoreOrphans"), { names: (names ?? []).join(", ") });
       case "corrupt":
@@ -260,7 +268,11 @@ export function VaultGate({
                 <p>
                   {fill(P("vaultRestoreFile"), {
                     name: recoverPath.split(/[\\/]/).pop() ?? recoverPath,
-                    date: recoverPreview.createdAt,
+                    // PF15: la fecha del respaldo en el idioma de la
+                    // interfaz, no la cadena ISO cruda.
+                    date: Number.isNaN(Date.parse(recoverPreview.createdAt))
+                      ? recoverPreview.createdAt
+                      : new Date(recoverPreview.createdAt).toLocaleString(localeTag(numberLang())),
                     entries: recoverPreview.entries.join(", "),
                   })}
                 </p>

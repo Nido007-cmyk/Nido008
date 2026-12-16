@@ -254,8 +254,10 @@ describe("T-UI-B · panel de fuentes y foco (UI-6, UI-8, UI-11) + S-3 + canWrite
     // La regla propia del panel, no la combinada de
     // `.card h3, .sources-panel h3` que la precede.
     const titleRule = cssRule(cssSource, "\n.sources-panel h3 {");
-    expect(titleRule).toContain("font-size: 14px");
-    expect(titleRule).toContain("line-height: 20px");
+    // 14/20 escalados con el tamaño de letra elegido
+    // (auditoría de accesibilidad, diciembre de 2026).
+    expect(titleRule).toContain("font-size: calc(14px * var(--font-scale, 1))");
+    expect(titleRule).toContain("line-height: calc(20px * var(--font-scale, 1))");
     expect(titleRule).toContain("white-space: nowrap");
     expect(titleRule).toContain("text-overflow: ellipsis");
     const closeRule = cssRule(cssSource, ".sources-panel .panel-close {");
@@ -278,16 +280,29 @@ describe("T-UI-B · panel de fuentes y foco (UI-6, UI-8, UI-11) + S-3 + canWrite
     // Palette es la última función del fichero: su
     // cuerpo va hasta el final.
     const palette = appSource.slice(appSource.indexOf("function Palette("));
-    // La devolución: al montar se guarda quien tenía
-    // el foco y al desmontar se le devuelve.
-    expect(palette).toContain("document.activeElement");
-    expect(palette).toContain("opener?.focus()");
+    // Auditoría 2026-12-15 (PF8): la contención y la devolución
+    // salieron al gancho común useDialogFocus, que también usan el
+    // buscador global y la hoja de atajos.
+    expect(palette).toContain("useDialogFocus<HTMLDivElement>()");
+    expect(palette).toContain("ref={dialog.ref}");
+    expect(palette).toContain("onKeyDown={dialog.onKeyDown}");
+    const hook = sliceBetween(appSource, "export function useDialogFocus", "return { ref, onKeyDown }");
+    // La devolución: quien tenía el foco se guarda en el primer
+    // render, antes del autoFocus del diálogo, y al desmontar se
+    // le devuelve.
+    expect(hook).toContain("useState<HTMLElement | null>(() =>");
+    expect(hook).toContain("document.activeElement");
+    expect(hook).toContain("opener.focus()");
     // La contención: la hoja oye el tabulador y lo
     // circula entre sus elementos enfocables.
-    expect(palette).toContain("paletteRef");
-    expect(palette).toContain('e.key === "Tab"');
-    expect(palette).toContain("querySelectorAll");
-    expect(palette).toContain("shiftKey");
+    expect(hook).toContain('e.key !== "Tab"');
+    expect(hook).toContain("querySelectorAll");
+    expect(hook).toContain("shiftKey");
+    for (const fn of ["function GlobalSearch(", "function ShortcutSheet("]) {
+      const body = sliceBetween(appSource, fn, "// ----");
+      expect(body, fn).toContain("useDialogFocus<HTMLDivElement>()");
+      expect(body, fn).toContain("onKeyDown={dialog.onKeyDown}");
+    }
   });
 
   it("caso 4 · al confirmarse el borrado, el foco aterriza en la conversación vecina", () => {

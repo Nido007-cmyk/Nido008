@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld("nido", {
     turnStop: () => ipcRenderer.invoke("nido:turn-stop"),
     conversationDeletePending: (id: string) => ipcRenderer.invoke("nido:conversation-delete-pending", {id}),
     conversationDeleteUndo: (id: string) => ipcRenderer.invoke("nido:conversation-delete-undo", {id}),
+    conversationDeleteHold: (id: string, hold: boolean) => ipcRenderer.invoke("nido:conversation-delete-hold", {id, hold}),
     conversationEditAnswer: (args: {conversationId: string, turnIndex: number, text: string}) => ipcRenderer.invoke("nido:conversation-edit-answer", args),
     conversationReportAnswer: (args: {conversationId: string, turnIndex: number}) => ipcRenderer.invoke("nido:conversation-report-answer", args),
     modelsList: () => ipcRenderer.invoke("nido:models-list"),
@@ -98,6 +99,7 @@ contextBridge.exposeInMainWorld("nido", {
     p2pBlock: (pkHex: string, blocked: boolean) =>
         ipcRenderer.invoke("nido:p2p-block", {pkHex, blocked}),
     p2pDelete: (pkHex: string) => ipcRenderer.invoke("nido:p2p-delete", {pkHex}),
+    p2pReport: (pkHex: string) => ipcRenderer.invoke("nido:p2p-report", {pkHex}),
     onP2PEvent: (cb: (payload: unknown) => void) => {
         const listener = (_event: unknown, payload: unknown) => cb(payload);
         ipcRenderer.on("nido:p2p-event", listener as never);

@@ -9,7 +9,7 @@ import { dropConversationFromIndex } from "../../src/services/conversationSearch
 import { editAnswerText } from "../../src/services/answerEdit.js";
 import { buildAnswerReportMailto, markAnswerReported, questionBefore } from "../../src/services/answerReport.js";
 import { deleteResearchSession, listResearchSessions } from "../../src/services/researchSessions.js";
-import { cancelPendingDelete, conversations, deleteUndoWindowMs, handle, inFlightTurn, pendingConfirms, pendingDeletes, prefs, saveConversations, schedulePendingDelete, searchCounts, searchDb, session } from "./services.ts";
+import { cancelPendingDelete, conversations, deleteUndoWindowMs, handle, holdPendingDelete, inFlightTurn, pendingConfirms, pendingDeletes, prefs, saveConversations, schedulePendingDelete, searchCounts, searchDb, session } from "./services.ts";
 
 /** Registra estos canales; installServices() la llama en su sitio de siempre. */
 export function registerConversationIpc(): void {
@@ -79,8 +79,10 @@ export function registerConversationIpc(): void {
   // Reportar una respuesta (espejo del móvil, tanda 2 de su
   // cierre Play): la marca persistida y el borrador de correo.
   // La pieza pura valida y compone el array nuevo; el canal
-  // guarda primero — como el móvil, que pone la marca antes
-  // de intentar abrir el correo — y abre el borrador desde
+  // abre primero el borrador y solo si se abrió guarda la
+  // marca, como el móvil (openReportThenMark): sin app de
+  // correo no queda «Reportada» y se puede reintentar. Abre
+  // el borrador desde
   // el principal (el canal de enlaces externos del
   // renderizador tiene una lista cerrada https y un mailto:
   // no pasaría). La app no envía nada: la persona revisa el
@@ -93,8 +95,6 @@ export function registerConversationIpc(): void {
     const marked = markAnswerReported(conv, args?.turnIndex, new Date().toISOString());
     if (!marked.ok) return { ok: false, reason: marked.reason };
     if (marked.alreadyReported) return { ok: true, alreadyReported: true };
-    conv.turns = marked.turns;
-    await saveConversations();
     const turn = conv.turns[args.turnIndex];
     const mailto = buildAnswerReportMailto({
       question: questionBefore(conv.turns, args.turnIndex),
@@ -105,7 +105,15 @@ export function registerConversationIpc(): void {
     try {
       await shell.openExternal(mailto);
     } catch {
-      return { ok: false, reason: "no-mail", reported: true };
+      return { ok: false, reason: "no-mail", reported: false };
+    }
+    // Se recompone tras abrir: mientras el correo se abría la
+    // conversación pudo cambiar o bloquearse la bóveda.
+    if (!session) return { ok: true };
+    const again = markAnswerReported(conv, args.turnIndex, new Date().toISOString());
+    if (again.ok && !again.alreadyReported) {
+      conv.turns = again.turns;
+      await saveConversations();
     }
     return { ok: true };
   });
@@ -122,6 +130,18 @@ export function registerConversationIpc(): void {
     }
     schedulePendingDelete(args.id);
     return { ok: true, undoWindowMs: deleteUndoWindowMs };
+  });
+
+  // Auditoría 2026-12-15 (PF10): el aviso de deshacer se retiene
+  // mientras la persona lo tiene bajo el ratón o el foco; la ventana
+  // vive aquí, así que la pausa también.
+  handle("nido:conversation-delete-hold", async (_e, args: { id: string; hold: boolean }) => {
+    if (!session) return { ok: false, reason: "locked" };
+    if (typeof args?.id !== "string" || typeof args?.hold !== "boolean") {
+      return { ok: false, reason: "bad-args" };
+    }
+    if (!holdPendingDelete(args.id, args.hold)) return { ok: false, reason: "not-pending" };
+    return { ok: true };
   });
 
   handle("nido:conversation-delete-undo", async (_e, args: { id: string }) => {

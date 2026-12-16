@@ -28,6 +28,7 @@
 import type { P2PContact, P2PStoredMessage } from "../../src/p2p/store.js";
 import type { NidoMessenger } from "../../src/p2p/messenger.js";
 import { describeP2PError } from "../../src/p2p/p2pErrorText.js";
+import { buildPeerReportMailto } from "../../src/p2p/reportPeer.js";
 
 export const NIDO_P2P_CHANNELS = [
   "nido:p2p-state",
@@ -41,6 +42,7 @@ export const NIDO_P2P_CHANNELS = [
   "nido:p2p-connect",
   "nido:p2p-block",
   "nido:p2p-delete",
+  "nido:p2p-report",
 ] as const;
 
 /** Lecturas sin gesto detrás: no rearman el bloqueo por inactividad. */
@@ -93,6 +95,17 @@ export interface NidoMessagingDeps {
   t(key: string, vars?: Record<string, string>): string;
   /** Bloquear o desbloquear (src/p2p/store.ts setContactBlocked, como el móvil). */
   setBlocked(pkHex: string, blocked: boolean): Promise<boolean>;
+  /**
+   * Auditoría 2026-12-15 (PA20, paridad con el móvil): denunciar a un
+   * contacto. Abrir el correo con el borrador (lanza si no hay app de
+   * correo), guardar la marca local (src/p2p/store.ts savePeerReport) y
+   * leerla, más el idioma de la persona y la versión de la app.
+   */
+  openReportMail(url: string): Promise<void>;
+  markPeerReported(pkHex: string): Promise<void>;
+  peerReported(pkHex: string): Promise<boolean>;
+  reportLang(): string;
+  appVersion(): string;
 }
 
 export interface NidoContactDto {
@@ -102,6 +115,8 @@ export interface NidoContactDto {
   blocked: boolean;
   fingerprint: string;
   online: boolean;
+  /** Ya denunciado en este equipo (PA20). */
+  reported: boolean;
 }
 
 export interface NidoStateDto {
@@ -238,14 +253,17 @@ export function createNidoMessaging(deps: NidoMessagingDeps) {
 
   async function contactsDto(m: NidoMessenger): Promise<NidoContactDto[]> {
     const rows: P2PContact[] = await m.contacts();
-    return rows.map((c) => ({
-      pkHex: c.pkHex.toLowerCase(),
-      name: c.name,
-      verified: c.verified,
-      blocked: c.blockedAt != null,
-      fingerprint: m.contactFingerprint(c),
-      online: online.has(c.pkHex.toLowerCase()),
-    }));
+    return Promise.all(
+      rows.map(async (c) => ({
+        pkHex: c.pkHex.toLowerCase(),
+        name: c.name,
+        verified: c.verified,
+        blocked: c.blockedAt != null,
+        fingerprint: m.contactFingerprint(c),
+        online: online.has(c.pkHex.toLowerCase()),
+        reported: await deps.peerReported(c.pkHex).catch(() => false),
+      })),
+    );
   }
 
   async function state(): Promise<NidoStateDto> {
@@ -421,6 +439,41 @@ export function createNidoMessaging(deps: NidoMessagingDeps) {
         const ok = await deps.setBlocked(pkHex, args?.blocked !== false);
         deps.emit({ kind: "changed" });
         return { ok };
+      } catch (e) {
+        return { ok: false, reason: "error", error: userError(e) };
+      }
+    });
+
+    // Auditoría 2026-12-15 (PA20, como el móvil): denunciar abre primero
+    // el correo con un borrador sin mensajes (solo el nombre que la
+    // persona le puso y el principio de la huella pública) y solo marca
+    // la denuncia si el correo se abrió. NIDO no envía nada.
+    deps.handle("nido:p2p-report", async (_e, args: { pkHex?: unknown }) => {
+      if (!deps.unlocked()) return { ok: false, reason: "locked" };
+      const pkHex = typeof args?.pkHex === "string" ? args.pkHex.toLowerCase() : "";
+      if (!/^[0-9a-f]{64}$/.test(pkHex)) return { ok: false, reason: "invalid" };
+      try {
+        const contact = (await deps.messenger().contacts()).find((c) => c.pkHex.toLowerCase() === pkHex);
+        if (!contact) return { ok: false, reason: "not-found" };
+        if (await deps.peerReported(pkHex)) return { ok: true, already: true };
+        const url = buildPeerReportMailto({
+          contactName: contact.name,
+          peerPkHex: pkHex,
+          lang: deps.reportLang(),
+          version: deps.appVersion(),
+        });
+        try {
+          await deps.openReportMail(url);
+        } catch {
+          return { ok: false, reason: "no-mail" };
+        }
+        try {
+          await deps.markPeerReported(pkHex);
+        } catch {
+          return { ok: false, reason: "mark-failed" };
+        }
+        deps.emit({ kind: "changed" });
+        return { ok: true };
       } catch (e) {
         return { ok: false, reason: "error", error: userError(e) };
       }

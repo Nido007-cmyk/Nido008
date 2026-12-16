@@ -19,6 +19,7 @@ import {
   buildSchedule,
   describeSchedule,
 } from "../../../src/agent/scheduled/scheduledTasks.js";
+import { localeTag } from "../../../src/i18n/numberFormat.js";
 
 /** Lunes primero; el valor es el día de la semana de JavaScript (0 = domingo). */
 const WEEK: readonly number[] = [1, 2, 3, 4, 5, 6, 0];
@@ -145,7 +146,7 @@ export function ScheduledTasksCard({ strings, lang }: { strings: Strings; lang: 
   };
 
   const fmtWhen = (ms: number): string =>
-    new Date(ms).toLocaleString(lang === "en" ? "en-US" : lang === "pt" ? "pt-PT" : "es-ES");
+    new Date(ms).toLocaleString(localeTag(lang));
 
   const handleCreate = async () => {
     const time = parseClock(clock);

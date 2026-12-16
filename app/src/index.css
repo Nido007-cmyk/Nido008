@@ -321,7 +321,7 @@ input, textarea, select {
 .sidebar-resizer {
     position: absolute;
     top: 0;
-    right: -4px;
+    right: 0;
     width: 8px;
     height: 100%;
     cursor: col-resize;
@@ -471,6 +471,28 @@ input, textarea, select {
     overflow-y: auto;
     flex: 1 1 auto;
     min-height: 0;
+}
+
+/* Auditoría UI 2026-12-15: con la letra extra grande y la ventana
+   de 800 de alto, las piezas fijas de la barra (marca, botón nuevo,
+   los ocho destinos, la guía y el pie) no cabían: las recientes se
+   aplastaban a 0 de alto y el pie con «Plegar» quedaba cortado bajo
+   el borde. Ahora las piezas fijas no se encogen, las recientes
+   guardan siempre unas líneas visibles y, si aún no cabe, la barra
+   entera se desplaza. El asa de arrastre queda dentro del borde para
+   que el recorte horizontal no la parta. */
+.sidebar {
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.sidebar > * {
+    flex-shrink: 0;
+}
+
+.sidebar > .recents {
+    flex: 1 1 auto;
+    min-height: 10em;
 }
 
 .recents-title {
@@ -1143,8 +1165,8 @@ input, textarea, select {
 
 .sources-panel h3 {
     margin: 0;
-    font-size: 14px;
-    line-height: 20px;
+    font-size: calc(14px * var(--font-scale, 1));
+    line-height: calc(20px * var(--font-scale, 1));
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1168,6 +1190,14 @@ input, textarea, select {
     width: 6px;
     height: 100%;
     cursor: col-resize;
+}
+
+/* Auditoría 2026-12-15 (PF27): los tiradores toman foco con el
+   teclado; el foco se ve como una franja del acento. */
+.sidebar-resizer:focus-visible,
+.sources-resizer:focus-visible {
+    outline: none;
+    background: var(--accent);
 }
 
 .sources-panel .passage {
@@ -1445,8 +1475,15 @@ input, textarea, select {
     gap: 4px;
 }
 
-.field input[type="text"], .field input[type="search"], .field select {
-    border: 1px solid var(--border);
+/* Auditoría 2026-12-15 (PF11, PF12): todos los campos de texto de un
+   .field (también los sin type, contraseña, número, fecha y hora) con
+   el mismo estilo, y su borde en --border-strong: el de --border
+   quedaba en 1,32:1 sobre la tarjeta y no llegaba al 3:1 de un
+   control. */
+.field input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+.field select,
+.field textarea {
+    border: 1px solid var(--border-strong);
     border-radius: 8px;
     padding: 8px;
     background: var(--card);
@@ -1668,7 +1705,7 @@ button.row-line:hover {
 .palette-hint {
     margin-left: auto;
     color: var(--muted);
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     white-space: nowrap;
 }
 
@@ -1695,7 +1732,7 @@ button.row-line:hover {
 .shortcut-sheet-close {
     background: none;
     border: none;
-    font-size: 20px;
+    font-size: calc(20px * var(--font-scale, 1));
     cursor: pointer;
     color: var(--muted);
 }
@@ -1774,7 +1811,7 @@ button.row-line:hover {
     border: 1px solid var(--border);
     border-radius: 999px;
     padding: 3px 6px 3px 10px;
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     color: var(--text);
 }
 
@@ -1801,12 +1838,12 @@ button.row-line:hover {
    de su ficha (solo se leerá su texto), en voz baja. */
 .attachment-chip-note {
     color: var(--muted);
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
 }
 
 .drop-note {
     color: var(--danger-text);
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     padding: 2px 0 6px;
 }
 
@@ -1827,7 +1864,7 @@ button.row-line:hover {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
 }
 
 .export-menu {
@@ -1870,7 +1907,7 @@ button.row-line:hover {
     padding: 6px 12px;
     border-bottom: 1px solid var(--border);
     color: var(--muted);
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
 }
 
 .export-face-row button {
@@ -1911,7 +1948,7 @@ button.row-line:hover {
 
 .export-note {
     color: var(--muted);
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     margin-top: 4px;
     max-width: 420px;
     overflow: hidden;
@@ -1931,7 +1968,7 @@ button.row-line:hover {
     border: 1px solid var(--border);
     border-radius: 10px;
     color: var(--text);
-    font-size: 14px;
+    font-size: calc(14px * var(--font-scale, 1));
 }
 
 .link-notice button {
@@ -1939,7 +1976,7 @@ button.row-line:hover {
     border: none;
     cursor: pointer;
     color: var(--muted);
-    font-size: 16px;
+    font-size: calc(16px * var(--font-scale, 1));
 }
 
 /* E11 (paso 8): la lectura de la otra conversación en el panel. */
@@ -2082,28 +2119,38 @@ button.row-line:hover {
 
 /* La guía de la lista vacía del riel (M-1) y el elemento activo de la paleta */
 .rail-guide { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-3); text-align: center; }
-.rail-guide p { color: var(--muted); font-size: 13px; margin: 0; }
+.rail-guide p { color: var(--muted); font-size: calc(13px * var(--font-scale, 1)); margin: 0; }
 .palette-item.active { background: var(--accent-soft); }
-.check-row { display: flex; align-items: center; gap: var(--sp-2); font-size: 14px; color: var(--muted); }
+.check-row { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(14px * var(--font-scale, 1)); color: var(--muted); }
 
 /* El gestor de modelos (E4 paso 6): filas con insignia de
    cabida, barra de progreso en bytes y ficha con la cuenta. */
 .model-row { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) 0; border-bottom: 1px solid var(--border); }
 .model-row:last-child { border-bottom: none; }
 .model-row-main { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: none; border: none; padding: 0; cursor: pointer; text-align: left; font: inherit; color: inherit; }
-.model-row-title { display: flex; align-items: center; gap: var(--sp-2); font-weight: 600; }
-.model-row-meta { color: var(--muted); font-size: 13px; }
-.model-row-note { color: var(--muted); font-size: 13px; }
-.model-row-error { color: var(--danger-text); font-size: 13px; }
-.fit-badge { align-self: flex-start; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); }
+/* Auditoría UI 2026-12-15: la píldora «Recomendado» exprimía el
+   nombre del modelo hasta partir «Qwen3-4B-Instruct-2507» en trozos.
+   Si no caben juntos, la píldora baja de línea entera. */
+.model-row-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-weight: 600; }
+.model-row-title .source-chip { white-space: nowrap; margin: 0; }
+.model-row-meta { color: var(--muted); font-size: calc(13px * var(--font-scale, 1)); }
+.model-row-note { color: var(--muted); font-size: calc(13px * var(--font-scale, 1)); }
+.model-row-error { color: var(--danger-text); font-size: calc(13px * var(--font-scale, 1)); }
+.fit-badge { align-self: flex-start; font-size: calc(12px * var(--font-scale, 1)); padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); }
 .fit-green { color: var(--accent); border-color: var(--accent); }
 .fit-yellow { color: var(--amber-ink); border-color: var(--amber-ink); }
 .fit-red { color: var(--danger-text); border-color: var(--danger-text); }
 .fit-unknown { color: var(--muted); }
-.progress-track { position: relative; height: 18px; background: var(--accent-soft); border-radius: 6px; overflow: hidden; }
-.progress-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: 0.45; }
-.progress-text { position: relative; font-size: 12px; padding: 0 8px; line-height: 18px; }
-.progress-rate { display: block; font-size: 12px; color: var(--muted); padding: 0 8px; }
+/* Auditoría UI 2026-12-15: la línea de progreso («Descargando 1,2 de
+   2,5 GB · 3 min restantes») envolvía a dos líneas en una tarjeta
+   estrecha y la pista de 18 px fijos la cortaba por la mitad. La pista
+   crece con su texto y nunca baja de 18 px. */
+.progress-track { position: relative; min-height: 18px; background: var(--accent-soft); border-radius: 6px; overflow: hidden; }
+/* PF28: con 0,45 el texto sobre la barra quedaba en 4,45:1 de noche;
+   con 0,3 queda en 5,98:1 de noche y 8,58:1 de día. */
+.progress-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: 0.3; }
+.progress-text { position: relative; display: block; font-size: calc(12px * var(--font-scale, 1)); padding: 0 8px; line-height: calc(18px * var(--font-scale, 1)); }
+.progress-rate { display: block; font-size: calc(12px * var(--font-scale, 1)); color: var(--muted); padding: 0 8px; }
 
 /* UI B · UI-5: el toast de «hecho, deshecho» de
    DISENO-PC §8.3: esquina inferior derecha, bajo la
@@ -2123,7 +2170,7 @@ button.row-line:hover {
    palabras, el sello del turno al final de sus
    metadatos y el título de la cabecera del chat, una
    línea con elipsis y el título entero en su title. */
-.recents-group { font-size: 12px; color: var(--muted); padding: var(--sp-2) var(--sp-2) 2px; }
+.recents-group { font-size: calc(12px * var(--font-scale, 1)); color: var(--muted); padding: var(--sp-2) var(--sp-2) 2px; }
 .turn-time { color: var(--muted); }
 .chat-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 

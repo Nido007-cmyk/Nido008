@@ -126,12 +126,18 @@ You can also build NIDO PC from source; see
 ## Privacy and security
 
 - Everything runs on your machine. After the downloads you
-  approve (models and knowledge packs, each verified by its
-  hash), the app needs no network and opens no listening
-  ports.
+  approve (models, voice models and knowledge packs, each
+  verified by its hash), the app needs no internet. The only
+  listening port is NIDO messages on your local network, and
+  only after you accept its terms (details in
+  [PRIVACY.md](PRIVACY.md)).
 - No accounts, no telemetry, no analytics, nothing phones home.
 - Your data is stored encrypted. Lose the password and the
   data is gone: there is no recovery, by design.
+- A NIDO PC backup restores only on NIDO PC, and a phone
+  backup only on a phone. To carry your memory between the
+  two, use **Portable memory** (Settings, under Security); see
+  [docs/MEMORY_EXPORT.md](docs/MEMORY_EXPORT.md).
 - The full statement is in [PRIVACY.md](PRIVACY.md), and how
   to report a vulnerability privately is in
   [SECURITY.md](SECURITY.md).
@@ -187,6 +193,15 @@ npm run typecheck
 npm run build:vite  # build the app
 npm run dist:dir    # package it, unpacked, with electron-builder
 ```
+
+Packaging uses electron-builder 27.0.0-alpha.17 and the update
+check uses electron-updater 7.0.0-alpha.16; both are
+pre-release versions. Only the Windows installer is published
+and tested. The macOS and Linux targets are configured but not
+published or tested, and a macOS build from source carries
+only an ad hoc signature, so macOS may warn about it or refuse
+to open it. The published installer has no update source:
+new versions come from the Releases page.
 
 The public architecture overview lives in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The rules for

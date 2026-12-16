@@ -154,6 +154,10 @@ const LEGITIMATE: Record<string, string> = {
   // La etiqueta del campo de la ficha: el teléfono de la
   // persona guardado en su ficha, no esta app.
   "agenda.fieldPhone": "la etiqueta del teléfono de la ficha",
+  // Auditoría de paridad (PA19): el aviso de que el fichero
+  // elegido es un respaldo del móvil, que solo se restaura allí;
+  // habla del teléfono como el otro aparato de la persona.
+  "pcSurface.vaultRestoreFromPhone": "el aviso del respaldo del móvil (PA19)",
 };
 
 /** Las claves del Acerca de que el renderizador consume (lista cerrada, App.tsx). */

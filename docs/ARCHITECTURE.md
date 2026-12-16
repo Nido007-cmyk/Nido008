@@ -53,11 +53,14 @@ and `src/inference/ramBudget.ts`.
 
 ## Security model
 
-- **No network after your downloads.** The only network the app
-  uses is the download of models and knowledge packs that the user
-  starts, each one verified before it is used. No accounts, no
-  telemetry, no analytics, no online license checks, and no
-  listening ports (measured: zero sockets in every state).
+- **No internet after your downloads.** The only internet the app
+  uses is the download of models, voice models and knowledge
+  packs that the user starts, each one verified before it is
+  used. No accounts, no telemetry, no analytics and no online
+  license checks. The only listening port is NIDO messages on the
+  local network (`src/p2p/lan/nodeLanManager.ts`, mDNS announcement
+  in `src/p2p/lan/mdns.ts`), and only after its terms are accepted
+  and with the vault open; without that, zero sockets.
 - **One verified door.** Every model file is checked by exact size
   and sha256 against the catalog in a single function
   (`src/core/loadPath.ts`) before the native parser sees a single

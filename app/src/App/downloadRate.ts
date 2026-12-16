@@ -13,6 +13,8 @@
  * la serie en tasa, y solo cuando la serie mide algo.
  */
 
+import { fixedDecimal } from "../../../src/i18n/numberFormat.js";
+
 export interface RateSample {
   t: number;
   bytes: number;
@@ -80,7 +82,7 @@ export function rateFromSamples(
   };
 }
 
-/** La forma de gb()/rate() de la superficie: un decimal, coma decimal. Los MB/s se cuentan en MiB, como gb(). */
+/** La forma de gb()/rate() de la superficie: un decimal, separador del idioma. Los MB/s se cuentan en MiB, como gb(). */
 export function formatRate(bytesPerSec: number): string {
-  return (bytesPerSec / 1024 ** 2).toFixed(1).replace(".", ",");
+  return fixedDecimal(bytesPerSec / 1024 ** 2, 1);
 }

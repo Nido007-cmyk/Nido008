@@ -141,13 +141,19 @@ abajo.
 ## Privacidad y seguridad
 
 - Todo corre en tu máquina. Después de las descargas que tú
-  apruebas (modelos y paquetes de conocimiento, cada una
-  verificada por su huella), la app no necesita red y no
-  abre puertos a la escucha.
+  apruebas (modelos, modelos de voz y paquetes de
+  conocimiento, cada una verificada por su huella), la app no
+  necesita internet. El único puerto a la escucha es el de
+  Mensajes NIDO en tu red local, y solo después de aceptar
+  sus condiciones (detalles en [PRIVACY.es.md](PRIVACY.es.md)).
 - Sin cuentas, sin telemetría, sin analítica: nada llama a
   casa.
 - Tus datos se guardan cifrados. Si pierdes la contraseña,
   los datos se pierden: no hay recuperación, por diseño.
+- Un respaldo de NIDO PC solo se restaura en NIDO PC, y uno
+  del móvil, solo en el móvil. Para llevar tu memoria de uno
+  a otro, usa **Memoria portable** (Ajustes, en Seguridad); ver
+  [docs/MEMORY_EXPORT.md](docs/MEMORY_EXPORT.md).
 - La declaración entera está en [PRIVACY.es.md](PRIVACY.es.md),
   y cómo reportar una vulnerabilidad en privado, en
   [SECURITY.es.md](SECURITY.es.md).
@@ -205,6 +211,16 @@ npm run typecheck
 npm run build:vite  # compilar la app
 npm run dist:dir    # empaquetarla, sin instalar, con electron-builder
 ```
+
+El empaquetado usa electron-builder 27.0.0-alpha.17 y la
+comprobación de actualizaciones usa electron-updater
+7.0.0-alpha.16; las dos son versiones previas. Solo se publica
+y se prueba el instalador de Windows. Los destinos de macOS y
+Linux están configurados, pero no se publican ni se prueban, y
+una compilación de macOS desde el código lleva solo una firma
+ad hoc, así que macOS puede avisar o negarse a abrirla. El
+instalador publicado no trae fuente de actualizaciones: las
+versiones nuevas llegan por la página de Releases.
 
 La arquitectura pública vive en
 [docs/es/ARCHITECTURE.md](docs/es/ARCHITECTURE.md). Las

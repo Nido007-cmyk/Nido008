@@ -8,7 +8,7 @@ import { Icon } from "../icons.tsx";
 import { Button } from "../kit/index.ts";
 import { CPR_GUIDE } from "../../../src/cpr/cprCoach.js";
 import { type Boot, type ConfirmPayload } from "./appTypes.ts";
-import { type Strings, EmergencyNumberList, fill, lookup } from "./appShared.tsx";
+import { type Strings, ConfirmFrame, EmergencyNumberList, fill, lookup } from "./appShared.tsx";
 import { useReading, useSpeechAvailable } from "./ChatTurn.tsx";
 
 // ---------------------------------------------------------------------
@@ -269,7 +269,7 @@ export function EmergencyView({
               value={freeText}
               onChange={(e) => setFreeText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") void ask(freeText);
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) void ask(freeText);
               }}
             />
           </div>
@@ -280,10 +280,7 @@ export function EmergencyView({
           {busy && <p className="emergency-sending">{P("emergencySending")}</p>}
           {failed && <p className="view-notice">{P("emergencySendFailed")}</p>}
           {confirm && (
-            <div className="confirm-card">
-              <div>{confirm.title ?? P("confirmTitle")}</div>
-              {confirm.scope && <div className="scope">{confirm.scope}</div>}
-              <div>{confirm.message}</div>
+            <ConfirmFrame focusKey={confirm.id} title={confirm.title ?? P("confirmTitle")} scope={confirm.scope} message={confirm.message}>
               <div className="confirm-actions">
                 <Button
                   label={P("confirmApprove")}
@@ -303,7 +300,7 @@ export function EmergencyView({
                   }}
                 />
               </div>
-            </div>
+            </ConfirmFrame>
           )}
         </div>
       </div>

@@ -3,7 +3,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { type Boot, type ConfirmPayload, type PackRowView } from "./appTypes.ts";
-import { type Strings, fill, lookup } from "./appShared.tsx";
+import { type Strings, ConfirmFrame, fill, lookup } from "./appShared.tsx";
 import { Button } from "../kit/index.ts";
 
 // La sección de paquetes de «base de conocimiento y
@@ -307,10 +307,7 @@ export function PacksTab({ boot, refresh }: { boot: Boot; refresh: () => Promise
         />
       </div>
       {packConfirm && (
-        <div className="confirm-card">
-          <div>{P("confirmTitle")}</div>
-          {packConfirm.scope && <div className="scope">{packConfirm.scope}</div>}
-          <div>{packConfirm.message}</div>
+        <ConfirmFrame focusKey={packConfirm.id} title={P("confirmTitle")} scope={packConfirm.scope} message={packConfirm.message}>
           <div className="confirm-actions">
             <Button
               label={P("confirmApprove")}
@@ -330,7 +327,7 @@ export function PacksTab({ boot, refresh }: { boot: Boot; refresh: () => Promise
               }}
             />
           </div>
-        </div>
+        </ConfirmFrame>
       )}
       {notice && <p>{notice}</p>}
       <div className="mt-3">

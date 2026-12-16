@@ -42,6 +42,7 @@ import {
   type OsNotificationPayload,
 } from "../../src/notify/notifications.js";
 import { getMainWindow, showMainWindow } from "./shell.js";
+import { runInBackground } from "./background.ts";
 
 // ---------------------------------------------------------------------
 // Los textos, desde los locales (los sirve services).
@@ -284,11 +285,11 @@ function ensureTray(): void {
   tray = new Tray(image.isEmpty() ? nativeImage.createEmpty() : image);
   tray.setToolTip("NIDO PC");
   tray.on("click", () => showMainWindow());
-  void rebuildTrayMenu();
+  runInBackground("menú de la bandeja", rebuildTrayMenu());
   // El estado del menú se refresca con el tiempo: un menú
   // construido una vez enseñaría la hora de un aviso ya
   // disparado como si siguiera próximo.
-  menuTimer = setInterval(() => void rebuildTrayMenu(), 60_000);
+  menuTimer = setInterval(() => runInBackground("menú de la bandeja", rebuildTrayMenu()), 60_000);
   if (typeof menuTimer === "object" && "unref" in menuTimer) menuTimer.unref();
 }
 
@@ -371,10 +372,10 @@ export function applyResidentSetting(on: boolean): void {
   setResidentCache(on);
   if (on) ensureTray();
   else destroyTray();
-  if (on) void rebuildTrayMenu();
+  if (on) runInBackground("menú de la bandeja", rebuildTrayMenu());
 }
 
 /** Refresca el menú tras un cambio de la agenda o del contador. */
 export function refreshTrayMenu(): void {
-  if (tray) void rebuildTrayMenu();
+  if (tray) runInBackground("menú de la bandeja", rebuildTrayMenu());
 }

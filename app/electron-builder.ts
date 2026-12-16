@@ -72,6 +72,11 @@ export default {
         ]
     },
     productName: productName,
+    // Auditoría 2026-12-15 (PS5): sin «publish» explícito,
+    // electron-builder deduce GitHub del remoto de git y deja un
+    // app-update.yml en el paquete: el instalador traería una
+    // fuente de actualización que PRIVACY.md dice que no trae.
+    publish: null,
     executableName: executableName,
     directories: {
         output: buildFlavor === "bench" ? "release-bench" : "release"

@@ -6,8 +6,8 @@
     "versionBadge": "v{{version}} • {{build}}",
     "licensesTitle": "Licencias",
     "licensesBody": "La licencia de NIDO, de cada modelo de IA, del texto de Wikipedia que trae y de las bibliotecas con las que está hecho.",
-    "noticesTitle": "Avisos en este ordenador",
-    "noticesBody": "En un PC, NIDO avisa a su hora mientras está abierto; si queda residente en la bandeja, también con la ventana cerrada. Un ordenador apagado o suspendido no puede avisar: al volver, NIDO te enseña lo que venció mientras tanto, diciendo que va tarde. Con la bóveda bloqueada, el aviso del sistema va en genérico y el texto te espera al desbloquear.",
+    "noticesTitle": "Avisos en esta computadora",
+    "noticesBody": "En un PC, NIDO avisa a su hora mientras está abierto; si queda residente en la bandeja, también con la ventana cerrada. Una computadora apagada o suspendida no puede avisar: al volver, NIDO te enseña lo que venció mientras tanto, diciendo que va tarde. Con la bóveda bloqueada, el aviso del sistema va en genérico y el texto te espera al desbloquear.",
     "developmentTitle": "Desarrollo de NIDO",
     "developmentBody": "NIDO es un proyecto gratuito e independiente. Su desarrollo y mantenimiento se sostienen sin publicidad, sin cuentas y sin funciones de pago. Para quienes han preguntado cómo contribuir, el proyecto dispone de estas direcciones para aportaciones voluntarias en USDC o en otros tokens compatibles. Una aportación no otorga ventajas, no desbloquea funciones y no crea una cuenta. Las aportaciones se realizan desde la billetera de cada persona; NIDO no procesa pagos ni verifica transacciones dentro de la aplicación. Envía únicamente a través de la red indicada: una transferencia enviada por la red incorrecta puede perderse de forma permanente.",
     "developmentSolanaLabel": "USDC u otro token compatible · Solana",
@@ -228,7 +228,7 @@
   },
   "networkLog": {
     "title": "REGISTRO DE RED",
-    "body": "Aquí queda registrada la actividad de red del propio NIDO: descargas, comprobaciones de actualizaciones, conexiones por Wi-Fi local, Bluetooth y descubrimiento cercano. Las entradas nunca contienen tu contenido: solo el tipo de actividad, a dónde fue, el tamaño, la hora y el resultado. Lo que hace el sistema u otra app, como abrir un enlace o el dictado por voz del sistema, no es una petición de NIDO y no aparece aquí.",
+    "body": "Aquí queda registrada la actividad de red del propio NIDO: descargas, conexiones por Wi-Fi local y descubrimiento de otros NIDO en tu red. Las entradas nunca contienen tu contenido: solo el tipo de actividad, a dónde fue, el tamaño, la hora y el resultado. Lo que hace el sistema u otra app, como abrir un enlace o el dictado por voz del sistema, no es una petición de NIDO y no aparece aquí.",
     "empty": "No hay peticiones de red registradas.",
     "showing": "Mostrando las últimas {{shown}} de {{total}}.",
     "kind": {
@@ -250,7 +250,7 @@
     "confirmed": "tú confirmaste",
     "toolsTitle": "Permisos del agente",
     "toolsBody": "Apaga cualquier herramienta que no quieras que el agente use. Las acciones que cambian algo te siguen preguntando primero; eso no se puede apagar.",
-    "toggleLabel": "Permitir que el agente use {{tool}}",
+    "toggleLabel": "Permitir que el agente use «{{tool}}»",
     "permsUnreadable": "No se pudieron leer los permisos del agente. Por seguridad, todas las herramientas están apagadas hasta que se lean: no se sabe cuáles apagaste tú.",
     "permsDamaged": "Tus ajustes están dañados: bloquear y desbloquear la bóveda no lo arregla, porque se vuelve a leer el mismo fichero dañado. Empieza con todas las herramientas apagadas y enciende después las que quieras.",
     "permsPending": "Cargando los permisos del agente. Mientras tanto, todas las herramientas están apagadas.",
@@ -267,12 +267,118 @@
     },
     "undo": "Deshacer",
     "undone": "Deshecho",
-    "undoLabel": "Deshacer {{tool}}",
+    "undoLabel": "Deshacer «{{tool}}»",
     "undoNoteBody": "Se borrará la nota que guardó el agente.",
     "undoReminderBody": "Se borrará el recordatorio que creó el agente.",
     "undoFailed": "No se pudo deshacer la acción.",
     "clearTitle": "Borrar historial",
-    "clearBody": "¿Borrar la lista de acciones del agente? Tus notas y recordatorios no se tocan."
+    "clearBody": "¿Borrar la lista de acciones del agente? Tus notas y recordatorios no se tocan.",
+    "tools": {
+      "save_note": {
+        "label": "Guardar una nota",
+        "description": "Guarda una nota de texto, cifrada en este dispositivo."
+      },
+      "list_notes": {
+        "label": "Ver tus notas",
+        "description": "Enumera los títulos y las fechas de tus notas, sin su contenido."
+      },
+      "read_note": {
+        "label": "Leer una nota",
+        "description": "Lee el contenido de una de tus notas."
+      },
+      "delete_note": {
+        "label": "Borrar una nota",
+        "description": "Borra una nota. Siempre te pregunta antes."
+      },
+      "delete_memory": {
+        "label": "Olvidar un recuerdo",
+        "description": "Olvida un dato o una persona que guardaste. Siempre te pregunta antes."
+      },
+      "create_reminder": {
+        "label": "Crear un recordatorio",
+        "description": "Crea un recordatorio en este dispositivo, sin nube."
+      },
+      "delete_reminder": {
+        "label": "Borrar un recordatorio",
+        "description": "Borra un recordatorio y cancela su aviso. Siempre te pregunta antes."
+      },
+      "remember_fact": {
+        "label": "Recordar un dato",
+        "description": "Guarda algo sobre ti en la memoria de NIDO."
+      },
+      "device_time": {
+        "label": "Consultar la hora",
+        "description": "Lee la fecha y la hora actuales de este dispositivo."
+      },
+      "calculate": {
+        "label": "Calcular",
+        "description": "Hace cuentas exactas, sin internet."
+      },
+      "convert_units": {
+        "label": "Convertir unidades",
+        "description": "Convierte longitud, peso, temperatura, volumen y tiempo."
+      },
+      "read_picked_file": {
+        "label": "Leer un archivo que elijas",
+        "description": "Lee como texto un archivo que tú eliges, hasta 200 KB."
+      },
+      "use_skill": {
+        "label": "Usar una habilidad",
+        "description": "Sigue la guía paso a paso de una de las habilidades de NIDO."
+      },
+      "analyze_table": {
+        "label": "Analizar una tabla",
+        "description": "Resume los datos de una tabla (CSV): columnas, sumas, promedios y primeras filas."
+      },
+      "nido_read_inbox": {
+        "label": "Leer mensajes NIDO",
+        "description": "Lee los mensajes NIDO que aún no has leído."
+      },
+      "nido_my_code": {
+        "label": "Mostrar tu código NIDO",
+        "description": "Muestra tu código de emparejamiento y tu huella para que un contacto te añada."
+      },
+      "nido_pair": {
+        "label": "Emparejar un contacto NIDO",
+        "description": "Añade un contacto con su código de emparejamiento. Los dos tienen que aceptar."
+      },
+      "nido_review_tasks": {
+        "label": "Revisar tareas NIDO",
+        "description": "Muestra las tareas que te enviaron otros NIDO y esperan tu aprobación. Solo lectura."
+      },
+      "nido_approve_task": {
+        "label": "Aprobar una tarea NIDO",
+        "description": "Registra tu aprobación de una tarea que envió otro NIDO. No la ejecuta."
+      },
+      "nido_reject_task": {
+        "label": "Rechazar una tarea NIDO",
+        "description": "Rechaza una tarea que envió otro NIDO."
+      },
+      "save_person": {
+        "label": "Guardar una persona",
+        "description": "Guarda a alguien en la agenda de NIDO: nombre, relación, notas, número de contacto y cumpleaños."
+      },
+      "create_calendar_event": {
+        "label": "Añadir un evento",
+        "description": "Añade un evento al calendario de NIDO en esta computadora."
+      },
+      "list_calendar_events": {
+        "label": "Ver tu calendario",
+        "description": "Enumera los eventos del calendario de NIDO en esta computadora entre dos fechas."
+      },
+      "find_contact": {
+        "label": "Buscar un contacto",
+        "description": "Busca a alguien por su nombre en la agenda de NIDO en esta computadora. Nunca lee la lista entera."
+      },
+      "find_help_nearby": {
+        "label": "Buscar ayuda cerca",
+        "description": "Busca agua potable, hospitales, clínicas y farmacias cerca de un lugar, en el paquete de lugares instalado."
+      },
+      "nido_send_message": {
+        "label": "Enviar un mensaje NIDO",
+        "description": "Envía un mensaje cifrado a un contacto emparejado por la Wi-Fi local, sin internet."
+      }
+    }
   },
   "scheduledTasks": {
     "title": "Tareas programadas",
@@ -469,7 +575,7 @@
               "Crea la tarea con su nombre, lo que debe hacer, la hora y los días de la semana.",
               "A su hora, la tarea corre sola y su resultado queda en la tarjeta, con la última vez y si salió bien.",
               "Si a su hora NIDO estaba cerrado, la tarea corre cuando lo abras; si NIDO queda residente en la bandeja, te avisa a su hora.",
-              "Esa residencia se enciende en Ajustes, en la misma zona de Avisos: «Quedarse en segundo plano» deja a NIDO en la bandeja al cerrar la ventana, y «Abrir al encender el ordenador» lo arranca con el sistema, para que esté listo a su hora."
+              "Esa residencia se enciende en Ajustes, en la misma zona de Avisos: «Quedarse en segundo plano» deja a NIDO en la bandeja al cerrar la ventana, y «Abrir al encender la computadora» lo arranca con el sistema, para que esté listo a su hora."
             ],
             "examples": [],
             "tip": "Pausar una tarea no la borra: apágala con su interruptor y vuelve a encenderla cuando quieras. Su historial se queda en la tarjeta."
@@ -950,6 +1056,9 @@
     "editAnswer": "Editar respuesta",
     "editAnswerSave": "Guardar",
     "editAnswerCancel": "Cancelar",
+    "settingNotSaved": "El ajuste no se pudo guardar y sigue como estaba.",
+    "openExternalFailed": "No se pudo abrir el enlace en el navegador.",
+    "numberConflict": "Una cifra de la respuesta no coincide con la fuente, que dice: «{{source}}»",
     "answerEdited": "Editada",
     "reportAnswer": "Reportar",
     "reportAnswerDone": "Reportada",
@@ -1023,7 +1132,7 @@
     "vaultMemoryDamaged": "Ese fichero está dañado o no es un fichero age completo. No se importó nada.",
     "vaultMemoryNotJson": "El fichero se abrió, pero lo que lleva dentro no son datos legibles. No se importó nada.",
     "vaultMemoryWrongFormat": "Ese fichero no es una memoria exportada de NIDO. No se importó nada.",
-    "vaultMemoryUnsupportedVersion": "Esta versión de NIDO no puede abrir ficheros de memoria de la versión {version}.",
+    "vaultMemoryUnsupportedVersion": "Ese archivo viene de un formato de memoria más nuevo que este NIDO todavía no puede leer. No se importó nada.",
     "vaultMemoryInvalid": "Algo de dentro de ese fichero no cuadra, así que se rechazó el fichero entero. No se importó nada.",
     "vaultMemoryTooLarge": "Ese fichero es demasiado grande para importarlo. No se importó nada.",
     "vaultRotateTitle": "Rotar la clave de la bóveda",
@@ -1062,7 +1171,9 @@
     "vaultRestoreUndoneAtBoot": "Una restauración que quedó a medias se deshizo sola al arrancar. Tu bóveda sigue con su contraseña de siempre.",
     "vaultRestorePasswordRequired": "Este respaldo está cerrado con su contraseña: escríbela para poder restaurarlo.",
     "vaultRestoreReauthFailed": "Esa contraseña no abre la bóveda: no se ha restaurado nada.",
+    "vaultExportReauthFailed": "Esa contraseña no abre la bóveda: no se ha exportado nada.",
     "vaultRestoreTooNew": "Este respaldo es de una versión más nueva que esta app: no se restaura a ciegas.",
+    "vaultRestoreFromPhone": "Ese fichero es un respaldo de NIDO para el móvil: solo se restaura en el móvil, y no se ha tocado nada. Para traer tu memoria a esta computadora, expórtala en el móvil como memoria portable e impórtala aquí en Ajustes, en Seguridad.",
     "vaultRestoreCorrupt": "Ese fichero no es un respaldo válido o está dañado: no se ha tocado nada.",
     "vaultRestoreOrphans": "Este PC guarda bases que no vienen en el respaldo ({{names}}). Si restauras, quedarían ilegibles para siempre: inclúyelas en un respaldo nuevo o apártalas a mano antes de restaurar.",
     "vaultRestoreFailed": "El respaldo no se pudo restaurar: no se ha tocado nada.",
@@ -1421,7 +1532,11 @@
     "evalRoleVerifier": "Verificador",
     "evalRolesLabel": "Modelo por rol",
     "evalTitle": "Evaluación",
-    "loadEarlier": "Ver mensajes anteriores"
+    "loadEarlier": "Ver mensajes anteriores",
+    "answerReady": "NIDO ha respondido. La respuesta es el último mensaje de la conversación.",
+    "vaultGateFailed": "La bóveda no respondió. Inténtalo otra vez.",
+    "resizeSidebar": "Ancho de la barra lateral",
+    "resizeSources": "Ancho del panel de fuentes"
   },
   "agenda": {
     "title": "Agenda",
@@ -1546,8 +1661,8 @@
     "residentTitle": "Quedarse en segundo plano",
     "residentBody": "Encendido: cerrar la ventana no cierra NIDO. Se queda en la bandeja del sistema y te avisa a tu hora aunque la ventana esté cerrada. Desde la bandeja puedes salir del todo cuando quieras.",
     "residentUndecided": "Todavía no lo has decidido: la tarjeta de la vista Agenda te lo pregunta cuando tengas avisos programados.",
-    "autostartTitle": "Abrir al encender el ordenador",
-    "autostartBody": "NIDO se abre solo cuando entras en tu ordenador, para que tus avisos estén vivos desde el principio del día.",
+    "autostartTitle": "Abrir al encender la computadora",
+    "autostartBody": "NIDO se abre solo cuando entras en tu computadora, para que tus avisos estén vivos desde el principio del día.",
     "custodyTitle": "Dónde se guardan las horas de tus avisos",
     "custodyBody": "Las horas (nunca el contenido) se guardan cifradas con la custodia del sistema: {backend}.",
     "custodyUnavailable": "El cifrado del sistema no está disponible en este equipo: las horas se quedan solo en tu base cifrada y se reconstruyen al abrir NIDO.",
@@ -1625,13 +1740,13 @@
       "ownQr": "Ese es tu propio código. Escanea el del otro dispositivo.",
       "qrInvalid": "Ese código QR no es válido o está dañado. Pide al otro dispositivo que lo muestre de nuevo.",
       "duplicateName": "Ya tienes un contacto llamado «{{name}}». Elige otro nombre.",
-      "noAddress": "No encontré cómo llegar a «{{alias}}» por Bluetooth ni por Wi-Fi local.",
+      "noAddress": "No encontré cómo llegar a «{{alias}}» por la Wi-Fi local.",
       "contactSaveFailed": "No se pudo guardar el contacto. Inténtalo de nuevo.",
       "revoked": "Revocaste a este contacto; ya no puede comunicarse contigo.",
       "revokeUnsupported": "Esta conexión no permite revocar contactos.",
       "revokeRecoveryUnsupported": "Esta conexión no permite recuperar revocaciones.",
       "versionMismatch": "El otro dispositivo tiene una versión de NIDO distinta. Actualiza los dos.",
-      "bluetoothOff": "El Bluetooth está apagado. Actívalo e inténtalo de nuevo.",
+      "bluetoothOff": "Este equipo no está conectado a ninguna red local. Conéctalo a tu Wi-Fi o al cable de casa e inténtalo de nuevo.",
       "noRadio": "No hay una red Wi-Fi local disponible en este equipo.",
       "permission": "Windows no dejó a NIDO usar la red local. Permite NIDO en las redes privadas del Firewall de Windows e inténtalo de nuevo.",
       "alreadyConnected": "Ya hay una conexión abierta con este contacto.",
@@ -1714,7 +1829,16 @@
     "retryAction": "Reintentar",
     "sendAgainAction": "Enviar de nuevo",
     "retryNotice": "Reintentando la entrega del mensaje…",
-    "sendAgainNotice": "Enviando como mensaje nuevo…"
+    "sendAgainNotice": "Enviando como mensaje nuevo…",
+    "report": "Denunciar",
+    "reportDone": "Denunciado",
+    "reportContact": "Denunciar a {{name}}",
+    "reportTitle": "¿Denunciar a {{name}}?",
+    "reportConfirm": "Se abrirá tu correo con un borrador para que lo revises y lo envíes si quieres, y la denuncia quedará guardada en este equipo. El borrador no incluye tus mensajes: solo el nombre del contacto y el principio de su huella pública.",
+    "reported": "Denuncia guardada. Revisa el borrador en tu correo.",
+    "reportedAlready": "Ya denunciaste a {{name}} en este equipo.",
+    "reportFailed": "No se pudo guardar la denuncia. Inténtalo de nuevo.",
+    "reportNoMail": "No hay app de correo. Escribe a arsrs91@gmail.com para denunciarlo."
   },
   "p2p": {
     "serviceTitle": "Mensajes NIDO",
