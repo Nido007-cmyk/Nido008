@@ -4,6 +4,91 @@ All notable changes to NIDO PC are recorded here. Versions are
 early alphas while the app matures; each one promises fewer
 failures than the one before it.
 
+## 0.1.7-alpha (unreleased)
+
+The eighth public alpha of NIDO PC for Windows. It carries the
+fixes of a screen-by-screen audit of the interface, the same
+audit the phone app went through, looking for rows that squeeze
+their text and internal names shown instead of words. Each fix
+has a check that keeps it from coming back.
+
+- **The sidebar no longer squeezes its sections.** With a short
+  window, the sections of the sidebar kept their height and the
+  sidebar scrolls instead of crushing them on top of each other,
+  and it no longer scrolls sideways.
+- **Download progress reads in full.** The text on a progress
+  bar is no longer cut at the top and bottom.
+- **Long model names wrap.** A long model name moves its source
+  tag to the next line instead of pushing it out of the row.
+- **Agent permissions speak your language.** Each tool in
+  Settings shows its name and what it does in English, Spanish
+  or Portuguese, instead of its internal name.
+
+A second audit, of everything else: what each feature does,
+errors, accessibility, languages, security and privacy, compared
+line by line with the phone app. Each fix has a test that failed
+before it.
+
+- **Emergencies answer like the phone.** Once you say it is an
+  emergency and no guide covers it, NIDO PC gives the fixed safe
+  text before the model writes anything. Carbon monoxide symptoms
+  next to the same appliances as on the phone, singular or plural,
+  get the carbon monoxide answer.
+- **A figure that doesn't match the source is flagged.** Under an
+  answer that quotes a guide, up to two notes say when a figure in
+  the answer differs from the source, and they come back when you
+  reopen the conversation.
+- **Numbers and dates in your language.** English uses a decimal
+  point and Spanish and Portuguese a comma, in the Library and the
+  network log too.
+- **A failing background job no longer closes the app.** When
+  announcing a lock, opening messages, summarising or expiring a
+  deletion fails, the failure is written to the diagnostic log and
+  the app stays open, instead of showing the fatal error dialog.
+- **The keyboard behaves.** Enter that confirms an accented letter
+  or an Asian input method no longer sends the message; Esc in the
+  palette or the search no longer stops the answer; Ctrl+K does
+  nothing while the vault is locked; two quick zoom presses count
+  as two; your text size stays on the unlock screen.
+- **Security and privacy, as they really are.** The documents now
+  say that NIDO messages listen on the local network and announce
+  themselves while they are on. Exporting a backup or your memory
+  asks for the vault password again and writes only where you
+  chose. The window that prints a PDF runs no scripts and reaches
+  nothing outside it. Only NIDO itself can be granted the
+  microphone or notifications. Temporary files are private to you,
+  every vault file is erased, and dictation has size and time
+  limits. Reporting an answer only marks it if your mail app
+  opened.
+- **Accessibility.** Your text size reaches every measure; dialogs
+  take the keyboard focus and give it back; the palette reads as a
+  list with its active option; screen readers hear when an answer
+  is ready; the panel edges can be resized with the keyboard;
+  holding the mouse or focus on the undo notice pauses the
+  deletion; start-up texts are in Brazilian Portuguese; a failure
+  opening the vault or managing a model explains itself instead of
+  leaving the screen stuck.
+- **Like the phone.** You can report a NIDO messages contact; a
+  contact that stops answering drops off after 150 seconds, with a
+  heartbeat every 45; a backup made on the phone is named as such,
+  with a pointer to portable memory; Spanish says "computadora"
+  everywhere.
+- **Dependencies up to date.** semver 7.8.6 under the update
+  library and the installer builder closes the moderate GitHub
+  alert (a crafted version range could hang it); the quantum-safe
+  key exchange uses @noble/post-quantum 0.8.0; tar is 8.1.7 in the
+  core and 8.1.8 in the desktop shell. `npm audit` finds nothing in
+  either. The third-party notices are regenerated from this
+  version's lock files by a new `npm run notices`; they had stayed
+  on the 0.1.2 list.
+
+Not checked on a real computer: the safe emergency text and the
+figure notes with a model loaded, an Asian input method, Windows'
+private network notice, the PDF window's lock on a real Windows,
+a screen reader (NVDA or Narrator), and the heartbeat and report
+between a real phone and a real computer. These were checked with
+tests and by reading the code.
+
 ## 0.1.6-alpha (2026-12-12)
 
 The seventh public alpha of NIDO PC for Windows. The desktop

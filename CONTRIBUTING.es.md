@@ -84,13 +84,14 @@ cierra con esta lista antes de crear su etiqueta:
 - [ ] `THIRD_PARTY_NOTICES.md` regenerado desde los
   `package-lock.json` de la candidata a publicar (el núcleo y
   la carcasa de escritorio), para que las versiones y licencias
-  que declara sean las que la candidata trae de verdad.
+  que declara sean las que la candidata trae de verdad:
+  `npm run notices`, y `npm run notices -- --check` debe pasar.
 - [ ] Puerta de la ruta de actualización (DEP-5): antes de
   activar cualquier fuente de actualización (el primer
   `app-update.yml`), `electron-updater` tiene que estar en una
   versión estable, o tiene que existir un asiento firmado de
   por qué se queda la alfa, con su batería de firma ejercida.
-  Hoy está fijado en 7.0.0-alpha.13 y permanece inerte mientras
+  Hoy está fijado en 7.0.0-alpha.16 y permanece inerte mientras
   no exista fuente de actualización.
 - [ ] Revisión de `electron-builder` (DEP-5): en cuanto exista
   una versión 27 estable compatible con esta app, revisar la

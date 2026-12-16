@@ -7,8 +7,8 @@ package metadata. Each component keeps its own license; the
 full license texts ship inside the packages themselves.
 
 Generated from the production dependencies in the
-`package-lock.json` files of the sealed 0.1.2 candidate
-(the core and the desktop shell).
+`package-lock.json` files of the 0.1.7 candidate
+(the core and the desktop shell) by `npm run notices`.
 
 ## (BSD-2-Clause OR MIT OR Apache-2.0)
 
@@ -16,8 +16,28 @@ Generated from the production dependencies in the
 
 ## Apache-2.0
 
+- `@typescript/typescript-aix-ppc64` 7.0.2
+- `@typescript/typescript-darwin-arm64` 7.0.2
+- `@typescript/typescript-darwin-x64` 7.0.2
+- `@typescript/typescript-freebsd-arm64` 7.0.2
+- `@typescript/typescript-freebsd-x64` 7.0.2
+- `@typescript/typescript-linux-arm` 7.0.2
+- `@typescript/typescript-linux-arm64` 7.0.2
+- `@typescript/typescript-linux-loong64` 7.0.2
+- `@typescript/typescript-linux-mips64el` 7.0.2
+- `@typescript/typescript-linux-ppc64` 7.0.2
+- `@typescript/typescript-linux-riscv64` 7.0.2
+- `@typescript/typescript-linux-s390x` 7.0.2
+- `@typescript/typescript-linux-x64` 7.0.2
+- `@typescript/typescript-netbsd-arm64` 7.0.2
+- `@typescript/typescript-netbsd-x64` 7.0.2
+- `@typescript/typescript-openbsd-arm64` 7.0.2
+- `@typescript/typescript-openbsd-x64` 7.0.2
+- `@typescript/typescript-sunos-x64` 7.0.2
+- `@typescript/typescript-win32-arm64` 7.0.2
+- `@typescript/typescript-win32-x64` 7.0.2
 - `idb-keyval` 6.3.0
-- `pdfjs-dist` 4.10.38
+- `pdfjs-dist` 6.5.438
 - `sherpa-onnx-darwin-arm64` 1.13.8
 - `sherpa-onnx-darwin-x64` 1.13.8
 - `sherpa-onnx-linux-arm64` 1.13.8
@@ -27,12 +47,10 @@ Generated from the production dependencies in the
 - `sherpa-onnx-win-x64` 1.13.8
 - `tesseract.js` 7.0.0
 - `tesseract.js-core` 7.0.0
-- `typescript` 5.9.3
 - `wasm-feature-detect` 1.10.1
 
 ## BSD-2-Clause
 
-- `entities` 4.5.0
 - `webidl-conversions` 3.0.1
 
 ## BSD-3-Clause
@@ -41,22 +59,19 @@ Generated from the production dependencies in the
 
 ## BlueOak-1.0.0
 
-- `chownr` 3.0.0
 - `graceful-fs` 4.2.12
 - `isexe` 4.0.0
-- `minipass` 7.1.3
 - `sax` 1.6.1
-- `tar` 7.5.23
-- `yallist` 5.0.0
+- `tar` 8.1.2
+- `tar` 8.1.7
+- `tar` 8.1.8
 
 ## ISC
 
-- `@isaacs/fs-minipass` 4.0.1
 - `cliui` 8.0.1
 - `get-caller-file` 2.0.5
 - `ini` 1.3.8
 - `isexe` 2.0.0
-- `semver` 7.7.4
 - `semver` 7.8.6
 - `signal-exit` 3.0.7
 - `signal-exit` 4.1.0
@@ -72,31 +87,22 @@ Generated from the production dependencies in the
 - `@huggingface/jinja` 0.5.13
 - `@kwsites/file-exists` 1.1.1
 - `@kwsites/promise-deferred` 1.1.1
-- `@napi-rs/canvas` 0.1.100
 - `@napi-rs/canvas` 1.2.1
-- `@napi-rs/canvas-android-arm64` 0.1.100
 - `@napi-rs/canvas-android-arm64` 1.2.1
-- `@napi-rs/canvas-darwin-arm64` 0.1.100
 - `@napi-rs/canvas-darwin-arm64` 1.2.1
-- `@napi-rs/canvas-darwin-x64` 0.1.100
 - `@napi-rs/canvas-darwin-x64` 1.2.1
-- `@napi-rs/canvas-linux-arm-gnueabihf` 0.1.100
 - `@napi-rs/canvas-linux-arm-gnueabihf` 1.2.1
-- `@napi-rs/canvas-linux-arm64-gnu` 0.1.100
 - `@napi-rs/canvas-linux-arm64-gnu` 1.2.1
-- `@napi-rs/canvas-linux-arm64-musl` 0.1.100
 - `@napi-rs/canvas-linux-arm64-musl` 1.2.1
-- `@napi-rs/canvas-linux-riscv64-gnu` 0.1.100
 - `@napi-rs/canvas-linux-riscv64-gnu` 1.2.1
-- `@napi-rs/canvas-linux-x64-gnu` 0.1.100
 - `@napi-rs/canvas-linux-x64-gnu` 1.2.1
-- `@napi-rs/canvas-linux-x64-musl` 0.1.100
 - `@napi-rs/canvas-linux-x64-musl` 1.2.1
-- `@napi-rs/canvas-win32-arm64-msvc` 0.1.100
 - `@napi-rs/canvas-win32-arm64-msvc` 1.2.1
-- `@napi-rs/canvas-win32-x64-msvc` 0.1.100
 - `@napi-rs/canvas-win32-x64-msvc` 1.2.1
+- `@noble/curves` 2.5.0
 - `@noble/hashes` 2.4.0
+- `@noble/hashes` 2.5.0
+- `@noble/post-quantum` 0.8.0
 - `@node-llama-cpp/linux-arm64` 3.22.4
 - `@node-llama-cpp/linux-armv7l` 3.22.4
 - `@node-llama-cpp/linux-riscv64` 3.22.4
@@ -134,7 +140,7 @@ Generated from the production dependencies in the
 - `async-retry` 1.3.3
 - `better-sqlite3-multiple-ciphers` 13.2.0
 - `bmp-js` 0.1.0
-- `builder-util-runtime` 10.0.0-alpha.13
+- `builder-util-runtime` 10.0.0-alpha.16
 - `bytes` 3.1.2
 - `chalk` 5.6.2
 - `chmodrp` 1.0.2
@@ -150,7 +156,7 @@ Generated from the production dependencies in the
 - `cross-spawn` 7.1.2
 - `debug` 4.4.3
 - `deep-extend` 0.6.0
-- `electron-updater` 7.0.0-alpha.13
+- `electron-updater` 7.0.0-alpha.16
 - `emoji-regex` 10.6.0
 - `emoji-regex` 8.0.0
 - `env-var` 7.5.0
@@ -172,17 +178,12 @@ Generated from the production dependencies in the
 - `lazy-val` 1.0.5
 - `lifecycle-utils` 2.1.0
 - `lifecycle-utils` 4.5.2
-- `linkify-it` 5.0.2
 - `lodash.debounce` 4.0.8
 - `lodash.escaperegexp` 4.1.2
-- `lodash.isequal` 4.5.0
 - `log-symbols` 7.0.1
 - `lowdb` 7.0.1
-- `markdown-it` 14.3.3
-- `mdurl` 2.1.0
 - `mimic-function` 5.0.1
 - `minimist` 1.2.8
-- `minizlib` 3.1.0
 - `ms` 2.1.3
 - `nanoid` 5.1.16
 - `node-addon-api` 8.9.2
@@ -199,7 +200,6 @@ Generated from the production dependencies in the
 - `pretty-ms` 8.0.0
 - `pretty-ms` 9.3.1
 - `proper-lockfile` 4.1.2
-- `punycode.js` 2.3.1
 - `react` 19.3.1
 - `react-dom` 19.3.1
 - `regenerator-runtime` 0.13.11
@@ -225,7 +225,6 @@ Generated from the production dependencies in the
 - `strip-json-comments` 2.0.1
 - `tiny-typed-emitter` 2.1.0
 - `tr46` 0.0.3
-- `uc.micro` 2.1.0
 - `universalify` 2.0.1
 - `url-join` 4.0.1
 - `whatwg-url` 5.0.0
@@ -237,3 +236,7 @@ Generated from the production dependencies in the
 ## Python-2.0
 
 - `argparse` 2.0.1
+
+## Unlicense
+
+- `tweetnacl` 1.0.3

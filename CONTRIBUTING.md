@@ -79,12 +79,13 @@ with this checklist before its tag is created:
 - [ ] `THIRD_PARTY_NOTICES.md` regenerated from the
   `package-lock.json` files of the release candidate (the core
   and the desktop shell), so the versions and licenses it
-  declares are the ones the candidate actually ships.
+  declares are the ones the candidate actually ships:
+  `npm run notices`, and `npm run notices -- --check` must pass.
 - [ ] Update-path gate (DEP-5): before any update source is
   switched on (the first `app-update.yml`), `electron-updater`
   must be on a stable release, or there must be a signed record
   of why the alpha stays, with its signature battery exercised.
-  Today it is pinned at 7.0.0-alpha.13 and stays inert while no
+  Today it is pinned at 7.0.0-alpha.16 and stays inert while no
   update source exists.
 - [ ] `electron-builder` review (DEP-5): as soon as a stable 27
   release compatible with this app exists, review moving the
