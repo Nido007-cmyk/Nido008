@@ -265,6 +265,30 @@ describe("servidor de la API local", () => {
     expect((await first).status).toBe(200);
   });
 
+  it("el «ocupado» se decide antes de leer el cuerpo: ni JSON roto ni cuerpo grande lo retrasan (A-2)", async () => {
+    let release: (() => void) | null = null;
+    const { port } = await start({
+      runChat: () =>
+        new Promise((resolve) => {
+          release = () => resolve({ ok: true, text: "uno", nido: NIDO_INFO });
+        }),
+    });
+    const first = call(port, { method: "POST", path: "/v1/chat/completions", headers: chatHeaders, body: chatBody() });
+    await new Promise((r) => setTimeout(r, 100));
+    // Con el orden viejo, este cuerpo roto se leía y se parseaba y la
+    // respuesta era 400 invalid_json; con el ocupado primero, es 503
+    // sin tocar el cuerpo.
+    const broken = await call(port, { method: "POST", path: "/v1/chat/completions", headers: chatHeaders, body: "{esto no es json" });
+    expect(broken.status).toBe(503);
+    expect(broken.json().error.code).toBe("nido_busy");
+    release!();
+    expect((await first).status).toBe(200);
+    // Y soltado el turno, el mismo cuerpo roto vuelve a ser un 400.
+    const after = await call(port, { method: "POST", path: "/v1/chat/completions", headers: chatHeaders, body: "{esto no es json" });
+    expect(after.status).toBe(400);
+    expect(after.json().error.code).toBe("invalid_json");
+  });
+
   it("si la app que llama cierra la conexión, el turno se para", async () => {
     let signal: AbortSignal | null = null;
     const { port, notes } = await start({
