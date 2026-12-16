@@ -112,4 +112,11 @@ describe("API local · lo que otra app no puede guardar en silencio", () => {
     expect(long.message.length).toBeLessThan(400);
     expect(describeLocalApiWrite("create_reminder", { text: "regar" }, t).message).toContain("writeReminder:");
   });
+
+  it("la descripción de reserva no enseña el nombre interno de la herramienta (101-1)", () => {
+    const r = describeLocalApiWrite("herramienta_futura", {}, t);
+    expect(r.message).toBe("writeOther");
+    expect(r.message).not.toContain("herramienta_futura");
+    expect(r.scope).not.toContain("herramienta_futura");
+  });
 });

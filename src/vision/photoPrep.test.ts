@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import {
+  PHOTO_MAX_BYTES,
   PHOTO_MAX_SIDE,
   PhotoUnreadableError,
   deletePhotoCopy,
@@ -89,6 +90,39 @@ describe("preparePhotoCopy", () => {
     await writeFile(src, png);
     let loads = 0;
     const err = await preparePhotoCopy(src, dir, {
+      loadImage: async () => {
+        loads++;
+        return { width: 1, height: 1 };
+      },
+      drawPng: async () => Buffer.alloc(0),
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(PhotoUnreadableError);
+    expect((err as PhotoUnreadableError).reason).toBe("too_big");
+    expect(loads).toBe(0);
+  });
+
+  it("rechaza por bytes antes de leer un fichero gigante, sin llegar al lienzo (F-1)", async () => {
+    const src = join(dir, "gigante.jpg");
+    await writeFile(src, Buffer.from("una cabecera cualquiera"));
+    // Fichero disperso: el tamaño declarado pasa del tope sin
+    // escribir de verdad 64 MB en el disco de la prueba.
+    await truncate(src, PHOTO_MAX_BYTES + 1);
+    let loads = 0;
+    const err = await preparePhotoCopy(src, dir, {
+      loadImage: async () => {
+        loads++;
+        return { width: 1, height: 1 };
+      },
+      drawPng: async () => Buffer.alloc(0),
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(PhotoUnreadableError);
+    expect((err as PhotoUnreadableError).reason).toBe("too_big");
+    expect(loads).toBe(0);
+  });
+
+  it("rechaza unos bytes pegados que pasan del tope, sin decodificar (F-1)", async () => {
+    let loads = 0;
+    const err = await preparePhotoCopy(new Uint8Array(PHOTO_MAX_BYTES + 1), dir, {
       loadImage: async () => {
         loads++;
         return { width: 1, height: 1 };

@@ -265,6 +265,30 @@ describe("servidor de la API local", () => {
     expect((await first).status).toBe(200);
   });
 
+  it("el «ocupado» se decide antes de leer el cuerpo: ni JSON roto ni cuerpo grande lo retrasan (A-2)", async () => {
+    let release: (() => void) | null = null;
+    const { port } = await start({
+      runChat: () =>
+        new Promise((resolve) => {
+          release = () => resolve({ ok: true, text: "uno", nido: NIDO_INFO });
+        }),
+    });
+    const first = call(port, { method: "POST", path: "/v1/chat/completions", headers: chatHeaders, body: chatBody() });
+    await new Promise((r) => setTimeout(r, 100));
+    // Con el orden viejo, este cuerpo roto se leía y se parseaba y la
+    // respuesta era 400 invalid_json; con el ocupado primero, es 503
+    // sin tocar el cuerpo.
+    const broken = await call(port, { method: "POST", path: "/v1/chat/completions", headers: chatHeaders, body: "{esto no es json" });
+    expect(broken.status).toBe(503);
+    expect(broken.json().error.code).toBe("nido_busy");
+    release!();
+    expect((await first).status).toBe(200);
+    // Y soltado el turno, el mismo cuerpo roto vuelve a ser un 400.
+    const after = await call(port, { method: "POST", path: "/v1/chat/completions", headers: chatHeaders, body: "{esto no es json" });
+    expect(after.status).toBe(400);
+    expect(after.json().error.code).toBe("invalid_json");
+  });
+
   it("si la app que llama cierra la conexión, el turno se para", async () => {
     let signal: AbortSignal | null = null;
     const { port, notes } = await start({
@@ -295,6 +319,18 @@ describe("servidor de la API local", () => {
     expect((await call(port, { path: "/v1/embeddings", headers: auth })).status).toBe(404);
     expect((await call(port, { path: "/v1/chat/completions", headers: auth })).status).toBe(405);
     expect((await call(port, { method: "POST", path: "/v1/models", headers: auth })).status).toBe(405);
+  });
+
+  it("el modelo suelto también exige GET (A-1)", async () => {
+    const { port } = await start();
+    const ok = await call(port, { path: "/v1/models/nido", headers: auth });
+    expect(ok.status).toBe(200);
+    expect(ok.json().id).toBe("nido");
+    const post = await call(port, { method: "POST", path: "/v1/models/nido", headers: auth });
+    expect(post.status).toBe(405);
+    expect(post.headers.allow).toBe("GET");
+    expect(post.json().error.code).toBe("method_not_allowed");
+    expect((await call(port, { method: "DELETE", path: "/v1/models/nido", headers: auth })).status).toBe(405);
   });
 
   it("el aviso de cada petición no lleva contenido", async () => {

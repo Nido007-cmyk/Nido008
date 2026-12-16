@@ -134,7 +134,7 @@ describe("las herramientas MCP por el turno", () => {
       }),
     );
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect(callTool).toHaveBeenCalledWith("repite", { texto: "hola" });
+    expect(callTool).toHaveBeenCalledWith("repite", { texto: "hola" }, undefined);
     expect(r.route).toBe("agent-loop");
     expect(r.text).toContain("eco: hola");
   });

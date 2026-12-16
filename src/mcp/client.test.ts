@@ -155,15 +155,16 @@ describe("la lista de herramientas", () => {
         return true;
       }),
     );
-    const tools = await client.listTools();
+    const { tools, truncated } = await client.listTools();
     expect(tools.map((t) => t.name)).toEqual(["uno", "dos"]);
+    expect(truncated).toBe(false);
     expect(tools[0].description).toBe("Primera");
     const lists = srv.received.filter((m) => m.method === "tools/list");
     expect(lists.map((m) => m.params)).toEqual([{}, { cursor: "p2" }]);
     client.close();
   });
 
-  it("un servidor que nunca deja de paginar se corta en diez páginas", async () => {
+  it("un servidor que nunca deja de paginar se corta en diez páginas y el corte se dice (C-3)", async () => {
     let page = 0;
     const { client } = await connectFake(
       standard((m, s) => {
@@ -173,8 +174,9 @@ describe("la lista de herramientas", () => {
         return true;
       }),
     );
-    const tools = await client.listTools();
+    const { tools, truncated } = await client.listTools();
     expect(tools).toHaveLength(10);
+    expect(truncated).toBe(true);
     client.close();
   });
 });
@@ -198,6 +200,30 @@ describe("la llamada", () => {
     expect(r).toEqual({ text: "hola\nadiós", isError: false, skippedParts: 1 });
     const call = srv.received.find((m) => m.method === "tools/call")!;
     expect(call.params).toEqual({ name: "saluda", arguments: { quien: "Ana", veces: 2 } });
+    client.close();
+  });
+
+  it("un carácter partido entre dos trozos del pipe llega entero, sin U+FFFD (C-2)", async () => {
+    const texto = "respuesta con ñ, con 中文 y con un emoji 😀 al final";
+    const { client } = await connectFake(
+      standard((m, s) => {
+        if (m.method !== "tools/call") return false;
+        const line = Buffer.from(
+          `${JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: texto }] } })}\n`,
+          "utf8",
+        );
+        // El corte cae dentro de los cuatro bytes del emoji (0xF0 es
+        // su primer byte): ninguna de las dos mitades se puede
+        // decodificar sola sin perder el carácter.
+        const cut = line.indexOf(0xf0) + 2;
+        s.stdout.emit("data", line.subarray(0, cut));
+        s.stdout.emit("data", line.subarray(cut));
+        return true;
+      }),
+    );
+    const r = await client.callTool("eco", {});
+    expect(r.text).toBe(texto);
+    expect(r.text).not.toContain("�");
     client.close();
   });
 
@@ -277,7 +303,7 @@ describe("lo que el servidor manda por su cuenta", () => {
         return true;
       }),
     );
-    expect((await client.listTools()).map((t) => t.name)).toEqual(["uno"]);
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["uno"]);
     expect(srv.killed).toBe(false);
     client.close();
   });
@@ -325,7 +351,7 @@ describe("un servidor de verdad", () => {
     try {
       const client = await connectMcp({ command: process.execPath, args: [script] }, { clientVersion: "0.1.7", onExit });
       expect(client.serverName).toBe("eco");
-      const tools = await client.listTools();
+      const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).toEqual(["eco"]);
       const r = await client.callTool("eco", { texto: "hola" });
       expect(r.text).toBe("eco: hola sin-variable");

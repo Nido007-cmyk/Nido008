@@ -89,7 +89,12 @@ export function describeLocalApiWrite(tool: string, args: Record<string, unknown
       action = t("writeSavePerson", { name: quote(args.name) });
       break;
     default:
-      action = t("writeOther", { tool });
+      // Sin nombre: el de la herramienta es interno y la tarjeta lo
+      // enseñaría en crudo (partida 101-1 de la revisión del PR 101).
+      // El texto de reserva describe la acción en genérico; qué
+      // herramienta es lo sigue diciendo el campo `tool` de la
+      // petición, que es dato para la máquina, no texto para la persona.
+      action = t("writeOther");
   }
   return {
     tool,

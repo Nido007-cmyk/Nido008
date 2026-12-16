@@ -1998,7 +1998,7 @@
     "writeReminderAt": "Criar o lembrete «{{text}}» para {{when}}.",
     "writeRememberFact": "Lembrar este dado: «{{content}}».",
     "writeSavePerson": "Guardar {{name}} nos seus contatos do NIDO.",
-    "writeOther": "Usar a ferramenta {{tool}}.",
+    "writeOther": "Guardar algo no NIDO com uma ação nova.",
     "writeScope": "Só isto, uma vez: {{action}}"
   }
 }

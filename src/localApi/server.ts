@@ -45,6 +45,8 @@ export const LOCAL_API_MODEL_ID = "nido";
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 export const BODY_TIMEOUT_MS = 30_000;
+/** Conexiones a la vez como mucho: la API es para una app de este ordenador, no para una multitud. */
+export const MAX_LOCAL_API_CONNECTIONS = 32;
 /** Cada cuánto viaja un comentario en un `stream` mientras el turno trabaja. */
 export const STREAM_KEEPALIVE_MS = 15_000;
 
@@ -190,23 +192,17 @@ export function startLocalApiServer(deps: LocalApiServerDeps, opts: { port: numb
   };
 
   async function handleChat(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const ctype = String(req.headers["content-type"] ?? "").toLowerCase();
-    if (!/^application\/json\b/.test(ctype)) {
-      req.resume();
-      note("chat", 415);
-      return sendJson(res, 415, errorBody("unsupported_media_type", "Send the request as application/json."));
-    }
-    const body = await readJsonBody(req);
-    if (!body.ok) {
-      note("chat", body.status);
-      return sendJson(res, body.status, errorBody(body.code, body.message));
-    }
-    const parsed = parseChatRequest(body.value);
-    if (!parsed.ok) {
-      note("chat", parsed.error.status);
-      return sendJson(res, parsed.error.status, errorBody(parsed.error.code, parsed.error.message, parsed.error.param));
-    }
+    // El «ocupado» se decide ANTES de leer nada (hallazgo A-2 de la
+    // caza de errores del 2026-12-16): antes se bufferaba y se
+    // parseaba el cuerpo entero de cada petición en vuelo y el 503
+    // llegaba al final, con su pico de memoria y de CPU en el proceso
+    // principal. La comprobación y la marca van juntas y sin await
+    // entre ellas: quien llega segundo ve la marca y sale ya, sin
+    // que su cuerpo se lea (el tope de tamaño de readJsonBody, con
+    // su corte por Content-Length declarado, solo corre para la
+    // petición que sí se atiende).
     if (chatBusy) {
+      req.resume();
       note("chat", 503);
       return sendJson(res, 503, errorBody("nido_busy", "NIDO is answering another question. Try again in a moment.", null, "server_error"), {
         "Retry-After": "5",
@@ -220,9 +216,25 @@ export function startLocalApiServer(deps: LocalApiServerDeps, opts: { port: numb
     res.on("close", onClose);
     const id = `chatcmpl-${randomUUID()}`;
     const created = Math.floor(now() / 1000);
-    const stream = parsed.request.stream;
     let keepalive: ReturnType<typeof setInterval> | null = null;
     try {
+      const ctype = String(req.headers["content-type"] ?? "").toLowerCase();
+      if (!/^application\/json\b/.test(ctype)) {
+        req.resume();
+        note("chat", 415);
+        return sendJson(res, 415, errorBody("unsupported_media_type", "Send the request as application/json."));
+      }
+      const body = await readJsonBody(req);
+      if (!body.ok) {
+        note("chat", body.status);
+        return sendJson(res, body.status, errorBody(body.code, body.message));
+      }
+      const parsed = parseChatRequest(body.value);
+      if (!parsed.ok) {
+        note("chat", parsed.error.status);
+        return sendJson(res, parsed.error.status, errorBody(parsed.error.code, parsed.error.message, parsed.error.param));
+      }
+      const stream = parsed.request.stream;
       if (stream) {
         res.writeHead(200, {
           "Content-Type": "text/event-stream; charset=utf-8",
@@ -331,6 +343,13 @@ export function startLocalApiServer(deps: LocalApiServerDeps, opts: { port: numb
     }
     if (url === `/v1/models/${LOCAL_API_MODEL_ID}`) {
       req.resume();
+      // Como su hermana /v1/models: solo GET (hallazgo A-1 de la caza
+      // de errores del 2026-12-16; sin esto, un POST recibía un 200
+      // que parecía el éxito de otra cosa).
+      if (req.method !== "GET") {
+        note("models", 405);
+        return sendJson(res, 405, errorBody("method_not_allowed", "Use GET."), { Allow: "GET" });
+      }
       note("models", 200);
       return sendJson(res, 200, { id: LOCAL_API_MODEL_ID, object: "model", created: 0, owned_by: "nido" });
     }
@@ -351,6 +370,10 @@ export function startLocalApiServer(deps: LocalApiServerDeps, opts: { port: numb
     return sendJson(res, 404, errorBody("not_found", "NIDO's local API has /v1/models and /v1/chat/completions."));
   });
   server.headersTimeout = 20_000;
+  // Tope de conexiones a la vez (la otra mitad de A-2): sin él, un
+  // cliente con la clave podía abrir sockets sin fin contra el
+  // proceso principal aunque cada turno se rechazara barato.
+  server.maxConnections = MAX_LOCAL_API_CONNECTIONS;
   server.requestTimeout = 0; // un turno largo no se corta; el cuerpo tiene su propio tope
 
   return new Promise((resolve, reject) => {

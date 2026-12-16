@@ -29,13 +29,21 @@ export const MCP_MAX_LINE_BYTES = 4 * 1024 * 1024;
 export const MCP_INIT_TIMEOUT_MS = 20_000;
 export const MCP_LIST_TIMEOUT_MS = 20_000;
 export const MCP_CALL_TIMEOUT_MS = 55_000;
-/** Páginas de tools/list que se piden como mucho. */
+/** Páginas de tools/list que se piden como mucho. Al llegar al tope
+ * con más páginas por venir, la lista va cortada y el resultado lo dice. */
 const MAX_LIST_PAGES = 10;
 
 export interface McpToolInfo {
   name: string;
   description: string;
   inputSchema: unknown;
+}
+
+/** El resultado de pedir la lista de herramientas. */
+export interface McpListResult {
+  tools: McpToolInfo[];
+  /** El servidor seguía ofreciendo páginas al llegar al tope: hay herramientas que no se ven. */
+  truncated: boolean;
 }
 
 export interface McpCallResult {
@@ -142,7 +150,7 @@ export interface McpClientOptions {
 
 export interface McpClient {
   readonly serverName: string;
-  listTools(): Promise<McpToolInfo[]>;
+  listTools(): Promise<McpListResult>;
   callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpCallResult>;
   close(): void;
   readonly closed: boolean;
@@ -222,10 +230,18 @@ export async function connectMcp(launch: McpLaunch, opts: McpClientOptions): Pro
     }
   };
 
+  // Un decodificador con memoria entre trozos (hallazgo C-2 de la
+  // caza de errores del 2026-12-16): los trozos del pipe cortan
+  // donde cortan, y un carácter de varios bytes partido entre dos
+  // trozos salía como U+FFFD en cada mitad al decodificar trozo a
+  // trozo. Con { stream: true } la mitad partida se guarda y se
+  // recompone al llegar la otra. La cuenta del búfer mide los
+  // bytes que llegaron, no la cadena ya decodificada.
+  const decoder = new TextDecoder("utf-8");
   proc.stdout.on("data", (chunk) => {
-    const s = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+    const s = typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
     buffer += s;
-    bufferBytes += Buffer.byteLength(s);
+    bufferBytes += typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.length;
     let nl: number;
     while ((nl = buffer.indexOf("\n")) !== -1) {
       const line = buffer.slice(0, nl).trim();
@@ -345,7 +361,7 @@ export async function connectMcp(launch: McpLaunch, opts: McpClientOptions): Pro
     get closed() {
       return closed;
     },
-    async listTools(): Promise<McpToolInfo[]> {
+    async listTools(): Promise<McpListResult> {
       const out: McpToolInfo[] = [];
       let cursor: string | undefined;
       for (let page = 0; page < MAX_LIST_PAGES; page++) {
@@ -362,7 +378,11 @@ export async function connectMcp(launch: McpLaunch, opts: McpClientOptions): Pro
         cursor = typeof res?.nextCursor === "string" && res.nextCursor ? res.nextCursor : undefined;
         if (!cursor) break;
       }
-      return out;
+      // Si aún queda cursor, el servidor tenía más páginas y la
+      // lista va cortada: el resultado lo dice, para que el estado
+      // del servidor no se presente como completo (hallazgo C-3 de
+      // la caza de errores del 2026-12-16).
+      return { tools: out, truncated: cursor !== undefined };
     },
     async callTool(name, args, signal): Promise<McpCallResult> {
       const res = (await request("tools/call", { name, arguments: args }, MCP_CALL_TIMEOUT_MS, signal)) as
