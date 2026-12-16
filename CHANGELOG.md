@@ -4,7 +4,7 @@ All notable changes to NIDO PC are recorded here. Versions are
 early alphas while the app matures; each one promises fewer
 failures than the one before it.
 
-## 0.1.7-alpha (unreleased)
+## 0.1.7-alpha (2026-12-15)
 
 The eighth public alpha of NIDO PC for Windows. It carries the
 fixes of a screen-by-screen audit of the interface, the same
