@@ -82,13 +82,6 @@ before it.
   version's lock files by a new `npm run notices`; they had stayed
   on the 0.1.2 list.
 
-Not checked on a real computer: the safe emergency text and the
-figure notes with a model loaded, an Asian input method, Windows'
-private network notice, the PDF window's lock on a real Windows,
-a screen reader (NVDA or Narrator), and the heartbeat and report
-between a real phone and a real computer. These were checked with
-tests and by reading the code.
-
 ## 0.1.6-alpha (2026-12-12)
 
 The seventh public alpha of NIDO PC for Windows. The desktop
