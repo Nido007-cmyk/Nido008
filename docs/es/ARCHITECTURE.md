@@ -61,11 +61,18 @@ implementación vive en `src/core/ram.ts` y en
   internet que la app usa es la descarga de modelos, modelos de
   voz y paquetes de conocimiento que la persona inicia, cada una
   verificada antes de usarse. Sin cuentas, sin telemetría, sin
-  analítica y sin comprobaciones de licencia en línea. El único
-  puerto a la escucha es el de Mensajes NIDO en la red local
+  analítica y sin comprobaciones de licencia en línea. Un puerto
+  a la escucha es el de Mensajes NIDO en la red local
   (`src/p2p/lan/nodeLanManager.ts`, anuncio mDNS en
-  `src/p2p/lan/mdns.ts`), y solo tras aceptar sus condiciones y
-  con la bóveda abierta; sin eso, cero sockets.
+  `src/p2p/lan/mdns.ts`), solo tras aceptar sus condiciones y con
+  la bóveda abierta. El otro es la API local opcional
+  (`src/localApi/server.ts`, gobernada por
+  `app/electron/localApi.ts`), atada solo a 127.0.0.1, apagada por
+  defecto, con la bóveda abierta y una clave. Sus turnos pasan por
+  el mismo `runTurn` y el mismo juez que el chat, y cada
+  herramienta que puede cambiar algo pregunta antes en la ventana
+  de NIDO (`src/localApi/writeGuard.ts`). Sin ninguno de los dos,
+  cero sockets.
 - **Una sola puerta verificada.** Cada fichero de modelo se
   comprueba por tamaño exacto y sha256 contra el catálogo en una
   única función (`src/core/loadPath.ts`) antes de que el

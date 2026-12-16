@@ -57,10 +57,16 @@ and `src/inference/ramBudget.ts`.
   uses is the download of models, voice models and knowledge
   packs that the user starts, each one verified before it is
   used. No accounts, no telemetry, no analytics and no online
-  license checks. The only listening port is NIDO messages on the
+  license checks. One listening port is NIDO messages on the
   local network (`src/p2p/lan/nodeLanManager.ts`, mDNS announcement
-  in `src/p2p/lan/mdns.ts`), and only after its terms are accepted
-  and with the vault open; without that, zero sockets.
+  in `src/p2p/lan/mdns.ts`), only after its terms are accepted and
+  with the vault open. The other is the optional local API
+  (`src/localApi/server.ts`, driven by `app/electron/localApi.ts`),
+  bound to 127.0.0.1 only, off by default, with the vault open and
+  a bearer key. Its turns run through the same `runTurn` pipeline
+  and judge as the chat, and every tool that can change something
+  asks in NIDO's window first (`src/localApi/writeGuard.ts`).
+  Without either, zero sockets.
 - **One verified door.** Every model file is checked by exact size
   and sha256 against the catalog in a single function
   (`src/core/loadPath.ts`) before the native parser sees a single

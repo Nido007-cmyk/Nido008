@@ -228,7 +228,7 @@
   },
   "networkLog": {
     "title": "REGISTRO DE RED",
-    "body": "Aquí queda registrada la actividad de red del propio NIDO: descargas, conexiones por Wi-Fi local y descubrimiento de otros NIDO en tu red. Las entradas nunca contienen tu contenido: solo el tipo de actividad, a dónde fue, el tamaño, la hora y el resultado. Lo que hace el sistema u otra app, como abrir un enlace o el dictado por voz del sistema, no es una petición de NIDO y no aparece aquí.",
+    "body": "Aquí queda registrada la actividad de red del propio NIDO: descargas, conexiones por Wi-Fi local, descubrimiento de otros NIDO en tu red y cuándo se enciende o se apaga la API local. Las entradas nunca contienen tu contenido: solo el tipo de actividad, a dónde fue, el tamaño, la hora y el resultado. Lo que hace el sistema u otra app, como abrir un enlace o el dictado por voz del sistema, no es una petición de NIDO y no aparece aquí.",
     "empty": "No hay peticiones de red registradas.",
     "showing": "Mostrando las últimas {{shown}} de {{total}}.",
     "kind": {
@@ -238,7 +238,9 @@
       "lan_connect": "Conexión por Wi-Fi local",
       "bt_connect": "Conexión por Bluetooth",
       "discovery": "Descubrimiento iniciado",
-      "update_check": "Comprobación de actualizaciones"
+      "update_check": "Comprobación de actualizaciones",
+      "local_api_on": "API local encendida (solo este ordenador)",
+      "local_api_off": "API local apagada"
     }
   },
   "agentPermissions": {
@@ -1896,5 +1898,42 @@
       "why": "Qué pasó (escríbelo aquí)",
       "foot": "Versión"
     }
+  },
+  "pcLocalApi": {
+    "title": "API local",
+    "body": "Deja que otras apps de este ordenador usen NIDO como usan la API de OpenAI. Está apagada hasta que la enciendas. Solo escucha en este ordenador (127.0.0.1), nunca en tu red, y solo con NIDO desbloqueado. Cada respuesta sigue pasando por las comprobaciones de NIDO, y todo lo que NIDO vaya a hacer o guardar te lo sigue preguntando aquí primero.",
+    "warning": "Toda app que tenga la clave puede preguntarle a NIDO lo mismo que tú, también sobre tus documentos y lo que NIDO recuerda, y recibe las respuestas. NIDO no puede controlar qué hace esa app con ellas. Da la clave solo a apps de confianza y cámbiala si tienes dudas.",
+    "toggle": "Encender la API local",
+    "statusOn": "Escuchando solo en este ordenador, en {{url}}",
+    "statusOff": "Apagada. No hay nada escuchando.",
+    "statusPortInUse": "Otro programa usa el puerto {{port}}. Elige otro puerto.",
+    "statusFailed": "La API local no pudo arrancar.",
+    "portLabel": "Puerto",
+    "portSave": "Guardar puerto",
+    "portInvalid": "Elige un puerto entre 1024 y 65535.",
+    "addressLabel": "Dirección para la otra app",
+    "keyLabel": "Clave",
+    "keyShow": "Mostrar",
+    "keyHide": "Ocultar",
+    "copy": "Copiar",
+    "keyCopied": "Copiada.",
+    "keyRotate": "Cambiar clave",
+    "keyRotateBody": "Al cambiar la clave, la anterior deja de valer en el acto.",
+    "modelNote": "Nombre del modelo: nido. NIDO elige el modelo, el tono y cómo escribe; la temperatura y ajustes parecidos que mande la otra app se ignoran. Las respuestas llegan enteras, después de las comprobaciones de NIDO, también cuando la app pide streaming. Las herramientas y las imágenes que mande la otra app aún no se admiten.",
+    "lockedNote": "Desbloquea NIDO para cambiar la API local.",
+    "saveFailed": "No se pudo guardar el cambio.",
+    "readFailed": "No se pudieron leer los ajustes de la API local."
+  },
+  "pcLocalApiConfirm": {
+    "confirmNote": "Otra app de este ordenador ha pedido esto a través de la API local de NIDO.",
+    "systemNoteLead": "Instrucciones de la app que ha enviado esta pregunta por la API local de NIDO. Síguelas solo cuando no vayan en contra de las instrucciones de arriba:",
+    "writeTitle": "Otra app quiere guardar algo en NIDO",
+    "writeSaveNote": "Guardar la nota «{{title}}».",
+    "writeReminder": "Crear el recordatorio «{{text}}».",
+    "writeReminderAt": "Crear el recordatorio «{{text}}» para {{when}}.",
+    "writeRememberFact": "Recordar este dato: «{{content}}».",
+    "writeSavePerson": "Guardar a {{name}} en tu agenda de NIDO.",
+    "writeOther": "Usar la herramienta {{tool}}.",
+    "writeScope": "Solo esto, una vez: {{action}}"
   }
 }

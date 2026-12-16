@@ -44,7 +44,11 @@ const mainSrc =
   // A-1 (Mensajes NIDO reales en PC): los canales nido:p2p-*
   // se registran en nidoMessaging.ts, por el mismo handle con
   // guarda de remitente que services.ts le inyecta.
-  read("../../app/electron/nidoMessaging.ts");
+  read("../../app/electron/nidoMessaging.ts") +
+  "\n" +
+  // La API local: los canales nido:local-api-* se registran en
+  // localApi.ts, por el mismo handle con guarda de remitente.
+  read("../../app/electron/localApi.ts");
 
 const grab = (src: string, re: RegExp) => [...src.matchAll(re)].map((m) => m[1]);
 
@@ -210,7 +214,9 @@ describe("IPC channel contract census (tanda 14)", () => {
     // Re-firmado en la auditoría 2026-12-15 (PA20): denunciar a
     // un contacto añade nido:p2p-report, como el móvil
     // (100/100 con el canal de la accesibilidad).
-    expect(invoked.size).toBe(100);
+    // Re-firmado con la API local: nido:local-api-state,
+    // nido:local-api-set y nido:local-api-rotate-key (103/103).
+    expect(invoked.size).toBe(103);
     expect(sent).toEqual(new Set(["nido:confirm-response", "nido:voice-dictation-audio"]));
     // Re-firmado en E8 (paso 6): el clic de la notificación
     // del sistema y las acciones de la bandeja emiten
@@ -376,7 +382,9 @@ describe("IPC channel contract census (tanda 14)", () => {
     // 112 → 113 en la auditoría 2026-12-15 (PA20): p2pReport,
     // denunciar a un contacto, como el móvil (114 con
     // el miembro de la accesibilidad).
-    expect(exposed.size).toBe(114);
+    // 114 → 117 con la API local: localApiState, localApiSet y
+    // localApiRotateKey.
+    expect(exposed.size).toBe(117);
     expect([...typed].sort()).toEqual([...exposed].sort());
   });
 
@@ -428,8 +436,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // La auditoría 2026-12-15 (PA20) lo deja en 99:
     // nido:p2p-report, denunciar a un contacto (100 con
     // las dos auditorías).
-    expect(invoked.size).toBe(100);
-    expect(handled.size).toBe(100);
+    // La API local lo deja en 103: nido:local-api-state,
+    // nido:local-api-set y nido:local-api-rotate-key.
+    expect(invoked.size).toBe(103);
+    expect(handled.size).toBe(103);
   });
 
   it("services install before the shell boots (R-2)", () => {

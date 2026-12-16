@@ -97,6 +97,14 @@ interface Settings {
   noticesResident?: boolean;
   /** E8 (paso 6): el interruptor de arranque con el sistema; el estado real se lee de su fuente del SO. */
   noticesAutostart?: boolean;
+  /**
+   * La API local compatible con OpenAI (src/localApi/): apagada por
+   * defecto. Solo escucha en 127.0.0.1, en el puerto guardado, con la
+   * clave guardada; la clave vive aquí, sellada con la bóveda.
+   */
+  localApiEnabled?: boolean;
+  localApiPort?: number;
+  localApiToken?: string;
 }
 
 export interface MemorySettings {
@@ -1363,3 +1371,41 @@ export async function markGuideVisited(id: string): Promise<void> {
   });
 }
 
+// ------------------------------------------------------- API local
+
+export interface LocalApiSettings {
+  enabled: boolean;
+  port: number;
+  /** "" mientras no se haya creado ninguna. */
+  token: string;
+}
+
+/** Apagada por defecto, en el puerto 11470 y sin clave. */
+export const DEFAULT_LOCAL_API_SETTINGS: LocalApiSettings = { enabled: false, port: 11470, token: "" };
+
+function validPort(p: unknown): p is number {
+  return typeof p === "number" && Number.isInteger(p) && p >= 1024 && p <= 65535;
+}
+
+export async function getLocalApiSettings(): Promise<LocalApiSettings> {
+  const s = await readSettings();
+  return {
+    enabled: s.localApiEnabled === true,
+    port: validPort(s.localApiPort) ? s.localApiPort : DEFAULT_LOCAL_API_SETTINGS.port,
+    token: typeof s.localApiToken === "string" && /^[0-9a-f]{64}$/.test(s.localApiToken) ? s.localApiToken : "",
+  };
+}
+
+export async function setLocalApiSettings(patch: Partial<LocalApiSettings>): Promise<void> {
+  return mutateSettings((s) => {
+    if (patch.enabled !== undefined) s.localApiEnabled = patch.enabled === true;
+    if (patch.port !== undefined) {
+      if (!validPort(patch.port)) throw new Error("Invalid local API port.");
+      s.localApiPort = patch.port;
+    }
+    if (patch.token !== undefined) {
+      if (!/^[0-9a-f]{64}$/.test(patch.token)) throw new Error("Invalid local API key.");
+      s.localApiToken = patch.token;
+    }
+  });
+}

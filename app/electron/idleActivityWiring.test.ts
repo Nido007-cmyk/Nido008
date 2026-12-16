@@ -151,6 +151,10 @@ const REARM_CHANNELS = [
   "nido:p2p-report",
   "nido:p2p-send",
   "nido:p2p-verify",
+  // API local: encenderla, apagarla, cambiar el puerto o la clave
+  // es gesto de la persona; la foto de su tarjeta, silencio.
+  "nido:local-api-set",
+  "nido:local-api-rotate-key",
   "nido:memory-import-preview",
   // UI A (UI-4): borrar un modelo instalado es gesto y
   // mutación, como su familia de modelos.

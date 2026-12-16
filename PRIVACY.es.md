@@ -20,6 +20,9 @@ este repositorio.
   absoluto. La única excepción, dentro de tu propia red, son los
   Mensajes NIDO, y solo después de aceptar sus condiciones: mira
   más abajo.
+- La API local opcional, apagada hasta que la enciendas, deja que
+  otras apps de esta misma computadora le pregunten a NIDO. Nunca
+  escucha en tu red: mira más abajo.
 
 ## Lo que se queda en tu máquina
 
@@ -80,6 +83,37 @@ Se detiene cuando NIDO se bloquea, y puedes detenerlo tú con el
 botón de Mensajes NIDO; vuelve a ponerse en marcha la próxima vez
 que desbloqueas NIDO. NIDO PC no usa Bluetooth. Cada conexión
 local también aparece en el registro de red.
+
+### Otras apps de esta computadora (API local)
+
+La API local todavía no está en ninguna versión publicada. Está
+apagada hasta que la enciendes en Ajustes, en Seguridad. Cuando
+está encendida, y solo mientras NIDO esté desbloqueado:
+
+- Escucha solo en esta computadora (127.0.0.1), en el puerto
+  11470 salvo que elijas otro. Nunca escucha en tu red local ni en
+  internet, y rechaza las peticiones que llegan desde una página
+  web.
+- Una app tiene que mandar la clave que NIDO crea la primera vez
+  que la enciendes. La clave se guarda con tus ajustes, cifrada
+  con tu bóveda, y puedes cambiarla cuando quieras; la anterior
+  deja de valer en el acto.
+- Una app con la clave puede preguntarle a NIDO lo mismo que tú,
+  también sobre tus documentos y lo que NIDO recuerda por ti, y
+  recibe las respuestas. NIDO no manda nada a ningún sitio por su
+  cuenta, pero no puede controlar qué hace esa app con las
+  respuestas después. Da la clave solo a apps de confianza.
+- Cada respuesta sigue pasando por las comprobaciones de NIDO.
+  Todo lo que NIDO vaya a hacer o guardar para esa app (una nota,
+  un recordatorio, un dato, un contacto, un evento, un mensaje) te
+  lo pregunta antes en la ventana de NIDO, y no pasa nada si dices
+  que no o si nadie contesta.
+- Sus preguntas y respuestas no se guardan como conversaciones en
+  NIDO.
+
+Se detiene cuando NIDO se bloquea o cuando la apagas. El registro
+de red apunta cada vez que se enciende o se apaga, no las
+preguntas.
 
 Cada alfa se publica en las Releases de este repositorio, y
 las actualizaciones siguen la misma regla que todo lo demás en

@@ -79,6 +79,8 @@ interface Ownership {
   spaces: string[];
   pcPrefixes: string[];
   pcKeys: string[];
+  /** Espacios que el buscador mira al final (la API local). */
+  trailingSpaces: string[];
 }
 
 function readArray(block: string, name: string): string[] {
@@ -105,6 +107,7 @@ function readOwnership(): Record<string, Ownership> {
       spaces: readArray(seg, "spaces"),
       pcPrefixes: readArray(seg, "pcPrefixes"),
       pcKeys: readArray(seg, "pcKeys"),
+      trailingSpaces: readArray(seg, "trailingSpaces"),
     };
   }
   return out;
@@ -119,6 +122,7 @@ function ownerTokens(tab: string): string[] {
     ...own.spaces,
     ...own.pcPrefixes.map((p) => `pc:${p}`),
     ...own.pcKeys.map((k) => `pc:${k}`),
+    ...own.trailingSpaces,
   ];
 }
 
