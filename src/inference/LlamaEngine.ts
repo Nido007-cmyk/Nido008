@@ -107,6 +107,7 @@ import {
 } from "./memoryLadder.js";
 import { recordInferenceEvent, type TelemetryStopReason } from "./telemetry.js";
 import {
+  draftCompatible,
   draftFits,
   draftPredictorOptions,
   draftStatsFrom,
@@ -206,7 +207,7 @@ export interface SpeculativeState {
   /** El id del borrador cargado, o null si el objetivo va solo. */
   draftId: string | null;
   /** Por qué va solo (null si lleva borrador). */
-  skipped: SpeculativeSkipReason | "load-failed" | null;
+  skipped: SpeculativeSkipReason | "load-failed" | "incompatible" | null;
 }
 
 function machineSnapshot(): MachineSnapshot {
@@ -452,7 +453,7 @@ class LlamaEngineFacade {
     // su mismo tipo de KV; cualquier fallo deja el objetivo solo.
     const resolvedKv: KvCacheType =
       kvProfileName(context.kvCacheKeyType) === "Q8_0" ? "Q8_0" : "F16";
-    const draft = await this.loadDraft(llama, entry, {
+    const draft = await this.loadDraft(llama, entry, context, {
       contextSize,
       kvCacheType: resolvedKv,
       snapshot,
@@ -492,13 +493,15 @@ class LlamaEngineFacade {
   /**
    * Carga el borrador de un objetivo si toca (speculative.ts):
    * ajuste encendido, pareja medida, máquina de 8 GiB o más,
-   * fichero en disco, los dos caben juntos sin quitar contexto
-   * y la vía única de carga verifica su huella. Nunca lanza: si
+   * fichero en disco, los dos caben juntos sin quitar contexto,
+   * la vía única de carga verifica su huella y la librería lo da
+   * por compatible con el objetivo. Nunca lanza: si
    * algo falla, el objetivo va solo y la razón queda dicha.
    */
   private async loadDraft(
     llama: Awaited<ReturnType<typeof getLlama>>,
     target: CatalogEntry,
+    targetContext: LlamaContext,
     plan: { contextSize: number; kvCacheType: KvCacheType; snapshot: MachineSnapshot; safety: number },
   ): Promise<{
     model: LlamaModel | null;
@@ -550,6 +553,15 @@ class LlamaEngineFacade {
         threads: 0,
         ...kvOptions,
       });
+      if (!draftCompatible(targetContext, draftContext)) {
+        try {
+          await draftContext.dispose();
+        } catch { /* disposición en mejor esfuerzo */ }
+        try {
+          await draftModel.dispose();
+        } catch { /* disposición en mejor esfuerzo */ }
+        return none("incompatible");
+      }
       return { model: draftModel, context: draftContext, entry: decision.draft, skipped: null };
     } catch {
       try {

@@ -50,6 +50,7 @@ import {
 import { DESKTOP_CATALOG, type CatalogEntry } from "../src/core/catalog.js";
 import { DEFAULT_SYSTEM_PROMPT } from "../src/core/engine.js";
 import { verifiedModelPath } from "../src/core/loadPath.js";
+import { draftCompatible } from "../src/inference/speculative.js";
 
 /** Peticiones fijas: las seis del banco del móvil, en los tres idiomas. */
 export const BENCH_PROMPTS: readonly { id: string; text: string }[] = [
@@ -223,6 +224,17 @@ async function main(): Promise<void> {
     await runPrompt(target.context, { id: "warmup", text: "Hola." }, { maxTokens: 8, temperature: 0 });
     const draftLoaded = await loadWithFacadeOptions(llama, draftPath, contextSize, args.gpu);
     const pairName = `${pair.target.id}+${pair.draft.id}`;
+    // El chequeo que la fachada hace al cargar: una pareja que la
+    // librería no da por compatible no se mide, se anota.
+    if (!draftCompatible(target.context, draftLoaded.context)) {
+      console.log(JSON.stringify({ pair: pairName, incompatible: true }));
+      report.push({ pair: pairName, incompatible: true });
+      await draftLoaded.context.dispose();
+      await draftLoaded.model.dispose();
+      await target.context.dispose();
+      await target.model.dispose();
+      continue;
+    }
     const bases: unknown[] = [];
     const configs: unknown[] = [];
     for (const temperature of args.temperatures) {

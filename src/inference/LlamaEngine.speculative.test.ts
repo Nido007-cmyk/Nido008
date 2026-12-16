@@ -30,6 +30,7 @@ const fake = vi.hoisted(() => ({
   totalRam: 16 * 1024 * 1024 * 1024,
   freeRam: 15 * 1024 * 1024 * 1024,
   failDraftLoad: false,
+  incompatible: false,
   loadedPaths: [] as string[],
   contexts: [] as Array<{ path: string; opts: Record<string, unknown>; disposed: boolean }>,
   models: [] as Array<{ path: string; disposed: boolean }>,
@@ -85,6 +86,16 @@ vi.mock("node-llama-cpp", () => {
         const ctx = { path, opts, disposed: false };
         fake.contexts.push(ctx);
         return {
+          // El chequeo nativo de compatibilidad que el predictor
+          // hace al empezar (ensureDraftContextIsCompatibleForSpeculative).
+          _ctx: {
+            path,
+            ensureDraftContextIsCompatibleForSpeculative: (draft: { path: string }) => {
+              if (fake.incompatible) {
+                throw new Error(`motor falso: ${draft.path} no casa con ${path}`);
+              }
+            },
+          },
           contextSize: opts.contextSize,
           flashAttention: opts.flashAttention ?? false,
           kvCacheKeyType: opts.experimentalKvCacheKeyType === "Q8_0" ? 8 : 1,
@@ -172,6 +183,7 @@ beforeEach(() => {
   fake.totalRam = 16 * GIB;
   fake.freeRam = 15 * GIB;
   fake.failDraftLoad = false;
+  fake.incompatible = false;
   fake.loadedPaths = [];
   fake.contexts = [];
   fake.models = [];
@@ -254,6 +266,19 @@ describe("la carga del borrador", () => {
     expect(llamaEngine.getSpeculativeState()).toEqual({ draftId: null, skipped: "load-failed" });
     const text = await llamaEngine.generate({ messages: [{ role: "user", content: "hola" }], nPredict: 32 });
     expect(text).toBe("uno dos tres.");
+    expect(fake.predictors).toHaveLength(0);
+  });
+
+  it("si la librería no da el borrador por compatible, lo suelta y el objetivo va solo", async () => {
+    fake.incompatible = true;
+    await llamaEngine.load(TARGET_FILE, undefined, { contextSize: 4096 });
+    expect(fake.loadedPaths).toHaveLength(2);
+    expect(llamaEngine.getSpeculativeState()).toEqual({ draftId: null, skipped: "incompatible" });
+    const draftCtx = fake.contexts.find((c) => c.path.includes(DRAFT))!;
+    const draftModel = fake.models.find((m) => m.path.includes(DRAFT))!;
+    expect(draftCtx.disposed).toBe(true);
+    expect(draftModel.disposed).toBe(true);
+    await llamaEngine.generate({ messages: [{ role: "user", content: "hola" }], nPredict: 16 });
     expect(fake.predictors).toHaveLength(0);
   });
 

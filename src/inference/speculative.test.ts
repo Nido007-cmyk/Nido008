@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import { DESKTOP_CATALOG, type CatalogEntry } from "../core/catalog.js";
 import { availableBudgetBytes, estimateWorkingSet, GIB, KV_FP16_BYTES, KV_Q8_BYTES } from "../core/ram.js";
 import {
+  draftCompatible,
   draftFits,
   draftFor,
   draftPredictorOptions,
@@ -208,5 +209,43 @@ describe("los nombres de la pantalla", () => {
     const names = speculativePairNames(DESKTOP_CATALOG);
     expect(names).toHaveLength(Object.keys(SPECULATIVE_DRAFTS).length);
     expect(names[0]).toEqual({ target: "Qwen2.5-7B", draft: "Qwen2.5-0.5B" });
+  });
+});
+
+describe("draftCompatible: el chequeo nativo de la librería, fallando cerrado", () => {
+  const ctx = (check?: (d: unknown) => void) => ({ _ctx: check ? { ensureDraftContextIsCompatibleForSpeculative: check } : {} });
+  const draft = { _ctx: { id: "borrador" } };
+
+  it("compatible si el chequeo no lanza, y le pasa el contexto nativo del borrador", () => {
+    let seen: unknown = null;
+    expect(draftCompatible(ctx((d) => void (seen = d)), draft)).toBe(true);
+    expect(seen).toBe(draft._ctx);
+  });
+
+  it("incompatible si el chequeo lanza (tokens especiales distintos)", () => {
+    expect(
+      draftCompatible(
+        ctx(() => {
+          throw new Error("Speculative draft model special tokens must match the target model special tokens");
+        }),
+        draft,
+      ),
+    ).toBe(false);
+  });
+
+  it("sin el chequeo en la librería, o sin contextos, no es compatible", () => {
+    expect(draftCompatible(ctx(), draft)).toBe(false);
+    expect(draftCompatible(null, draft)).toBe(false);
+    expect(draftCompatible(ctx(() => undefined), {})).toBe(false);
+  });
+
+  it("la versión instalada de node-llama-cpp trae el chequeo", async () => {
+    const src = await import("node:fs").then((fs) =>
+      fs.readFileSync(
+        new URL("../../node_modules/node-llama-cpp/dist/evaluator/LlamaContext/tokenPredictors/DraftSequenceTokenPredictor.js", import.meta.url),
+        "utf8",
+      ),
+    );
+    expect(src).toContain("ensureDraftContextIsCompatibleForSpeculative");
   });
 });

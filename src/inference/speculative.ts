@@ -29,7 +29,14 @@
  *    objetivo, al mismo contexto y con el mismo tipo de KV: si
  *    con él no cabe, se carga el objetivo solo. Nunca se quita
  *    contexto para hacerle sitio.
- *  - Si el borrador falla al cargar, el objetivo sigue solo.
+ *  - Si el borrador falla al cargar, o la librería no lo da por
+ *    compatible con el objetivo (mismo tipo de vocabulario, mismos
+ *    tokens especiales y mismo texto de cada token: el chequeo que
+ *    el propio predictor hace al empezar a generar, y que lanzaría
+ *    a mitad de un turno), el objetivo sigue solo. Lo de «misma
+ *    familia» no basta: la medida de PC encontró que Qwen3-8B y
+ *    Qwen3-14B del publicador oficial no casan con Qwen3-0.6B ni
+ *    Qwen3-1.7B de otro publicador (tokens especiales distintos).
  *
  * Este módulo es puro: la fachada (LlamaEngine.ts) lo consulta
  * y hace la carga.
@@ -195,4 +202,25 @@ export function speculativePairNames(
     if (target && draft) pairs.push({ target: shortModelName(target), draft: shortModelName(draft) });
   }
   return pairs;
+}
+
+/**
+ * ¿Da la librería el borrador por compatible con el objetivo? Es
+ * el mismo chequeo nativo que DraftSequenceTokenPredictor hace al
+ * empezar cada generación (ensureDraftContextIsCompatibleForSpeculative):
+ * hacerlo al cargar evita que lance a mitad de un turno. La API es
+ * interna de node-llama-cpp (versión fijada en package.json); si no
+ * está, o lanza, el borrador NO es compatible: se falla cerrado.
+ */
+export function draftCompatible(targetContext: unknown, draftContext: unknown): boolean {
+  const target = (targetContext as { _ctx?: { ensureDraftContextIsCompatibleForSpeculative?: unknown } } | null)?._ctx;
+  const draft = (draftContext as { _ctx?: unknown } | null)?._ctx;
+  const check = target?.ensureDraftContextIsCompatibleForSpeculative;
+  if (typeof check !== "function" || draft === undefined) return false;
+  try {
+    check.call(target, draft);
+    return true;
+  } catch {
+    return false;
+  }
 }
