@@ -101,6 +101,18 @@ export function tokenMatches(expected: string | null, given: string | null): boo
   return timingSafeEqual(digest(expected), digest(given));
 }
 
+/**
+ * Un rechazo sin clave (o de una página, o de otro Host) cierra su
+ * conexión al responder. Con keep-alive, quien no tiene la clave podía
+ * tener abiertas las 32 conexiones del tope sin pasar nunca de la
+ * puerta y dejar fuera a la app legítima (auditoría en solo lectura,
+ * 2026-12-16).
+ */
+function reject(res: ServerResponse, status: number, body: unknown, extraHeaders: Record<string, string> = {}): void {
+  res.shouldKeepAlive = false;
+  sendJson(res, status, body, { ...extraHeaders, Connection: "close" });
+}
+
 function sendJson(res: ServerResponse, status: number, body: unknown, extraHeaders: Record<string, string> = {}): void {
   const data = JSON.stringify(body);
   res.writeHead(status, {
@@ -314,17 +326,17 @@ export function startLocalApiServer(deps: LocalApiServerDeps, opts: { port: numb
     if (req.headers.origin !== undefined) {
       req.resume();
       note("rejected", 403);
-      return sendJson(res, 403, errorBody("origin_not_allowed", "Browser pages cannot use NIDO's local API."));
+      return reject(res, 403, errorBody("origin_not_allowed", "Browser pages cannot use NIDO's local API."));
     }
     if (!hostAllowed(req, port)) {
       req.resume();
       note("rejected", 403);
-      return sendJson(res, 403, errorBody("host_not_allowed", "Use 127.0.0.1 or localhost with NIDO's local API port."));
+      return reject(res, 403, errorBody("host_not_allowed", "Use 127.0.0.1 or localhost with NIDO's local API port."));
     }
     if (!tokenMatches(deps.token(), bearer(req))) {
       req.resume();
       note("rejected", 401);
-      return sendJson(res, 401, errorBody("invalid_api_key", "Missing or wrong key. Copy the key from NIDO's settings."), {
+      return reject(res, 401, errorBody("invalid_api_key", "Missing or wrong key. Copy the key from NIDO's settings."), {
         "WWW-Authenticate": 'Bearer realm="NIDO"',
       });
     }

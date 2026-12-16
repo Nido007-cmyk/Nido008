@@ -787,6 +787,8 @@ export interface NidoBridge {
   onTurnToken(cb: (p: { conversationId: string; chunk: string }) => void): () => void;
   onTurnPhase(cb: (p: { phase: string }) => void): () => void;
   onConfirmRequest(cb: (p: ConfirmPayload) => void): () => void;
+  /** Tarjetas de confirmación que la carcasa dio por respondidas en «no» (drenaje). */
+  onConfirmCancelled(cb: (p: { ids: string[] }) => void): () => void;
   // API local (preload.ts, canales nido:local-api-*).
   localApiState(): Promise<LocalApiState | { ok: false; reason: string }>;
   localApiSet(args: { enabled?: boolean; port?: number }): Promise<LocalApiState | { ok: false; reason: string }>;
@@ -991,6 +993,8 @@ export interface McpServerView {
   serverName: string | null;
   tools: { name: string; description: string }[];
   skipped: { name: string; reason: "unsupported-params" | "bad-name" | "too-many" }[];
+  /** La lista llegó cortada del programa (tope de páginas): hay herramientas que no se ven. */
+  toolsTruncated?: boolean;
 }
 export type McpStateResult =
   | { ok: true; unlocked: boolean; servers: McpServerView[] }

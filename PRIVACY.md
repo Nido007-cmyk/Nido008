@@ -109,6 +109,12 @@ only while NIDO is unlocked:
   would do or save for that app (a note, a reminder, a fact, a
   contact, an event, a message) asks you first in NIDO's window,
   and nothing happens if you say no or nobody answers.
+- What it reads without asking: your notes, calendar, contacts,
+  documents, packs, what NIDO remembers and the list of tasks
+  other people asked you to approve, the same as when you ask in
+  the chat. Your NIDO messages are the exception: reading them
+  marks them as read, so the app has to wait for your yes in
+  NIDO's window first.
 - Its questions and answers are not saved as conversations in
   NIDO.
 
@@ -142,9 +148,10 @@ Settings, next to the agent's permissions. When you add one:
   programs you trust.
 - Its tools are offered only in chat turns. Every time NIDO wants
   to use one, it asks you first in the conversation, showing the
-  program, the tool and the exact data it would send. Nothing
-  reaches the program if you say no or nobody answers, and there
-  is no "always allow".
+  program, the tool and the exact data it would send, in full. A
+  call whose data is longer than 8,000 characters is not asked
+  and not made. Nothing reaches the program if you say no or
+  nobody answers, and there is no "always allow".
 - What you approve is sent to that program, and NIDO cannot
   control what the program does with it afterwards. What the
   program answers is treated as untrusted content.

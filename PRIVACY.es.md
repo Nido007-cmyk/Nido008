@@ -119,6 +119,12 @@ está encendida, y solo mientras NIDO esté desbloqueado:
   un recordatorio, un dato, un contacto, un evento, un mensaje) te
   lo pregunta antes en la ventana de NIDO, y no pasa nada si dices
   que no o si nadie contesta.
+- Lo que lee sin preguntar: tus notas, tu calendario, tus
+  contactos, tus documentos, los paquetes, lo que NIDO recuerda y
+  la lista de tareas que otras personas te pidieron aprobar, igual
+  que cuando preguntas en el chat. Tus mensajes NIDO son la
+  excepción: leerlos los marca como leídos, así que la app tiene
+  que esperar antes tu sí en la ventana de NIDO.
 - Sus preguntas y respuestas no se guardan como conversaciones en
   NIDO.
 
@@ -156,8 +162,10 @@ Cuando añades uno:
 - Sus herramientas solo se ofrecen en los turnos del chat. Cada
   vez que NIDO quiere usar una, te pregunta primero en la
   conversación, con el programa, la herramienta y los datos
-  exactos que le enviaría. Nada llega al programa si dices que no
-  o si nadie responde, y no existe «permitir siempre».
+  exactos que le enviaría, enteros. Una llamada con más de 8.000
+  caracteres de datos no se pregunta ni se hace. Nada llega al
+  programa si dices que no o si nadie responde, y no existe
+  «permitir siempre».
 - Lo que apruebas se envía a ese programa, y NIDO no puede
   controlar lo que el programa haga con ello después. Lo que el
   programa responde se trata como contenido no confiable.

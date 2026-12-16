@@ -849,6 +849,15 @@ input, textarea, select {
     gap: 8px;
 }
 
+.confirm-card > div[id$="-m"] {
+    /* Los datos exactos de una llamada MCP llegan como JSON con sus
+       saltos de línea; una tarjeta muy larga se desplaza por dentro. */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 50vh;
+    overflow: auto;
+}
+
 .confirm-card .scope {
     font-weight: 600;
 }

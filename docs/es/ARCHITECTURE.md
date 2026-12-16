@@ -95,8 +95,10 @@ implementación vive en `src/core/ram.ts` y en
   estándar; no abre ningún socket para esto. Cada herramienta MCP
   entra en el catálogo del turno del chat detrás de
   `withConfirmation` (`src/mcp/tools.ts`): cada llamada enseña el
-  programa, la herramienta y los argumentos exactos y necesita un
-  sí, con la misma comprobación de argumentos congelados que las
+  programa, la herramienta y los argumentos exactos (el JSON
+  entero, con los caracteres de formato y de dirección escapados;
+  por encima de `MCP_MAX_CONFIRM_ARGS_CHARS`, 8.000, la llamada se
+  rechaza sin preguntar) y necesita un sí, con la misma comprobación de argumentos congelados que las
   herramientas propias de NIDO. Las descripciones y los resultados
   son salida de herramienta no confiable. El programa corre con los
   permisos de la persona y puede usar la red por su cuenta, cosa

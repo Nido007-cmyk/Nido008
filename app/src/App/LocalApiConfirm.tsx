@@ -28,9 +28,15 @@ export function LocalApiConfirm({ s }: { s: Strings }) {
       if (LOCAL_API_CONFIRM_KINDS.includes(p.kind)) setConfirm(p);
     });
     const offLock = window.nido.onVaultLocked(() => setConfirm(null));
+    // La otra app colgó o la persona escribió en el chat: la carcasa ya
+    // respondió «no» por ella, y la tarjeta no puede quedarse abierta.
+    const offCancelled = window.nido.onConfirmCancelled((p) => {
+      setConfirm((cur) => (cur && p.ids.includes(cur.id) ? null : cur));
+    });
     return () => {
       offConfirm();
       offLock();
+      offCancelled();
     };
   }, []);
   if (!confirm) return null;

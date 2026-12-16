@@ -37,8 +37,9 @@ In scope, because they protect the data on your machine:
   itself opening a network connection for MCP.
 - The local API answering without its key, accepting a request
   from a web page or from outside this computer, running while it
-  is off or while NIDO is locked, or letting another app save or
-  do anything without your confirmation in NIDO's window.
+  is off or while NIDO is locked, letting another app save or do
+  anything without your confirmation in NIDO's window, or letting
+  it read your NIDO messages without that confirmation.
 - Anything that lets content inside the app (a document, a pack, a
   model file) execute code or escape the app's own limits.
 

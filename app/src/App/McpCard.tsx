@@ -103,7 +103,9 @@ export function McpCard({ s }: { s: Strings }) {
 
   const statusText = (x: McpServerView) =>
     x.status === "ready"
-      ? fill(M("statusReady"), { count: x.tools.length })
+      ? x.tools.length === 1
+        ? M("statusReadyOne")
+        : fill(M("statusReady"), { count: x.tools.length })
       : x.status === "starting"
         ? M("statusStarting")
         : x.status === "error" && x.error
@@ -134,6 +136,9 @@ export function McpCard({ s }: { s: Strings }) {
             />
           </div>
           <p role="status">{statusText(x)}</p>
+          {/* Pasada como usuario (2026-12-16): la lista cortada a las diez
+              páginas (C-3) quedaba marcada solo en el estado; ahora se dice. */}
+          {x.toolsTruncated && <p className="muted">{M("toolsTruncated")}</p>}
           {x.tools.length > 0 && (
             <>
               <span className="section-label">{M("toolsLabel")}</span>
@@ -200,7 +205,13 @@ export function McpCard({ s }: { s: Strings }) {
           icon="add"
           variant="secondary"
           disabled={busy || !st.unlocked || !id.trim() || !command.trim()}
-          onClick={() =>
+          onClick={() => {
+            // Pasada como usuario (2026-12-16): «Añadir» con un nombre que
+            // ya existe sustituía en silencio al programa de ese nombre.
+            if (st.servers.some((x) => x.id === id.trim())) {
+              setNote(M("errDuplicateId"));
+              return;
+            }
             void run(
               window.nido.mcpSave({ id: id.trim(), command: command.trim(), args: parseArgsText(argsText), enabled: true }),
             ).then((ok) => {
@@ -209,8 +220,8 @@ export function McpCard({ s }: { s: Strings }) {
               setCommand("");
               setArgsText("");
               setNote(M("added"));
-            })
-          }
+            });
+          }}
         />
       </div>
       {note && <p role="status">{note}</p>}

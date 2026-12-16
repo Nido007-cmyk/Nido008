@@ -362,6 +362,10 @@ export let lastError: { reason: string; at: string } | null = null;
 // el hueco de módulo (retainedPair) para sellarse por la vía
 // normal al siguiente desbloqueo.
 export let inFlightTurn: Promise<unknown> | null = null;
+/** El controlador del turno en vuelo cuando es de la API local (otra app); null si no. */
+let apiTurnAbort: AbortController | null = null;
+/** Se cumple cuando el turno de la API ha soltado del todo la guarda (su finally ya corrió). */
+let apiTurnSettled: Promise<void> | null = null;
 // #116 (adopción de la cola, ciclo de vida): el ámbito del
 // seguimiento del enrutador (conversación e idioma del
 // último turno servido). Si el envío siguiente cambia de
@@ -1914,8 +1918,24 @@ function askConfirmInWindow(payload: Record<string, unknown>): Promise<boolean> 
  * acumula entradas muertas.
  */
 function drainPendingConfirms(): void {
+  const ids = [...pendingConfirms.keys()];
   for (const resolve of pendingConfirms.values()) resolve(false);
   pendingConfirms.clear();
+  // Pasada como usuario (2026-12-16): la tarjeta drenada se cierra
+  // también en la ventana. Si la otra app de la API local colgaba (o la
+  // persona escribía en el chat), la tarjeta seguía abierta y un «Sí»
+  // posterior no hacía nada, sin que nadie lo dijera.
+  if (ids.length > 0) notifyConfirmsCancelled(ids);
+}
+
+function notifyConfirmsCancelled(ids: string[]): void {
+  try {
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (!w.isDestroyed() && !w.webContents.isDestroyed()) w.webContents.send("nido:confirm-cancelled", { ids });
+    }
+  } catch (e) {
+    console.warn(`[confirm] no se pudo avisar del cierre de tarjetas: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 /**
@@ -1992,6 +2012,12 @@ async function runLocalApiTurn(request: ParsedChatRequest, signal: AbortSignal):
   }
   const abort = new AbortController();
   currentAbort = abort;
+  apiTurnAbort = abort;
+  let settle: () => void = () => undefined;
+  const settled = new Promise<void>((r) => {
+    settle = r;
+  });
+  apiTurnSettled = settled;
   const onClientGone = () => {
     abort.abort();
     // La tarjeta pendiente de esta pregunta ya no tiene quien espere.
@@ -2070,6 +2096,9 @@ async function runLocalApiTurn(request: ParsedChatRequest, signal: AbortSignal):
     signal.removeEventListener("abort", onClientGone);
     if (inFlightTurn === p) inFlightTurn = null;
     if (currentAbort === abort) currentAbort = null;
+    if (apiTurnAbort === abort) apiTurnAbort = null;
+    if (apiTurnSettled === settled) apiTurnSettled = null;
+    settle();
   }
 }
 
@@ -2088,6 +2117,31 @@ async function runOneTurn(
   },
 ): Promise<unknown> {
   if (!session) return { ok: false, reason: "locked" };
+  // Pasada como usuario (2026-12-16): la persona delante de NIDO va
+  // primero. Una pregunta de otra app por la API local ocupaba el motor
+  // y el chat de la ventana, Emergencia incluida, se rechazaba como
+  // «turno en vuelo» y se pintaba como fallo. Ahora el turno de la
+  // ventana para el de la API (la otra app recibe «parada», igual que
+  // con el botón de parar) y espera a que suelte el motor.
+  if (currentAbort && currentAbort === apiTurnAbort) {
+    currentAbort.abort();
+    drainPendingConfirms();
+    // Se espera a que su finally suelte la guarda, no solo a su respuesta.
+    if (apiTurnSettled) await apiTurnSettled;
+    if (!session) return { ok: false, reason: "locked" };
+  }
+  // L-4: un solo turno en vuelo. Sin esta guarda, un segundo
+  // envío pisaba el AbortController del primero y el stop caía
+  // sobre el turno equivocado; el segundo envío se rechaza en
+  // llano y el primero sigue siendo el dueño de la señal.
+  // Cura 11 de la ronda 2 (H-5): la guarda y el controlador
+  // nacen antes de los await de apertura. Pasada como usuario
+  // (2026-12-16): y antes de crear la conversación, que con la
+  // guarda detrás nacía vacía en la lista aunque el envío se
+  // rechazara.
+  if (currentAbort) return { ok: false, reason: "turn-in-flight" };
+  const abort = new AbortController();
+  currentAbort = abort;
   // Cableado, pieza 2: el campo `autoGenerateTitles` gobierna
   // las dos asignaciones de título del turno, la de la
   // creación (abajo) y la reafirmación del asentamiento. Se
@@ -2120,21 +2174,6 @@ async function runOneTurn(
       return created;
     })();
   const lang = prefs.lang;
-  // L-4: un solo turno en vuelo. Sin esta guarda, un segundo
-  // envío pisaba el AbortController del primero y el stop caía
-  // sobre el turno equivocado; el segundo envío se rechaza en
-  // llano y el primero sigue siendo el dueño de la señal.
-  // Cura 11 de la ronda 2 (H-5): la guarda y el controlador
-  // nacen AQUÍ, antes de los dos await de apertura (la
-  // composición del material y la construcción de los deps):
-  // un nido:turn-stop pulsado en esa ventana abota este
-  // controlador y, cuando el turno por fin corre, su señal
-  // nace abortada y el pipeline cierra como parada sin
-  // generar. Antes el controlador nacía tras la apertura y
-  // el stop de la ventana caía sobre null, sin dejar marca.
-  if (currentAbort) return { ok: false, reason: "turn-in-flight" };
-  const abort = new AbortController();
-  currentAbort = abort;
   // #116: la gobernanza de turno del enrutador, cableada
   // por fin en la puerta viva. La letra de 0.1.37 manda
   // que los estados de seguimiento valgan solo para el

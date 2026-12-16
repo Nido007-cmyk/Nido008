@@ -35,7 +35,9 @@ export const LOCAL_API_READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "list_calendar_events",
   "list_notes",
   "nido_my_code",
-  "nido_read_inbox",
+  // nido_read_inbox NO va aquí (auditoría en solo lectura, 2026-12-16):
+  // leer la bandeja marca los mensajes como leídos y entrega mensajes
+  // privados de otras personas. Por la API pregunta siempre.
   "nido_review_tasks",
   "read_note",
   "read_picked_file",
@@ -70,6 +72,10 @@ function quote(value: unknown): string {
 
 /** Lo que la tarjeta dice para cada escritura, desde sus argumentos. */
 export function describeLocalApiWrite(tool: string, args: Record<string, unknown>, t: LocalApiT): ConfirmRequest {
+  if (tool === "nido_read_inbox") {
+    const action = t("readInbox");
+    return { tool, title: t("readInboxTitle"), message: action, scope: t("writeScope", { action }) };
+  }
   let action: string;
   switch (tool) {
     case "save_note":

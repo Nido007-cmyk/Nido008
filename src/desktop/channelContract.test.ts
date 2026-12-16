@@ -67,7 +67,7 @@ const onMain = new Set(grab(mainSrc, /ipcMain\.on\("([^"]+)"/g));
 const emitted = new Set(grab(mainSrc, /\.send\("([^"]+)"/g));
 
 describe("IPC channel contract census (tanda 14)", () => {
-  it("the preload surface is the signed one (108 invokes, 2 sends, 9 listeners)", () => {
+  it("the preload surface is the signed one (108 invokes, 2 sends, 10 listeners)", () => {
     // Re-firmado en E4 (paso 6): la superficie del gestor
     // añadió tres canales (model-download, model-download-pause
     // y model-discard); modelsListLight reusa models-list.
@@ -229,8 +229,11 @@ describe("IPC channel contract census (tanda 14)", () => {
     // Re-firmado en E8 (paso 6): el clic de la notificación
     // del sistema y las acciones de la bandeja emiten
     // nido:notices-show hacia el renderizador.
+    // Re-firmado en la pasada como usuario (2026-12-16):
+    // nido:confirm-cancelled cierra en la ventana las
+    // tarjetas que la carcasa drena (10 oyentes).
     expect(listened).toEqual(
-      new Set(["nido:turn-token", "nido:turn-phase", "nido:confirm-request", "nido:vault-locked", "nido:notices-show", "nido:voice-event", "nido:voice-asset-progress", "nido:link", "nido:p2p-event"]),
+      new Set(["nido:turn-token", "nido:turn-phase", "nido:confirm-request", "nido:confirm-cancelled", "nido:vault-locked", "nido:notices-show", "nido:voice-event", "nido:voice-asset-progress", "nido:link", "nido:p2p-event"]),
     );
   });
 
@@ -393,8 +396,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // 114 → 117 con la API local: localApiState, localApiSet y
     // localApiRotateKey; 117 → 122 en la pieza 7 (herramientas
     // MCP): mcpState, mcpSave, mcpRemove, mcpSetEnabled y
-    // mcpReconnect.
-    expect(exposed.size).toBe(122);
+    // mcpReconnect. 122 → 123 en la pasada como usuario
+    // (2026-12-16): onConfirmCancelled, el cierre en la
+    // ventana de las tarjetas que la carcasa drena.
+    expect(exposed.size).toBe(123);
     expect([...typed].sort()).toEqual([...exposed].sort());
   });
 

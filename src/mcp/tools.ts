@@ -142,15 +142,32 @@ export function buildMcpToolEntries(
 /** Textos de la tarjeta (sección pcMcpConfirm). */
 export type McpT = (key: string, vars?: Record<string, string>) => string;
 
-function argsSummary(args: Record<string, unknown>): string {
-  const keys = Object.keys(args);
-  if (keys.length === 0) return "";
-  const parts = keys.map((k) => `${k}: ${flat(typeof args[k] === "string" ? (args[k] as string) : JSON.stringify(args[k]), 160)}`);
-  return flat(parts.join("; "), 600);
+/**
+ * Lo más largo que la tarjeta enseña entero. Una llamada con más datos no
+ * se pregunta ni se hace: la tarjeta promete los datos exactos que se
+ * enviarían, y un resumen recortado no lo es (auditoría en solo lectura,
+ * 2026-12-16: antes cada valor se recortaba a 160 caracteres, el total a
+ * 600, y los saltos de línea se aplanaban).
+ */
+export const MCP_MAX_CONFIRM_ARGS_CHARS = 8_000;
+
+/**
+ * Los datos exactos de la llamada, como JSON legible. JSON ya escapa los
+ * caracteres de control (un salto de línea dentro de un valor no puede
+ * fingir otra línea de la tarjeta); además se escapan los de formato y
+ * dirección (U+200B–U+200F, U+202A–U+202E, U+2060–U+2069, U+FEFF), que
+ * podrían dar la vuelta a lo que se lee.
+ */
+export function exactArgsText(args: Record<string, unknown>): string {
+  if (Object.keys(args).length === 0) return "";
+  return JSON.stringify(args, null, 2).replace(
+    /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
 }
 
 export function describeMcpCall(serverId: string, serverToolName: string, args: Record<string, unknown>, t: McpT): ConfirmRequest {
-  const summary = argsSummary(args);
+  const summary = exactArgsText(args);
   const tool = flat(serverToolName, 80);
   const message = summary
     ? t("callMessage", { server: serverId, tool, args: summary })
@@ -196,7 +213,7 @@ export function buildMcpHandlers(
 ): Record<string, ToolHandler> {
   const out: Record<string, ToolHandler> = {};
   for (const e of entries) {
-    out[e.nidoName] = withConfirmation(
+    const confirmed = withConfirmation(
       e.nidoName,
       async (args) => {
         try {
@@ -208,6 +225,11 @@ export function buildMcpHandlers(
       requestConfirm,
       (args) => describeMcpCall(serverId, e.serverToolName, args, t),
     );
+    // Datos demasiado largos para enseñarlos enteros: ni se pregunta ni se envía.
+    out[e.nidoName] = async (args) =>
+      exactArgsText(args).length > MCP_MAX_CONFIRM_ARGS_CHARS
+        ? t("callTooLarge", { server: serverId, tool: flat(e.serverToolName, 80), max: String(MCP_MAX_CONFIRM_ARGS_CHARS) })
+        : confirmed(args);
   }
   return out;
 }

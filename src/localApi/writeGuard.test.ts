@@ -99,7 +99,18 @@ describe("API local · lo que otra app no puede guardar en silencio", () => {
       (n) => LOCAL_API_READ_ONLY_TOOLS.has(n) || LOCAL_API_ALREADY_CONFIRMED_TOOLS.has(n),
     );
     const guardedNames = Object.keys(real).filter((n) => !passThrough.includes(n));
-    expect(guardedNames.sort()).toEqual(Object.keys(WRITES).sort());
+    // Las cuatro escrituras y la lectura de la bandeja, que marca los mensajes como leídos.
+    expect(guardedNames.sort()).toEqual([...Object.keys(WRITES), "nido_read_inbox"].sort());
+  });
+
+  it("leer la bandeja NIDO por la API pregunta antes (marca como leídos mensajes privados; auditoría en solo lectura, 2026-12-16)", async () => {
+    expect(LOCAL_API_READ_ONLY_TOOLS.has("nido_read_inbox")).toBe(false);
+    const real = vi.fn(async () => "mensajes");
+    const asked: { title: string; message: string }[] = [];
+    const guarded = guardLocalApiHandlers({ nido_read_inbox: real }, async (req) => (asked.push(req), false), t);
+    expect(await guarded.nido_read_inbox!({})).not.toBe("mensajes");
+    expect(real).not.toHaveBeenCalled();
+    expect(asked[0]).toMatchObject({ title: "readInboxTitle", message: "readInbox" });
   });
 
   it("la tarjeta nombra lo que se va a guardar, con sus propios argumentos", () => {

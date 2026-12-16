@@ -18,6 +18,8 @@ import type { ConfirmRequest } from "../agent/tools/confirm.js";
 import type { McpCallResult } from "./client.js";
 import {
   buildMcpHandlers,
+  exactArgsText,
+  MCP_MAX_CONFIRM_ARGS_CHARS,
   buildMcpToolEntries,
   describeMcpCall,
   formatMcpResult,
@@ -121,9 +123,32 @@ describe("la confirmación de cada llamada", () => {
     expect(asked[0]).toEqual({
       tool: "mcp__eco__eco",
       title: "callTitle(server=eco)",
-      message: "callMessage(server=eco,tool=eco,args=texto: hola)",
+      message: `callMessage(server=eco,tool=eco,args=${JSON.stringify({ texto: "hola" }, null, 2)})`,
       scope: "callScope(server=eco,tool=eco)",
     });
+  });
+
+  it("los datos de la tarjeta son los exactos: sin recortes, con sus saltos de línea escapados y sin trucos de dirección (auditoría en solo lectura, 2026-12-16)", async () => {
+    const callTool = vi.fn(async () => result);
+    const asked: ConfirmRequest[] = [];
+    const handlers = buildMcpHandlers("eco", entries, { callTool }, async (req) => (asked.push(req), true), t);
+    const largo = "x".repeat(500);
+    await handlers.mcp__eco__eco({ texto: `${largo}\nlínea falsa`, truco: "abc\u202Edcba" });
+    expect(asked[0].message).toContain(largo);
+    expect(asked[0].message).toContain('\\nlínea falsa');
+    expect(asked[0].message).not.toContain("\u202E");
+    expect(asked[0].message).toContain("\\u202e");
+    expect(exactArgsText({})).toBe("");
+  });
+
+  it("con datos demasiado largos para enseñarlos enteros, ni pregunta ni llama al programa", async () => {
+    const callTool = vi.fn(async () => result);
+    const confirm = vi.fn(async () => true);
+    const handlers = buildMcpHandlers("eco", entries, { callTool }, confirm, t);
+    const out = await handlers.mcp__eco__eco({ texto: "y".repeat(MCP_MAX_CONFIRM_ARGS_CHARS) });
+    expect(out).toBe(`callTooLarge(server=eco,tool=eco,max=${MCP_MAX_CONFIRM_ARGS_CHARS})`);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(callTool).not.toHaveBeenCalled();
   });
 
   it("la señal del turno viaja hasta la llamada al programa (C-1)", async () => {

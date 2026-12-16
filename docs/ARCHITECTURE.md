@@ -88,8 +88,11 @@ and `src/inference/ramBudget.ts`.
   speaks JSON-RPC over their standard input and output; no socket
   is opened for it. Each MCP tool joins the chat turn's catalog
   behind `withConfirmation` (`src/mcp/tools.ts`), so every call
-  shows the program, the tool and the exact arguments and needs a
-  yes, with the same frozen-arguments check as NIDO's own tools.
+  shows the program, the tool and the exact arguments (the whole
+  JSON, with format and direction characters escaped; over
+  `MCP_MAX_CONFIRM_ARGS_CHARS`, 8,000, the call is refused without
+  asking) and needs a yes, with the same frozen-arguments check as
+  NIDO's own tools.
   Tool descriptions and results are untrusted tool output. The
   program itself runs with the user's permissions and may use the
   network on its own, which NIDO neither sees nor logs.

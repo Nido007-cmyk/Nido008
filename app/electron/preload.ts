@@ -150,6 +150,13 @@ contextBridge.exposeInMainWorld("nido", {
             ipcRenderer.removeListener("nido:confirm-request", listener as never);
         };
     },
+    onConfirmCancelled: (cb: (payload: unknown) => void) => {
+        const listener = (_event: unknown, payload: unknown) => cb(payload);
+        ipcRenderer.on("nido:confirm-cancelled", listener as never);
+        return () => {
+            ipcRenderer.removeListener("nido:confirm-cancelled", listener as never);
+        };
+    },
     onVaultLocked: (cb: () => void) => {
         const listener = () => cb();
         ipcRenderer.on("nido:vault-locked", listener as never);
