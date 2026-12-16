@@ -27,6 +27,12 @@
  *      escalón de hechos no abstiene (ley del dueño de
  *      2026-11-09, 0.1.90: la pregunta de hechos sin peligro
  *      genera).
+ *      Con una foto en el envío (pieza 5 del informe comparativo,
+ *      la precedencia de decidePhotoRoute del móvil), lo que gana
+ *      tras la seguridad es la pregunta sobre la foto
+ *      (`deps.askAboutPhoto`, ruta «photo»): la identidad, la
+ *      charla fija, los hechos de los packs y la bifurcación del
+ *      agente no contestan por ella.
  *   2. La identidad de la casa (`answerKnowledgeQuery`) y la
  *      charla fija (`matchCanned`): sin modelo.
  *   3. Los hechos de los packs (`composeFactsAnswer`), leídos
@@ -99,6 +105,14 @@ import { totalmem } from "node:os";
 import { join } from "node:path";
 import { runAgentLoop, type AgentEngine, type AgentLoopOptions } from "../agent/loop/agentLoop.js";
 import { matchCanned } from "../agent/loop/cannedResponses.js";
+import { agentFallbackText } from "../agent/loop/fallbackText.js";
+import { recordInferenceEvent } from "../inference/telemetry.js";
+import {
+  PHOTO_N_PREDICT,
+  PHOTO_TEMPERATURE,
+  photoFailureText,
+  settlePhotoTurn,
+} from "../vision/photoQuestion.js";
 import {
   emergencyTableTextForRegion,
   matchSafetyAnswer,
@@ -234,6 +248,17 @@ export interface TurnInput {
    * una clave que no resuelve, el turno es el de siempre.
    */
   guideKey?: string;
+  /**
+   * Una foto o captura adjunta para preguntar sobre ella. Su
+   * preparación y la respuesta las hace `deps.askAboutPhoto`
+   * (la carcasa ata la foto de ESTE turno a esa dependencia);
+   * aquí solo cuenta que la hay, para decidir la ruta con la
+   * precedencia del móvil: la respuesta fija de seguridad gana
+   * siempre, el número de emergencias se sirve fijo, y si no,
+   * contesta el modelo de fotos (sin charla fija, ni hechos de
+   * pack, ni guía, ni agente).
+   */
+  photo?: { name?: string };
   signal?: AbortSignal;
   onToken?: (chunk: string) => void;
   /**
@@ -305,6 +330,21 @@ export interface TurnDeps {
    * el turno sigue su camino ordinario.
    */
   placesNearby?: (query: string, lang: TurnLang) => Promise<string | null>;
+  /**
+   * La pregunta sobre la foto del turno (src/vision): prepara la
+   * copia, elige la ruta (el modelo de chat con su proyector, o
+   * el modelo de fotos), pide la memoria, contesta en el proceso
+   * de visión y borra la copia. Devuelve el texto escrito (el
+   * parcial si la señal paró) y el id del modelo que contestó.
+   * Lanza con los códigos de src/vision/photoQuestion.ts.
+   */
+  askAboutPhoto?: (o: {
+    question: string;
+    lang: TurnLang;
+    signal?: AbortSignal;
+    onToken?: (chunk: string) => void;
+    onLoading?: () => void;
+  }) => Promise<{ text: string; modelId: string }>;
   /**
    * Las dependencias de memoria del bucle (notas, recordatorios,
    * recuerdos y la elección pendiente): el móvil las pasa todas
@@ -394,7 +434,8 @@ export type TurnRoute =
   | "model"
   | "model-safe-substituted"
   | "deep-research"
-  | "places";
+  | "places"
+  | "photo";
 
 export interface TurnResult {
   /** El texto servido, ya juzgado y con las sustituciones aplicadas. */
@@ -821,11 +862,20 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     return finish({ text: safety.text, route: "safety" });
   }
 
+  // La foto del turno (precedencia del móvil, decidePhotoRoute):
+  // con foto viva, la charla fija, los hechos de pack sin
+  // número, la guía y el agente no compiten; la respuesta fija
+  // de seguridad (paso 1, y el pánico en el 3) y el número de
+  // emergencias (paso 3) siguen ganando y se sirven fijos.
+  const photoLive = input.photo !== undefined && deps.askAboutPhoto !== undefined;
+
   // 2. La identidad de la casa y la charla fija.
-  const knowledge = answerKnowledgeQuery(query, lang);
-  if (knowledge) return finish({ text: knowledge, route: "self-knowledge" });
-  const canned = matchCanned(query);
-  if (canned) return finish({ text: canned.text, route: "canned" });
+  if (!photoLive) {
+    const knowledge = answerKnowledgeQuery(query, lang);
+    if (knowledge) return finish({ text: knowledge, route: "self-knowledge" });
+    const canned = matchCanned(query);
+    if (canned) return finish({ text: canned.text, route: "canned" });
+  }
 
   // 3. Los hechos de los packs, frescos en este turno; sin pack,
   //    el número de la tabla de seguridad como respaldo.
@@ -837,7 +887,10 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   // bloqueada o el almacén degradado, y el turno compone
   // como hasta hoy.
   const chosenRegion = await getChosenEmergencyRegion().catch(() => null);
-  const factsAnswer = composeFactsAnswerForRegion(query, lang, regions, facts, chosenRegion);
+  const factsAnswer =
+    photoLive && !safety
+      ? null
+      : composeFactsAnswerForRegion(query, lang, regions, facts, chosenRegion);
   if (factsAnswer) return finish({ text: factsAnswer.text, route: "pack-facts" });
   if (safety) {
     // Ronda 11 (H-2): la rama hermana de la §2.4 para la
@@ -874,6 +927,66 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       }
     }
     return finish({ text: safety.text, route: "safety" });
+  }
+
+  // La pregunta sobre la foto: lo fijo ya volvió arriba.
+  if (photoLive && deps.askAboutPhoto) {
+    let written = "";
+    let failedText: string | null = null;
+    let modelId: string | null = null;
+    const startedAt = Date.now();
+    let firstTokenAt: number | null = null;
+    let chunks = 0;
+    try {
+      const answer = await deps.askAboutPhoto({
+        question: query,
+        lang,
+        signal: input.signal,
+        onLoading: () => input.onPhase?.("model-loading"),
+        onToken: (chunk) => {
+          firstTokenAt ??= Date.now();
+          chunks += 1;
+          written += chunk;
+          input.onToken?.(chunk);
+        },
+      });
+      written = answer.text;
+      modelId = answer.modelId;
+    } catch (err) {
+      const text = photoFailureText(err, lang);
+      if (text === null) written = "";
+      else failedText = text;
+    }
+    const settled = settlePhotoTurn({
+      text: failedText ?? written,
+      stopped: input.signal?.aborted === true && failedText === null,
+      failed: failedText !== null,
+      emptyText: agentFallbackText("emptyAnswer", lang),
+    });
+    // La telemetría local del turno de foto, atribuida al modelo
+    // que contestó de verdad (el de fotos por la ruta de cambio),
+    // como el móvil; sin texto de la conversación.
+    try {
+      const totalMs = Date.now() - startedAt;
+      const genMs = firstTokenAt !== null ? Date.now() - firstTokenAt : 0;
+      recordInferenceEvent({
+        ts: startedAt,
+        modelId,
+        taskType: "photo",
+        promptChars: query.length,
+        promptTokensEst: Math.ceil(query.length / 3),
+        completionTokens: chunks,
+        ttftMs: firstTokenAt !== null ? firstTokenAt - startedAt : null,
+        totalMs,
+        tokensPerSec: chunks > 0 && genMs > 0 ? Math.round((chunks / (genMs / 1000)) * 10) / 10 : null,
+        stopReason: settled.stopped ? "stopped" : settled.outcome === "failure" ? "error" : "completed",
+        temperature: PHOTO_TEMPERATURE,
+        nPredict: PHOTO_N_PREDICT,
+      });
+    } catch {
+      // la telemetría nunca rompe el turno
+    }
+    return finish({ text: settled.text, route: "photo", stopped: settled.stopped });
   }
 
   // La guía forzada de los botones de Emergencia (§1 pieza A

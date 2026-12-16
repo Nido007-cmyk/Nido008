@@ -2,6 +2,7 @@
  * La vista de ajustes y la tarjeta de documentos. Salieron de App.tsx sin cambios.
  */
 import { McpCard } from "./McpCard.tsx";
+import { LocalApiCard } from "./LocalApiCard.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../icons.tsx";
 import { Button } from "../kit/index.ts";
@@ -176,6 +177,11 @@ export function SettingsView({
                 surgeryOutcome={boot.surgeryOutcome?.gesture === "wipe" ? boot.surgeryOutcome : null}
               />
             </>
+          )}
+          {shownTab === "security" && boot.vault.unlocked && (
+            <div className="card" data-search-anchor="pcLocalApi">
+              <LocalApiCard s={s} />
+            </div>
           )}
           {shownTab === "security" && boot.vault.unlocked && (
             <div className="card" data-search-anchor="networkLog settingsMore">

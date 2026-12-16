@@ -75,6 +75,14 @@ contexts, and the full tool catalog always present.
 - **A network log you can read.** Settings shows every
   connection the app has made: what kind it was, where it went,
   how much data it carried and when. Never the content.
+- **An optional local API for your other apps.** Not in a
+  released version yet. It is off until you turn it on in
+  Settings, under Security. Then other apps on this computer can
+  talk to NIDO the way they talk to the OpenAI API, at
+  127.0.0.1 with a key that NIDO creates. It never listens on
+  your network, every answer still goes through NIDO's checks,
+  and anything NIDO would do or save for that app asks you first
+  in NIDO's window.
 - **Tools from other programs (MCP), with a yes for every use.**
   Not in a released version yet. NIDO comes with none: you add a
   program that speaks MCP in Settings, next to the agent's
@@ -134,13 +142,14 @@ You can also build NIDO PC from source; see
 
 - Everything runs on your machine. After the downloads you
   approve (models, voice models and knowledge packs, each
-  verified by its hash), the app needs no internet. The only
-  listening port is NIDO messages on your local network, and
-  only after you accept its terms (details in
-  [PRIVACY.md](PRIVACY.md)). If you add a program for MCP
-  tools, NIDO talks to it only on this computer, through its
-  input and output, but that program can use the internet on
-  its own.
+  verified by its hash), the app needs no internet. It listens
+  only for NIDO messages on your local network, after you
+  accept its terms, and for the optional local API, which is
+  off until you turn it on and listens only on this computer
+  (127.0.0.1). Details in [PRIVACY.md](PRIVACY.md).
+  If you add a program for MCP tools, NIDO talks to it only on
+  this computer, through its input and output, but that program
+  can use the internet on its own.
 - No accounts, no telemetry, no analytics, nothing phones home.
 - Your data is stored encrypted. Lose the password and the
   data is gone: there is no recovery, by design.

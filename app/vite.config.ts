@@ -42,7 +42,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // paquete de plataforma en tiempo de ejecución; empaquetarlo en
 // el bundle rompería su resolución del .node, como los demás
 // motores nativos de esta lista.
-const electronExternalModules = ["node-llama-cpp", "lifecycle-utils", "electron-updater", "better-sqlite3-multiple-ciphers", "expo-calendar", "expo-contacts", "expo-document-picker", "expo-file-system", "@napi-rs/canvas", "tesseract.js", "pdfjs-dist", "pdfjs-dist/legacy/build/pdf.mjs", "sherpa-onnx-node"];
+const electronExternalModules = ["node-llama-cpp", "lifecycle-utils", "electron-updater", "better-sqlite3-multiple-ciphers", "expo-calendar", "expo-contacts", "expo-document-picker", "expo-file-system", "@napi-rs/canvas", "tesseract.js", "pdfjs-dist", "pdfjs-dist/legacy/build/pdf.mjs", "sherpa-onnx-node", "@fugood/llama.node"];
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -108,7 +108,12 @@ export default defineConfig({
                                 // utilityProcess.fork; viaja en los dos
                                 // sabores porque el banco cobra la puerta
                                 // de la voz dentro de la carcasa real.
-                                voiceHost: path.join(__dirname, "electron/voiceHost.ts")
+                                voiceHost: path.join(__dirname, "electron/voiceHost.ts"),
+                                // El anfitrión del proceso propio de visión
+                                // (preguntar sobre una foto): llama.cpp
+                                // multimodal vive en su proceso de utilidad,
+                                // uno por pregunta, nunca en el principal.
+                                visionHost: path.join(__dirname, "electron/visionHost.ts")
                             }
                         }
                     }

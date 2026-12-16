@@ -20,7 +20,17 @@ import type { ModelSpec } from "./ram.js";
 
 export interface CatalogEntry extends ModelSpec {
   label: string;
-  kind: "llm" | "embedding";
+  /**
+   * "vision": modelo dedicado a preguntas sobre fotos (no sale como
+   * modelo de chat). "projector": el proyector de visión (mmproj) de
+   * otro modelo del catálogo, nombrado en `projectorFor`; sin KV ni
+   * contexto propios, su perfil de arquitectura va a cero y su
+   * memoria es su fichero más la de trabajo del codificador
+   * (src/vision/photoQuestion.ts).
+   */
+  kind: "llm" | "embedding" | "vision" | "projector";
+  /** Solo en los proyectores: el id del modelo del catálogo al que dan vista. */
+  projectorFor?: string;
   license: string;
   /** URL del publicador; la descarga inicial es la única red de NIDO. */
   sourceUrl: string;
@@ -35,7 +45,7 @@ export interface CatalogEntry extends ModelSpec {
    */
   sha256: string;
   /** Papel en la escalera de defaults por RAM. */
-  role: "light" | "balanced" | "strong" | "fast-moe" | "alternative" | "search";
+  role: "light" | "balanced" | "strong" | "fast-moe" | "alternative" | "search" | "vision";
   /**
    * Asiento interno de la casa: procedencia, estudios y
    * dirimenes de la entrada. NUNCA se sirve al
@@ -330,6 +340,53 @@ export const DESKTOP_CATALOG: readonly CatalogEntry[] = [
     sha256: "4f1e32db877a9339df2d6529c1635570425cbe81f0aa3f7dd5d1452f2e632b42",
     role: "alternative",
     internalNote: "ENTRA CONDICIONADO, como su hermano de 12B (Gemma Terms, política de usos prohibidos en la ficha, aceptación ante Google). GGUF QAT oficial convertido por bartowski. Con su KV real híbrida (52 de 62 capas en ventana de 1.024) es verde en 32 GiB; con la fórmula sin híbrida habría salido rojo en todas las clases: por eso la matemática se extendió antes de cablearlo.",
+  },
+  {
+    id: "lfm2-vl-450m-q4_0",
+    label: "LFM2-VL-450M (Q4_0)",
+    kind: "vision",
+    fileBytes: 219_307_424,
+    arch: { layers: 16, kvHeads: 8, headDim: 64, vocab: 65536 },
+    maxContext: 128000,
+    license: "LFM Open License v1.0",
+    sourceUrl:
+      "https://huggingface.co/LiquidAI/LFM2-VL-450M-GGUF/resolve/7cf9679aa137039135e342aa77014f7b5f2bef73/LFM2-VL-450M-Q4_0.gguf",
+    revision: "7cf9679aa137039135e342aa77014f7b5f2bef73",
+    sha256: "1fbf4797e8669cdeabd97fa1d31ab046907cb1fc78b1c3d4bda1ba879574e5d7",
+    role: "vision",
+    internalNote: "El modelo de fotos (pieza 5 del informe comparativo): el mismo fichero, con el mismo tamaño y la misma huella, que la línea móvil fijó en su 0.1.126 por decisión del dueño. Solo contesta preguntas sobre una foto; no sale como modelo de chat. Responde en español e inglés: el portugués no figura en su ficha, y la superficie lo dice. Arquitectura del config.json del publicador (16 capas, 8 cabezas KV, cabeza de 64, vocabulario 65.536); solo 6 de sus 16 capas son de atención, así que la KV real es menor que la estimada: cota alta, declarada. Su licencia es la de LiquidAI, con el mismo límite comercial que el LFM2.5-8B; NIDO lo descarga del repo de LiquidAI y nunca lo redistribuye.",
+  },
+  {
+    id: "lfm2-vl-450m-mmproj-q8_0",
+    label: "LFM2-VL-450M, proyector de visión (Q8_0)",
+    kind: "projector",
+    projectorFor: "lfm2-vl-450m-q4_0",
+    fileBytes: 103_890_016,
+    arch: { layers: 0, kvHeads: 0, headDim: 0, vocab: 0 },
+    maxContext: 0,
+    license: "LFM Open License v1.0",
+    sourceUrl:
+      "https://huggingface.co/LiquidAI/LFM2-VL-450M-GGUF/resolve/7cf9679aa137039135e342aa77014f7b5f2bef73/mmproj-LFM2-VL-450M-Q8_0.gguf",
+    revision: "7cf9679aa137039135e342aa77014f7b5f2bef73",
+    sha256: "a6a813fae4ba3f90852a990fdd4786a017dba0e80e599a366853ba539ee2b5ef",
+    role: "vision",
+    internalNote: "Los ojos del modelo de fotos: su proyector mmproj, del mismo repo y commit de LiquidAI, con los bytes y la huella que fijó la línea móvil. Sin él, el modelo de fotos no ve; la superficie pide los dos.",
+  },
+  {
+    id: "gemma-4-e4b-it-mmproj",
+    label: "Gemma 4 E4B IT, proyector de visión",
+    kind: "projector",
+    projectorFor: "gemma-4-e4b-it-q4_0",
+    fileBytes: 991_552_256,
+    arch: { layers: 0, kvHeads: 0, headDim: 0, vocab: 0 },
+    maxContext: 0,
+    license: "Apache-2.0",
+    sourceUrl:
+      "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B-it-mmproj.gguf",
+    revision: "4b4a2c1d584be7264f87aac328a1bc739ce81b6c",
+    sha256: "7498a37cb619e55f2fcf87eb931f56e99389ed6d432e4c5c66110694c0d65578",
+    role: "vision",
+    internalNote: "El proyector de visión del Gemma 4 E4B del catálogo, del mismo repo y commit de Google que su modelo, con los bytes y la huella que fijó la línea móvil. Con él descargado, las preguntas sobre fotos las contesta Gemma 4 (los tres idiomas) cuando Gemma 4 es el modelo de chat activo; si no, el modelo de fotos pequeño.",
   },
   {
     id: "multilingual-e5-small-q8",

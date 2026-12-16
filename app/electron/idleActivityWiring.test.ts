@@ -83,7 +83,7 @@ function call(channel: string, args?: unknown): Promise<Reply> {
   return fn(event, args) as Promise<Reply>;
 }
 
-/** Los 73 canales de gesto o mutación: rearman el bloqueo. */
+/** Los 83 canales de gesto o mutación: rearman el bloqueo. */
 const REARM_CHANNELS = [
   "nido:action-log-clear",
   "nido:action-log-undo",
@@ -158,6 +158,10 @@ const REARM_CHANNELS = [
   "nido:p2p-report",
   "nido:p2p-send",
   "nido:p2p-verify",
+  // API local: encenderla, apagarla, cambiar el puerto o la clave
+  // es gesto de la persona; la foto de su tarjeta, silencio.
+  "nido:local-api-set",
+  "nido:local-api-rotate-key",
   "nido:memory-import-preview",
   // UI A (UI-4): borrar un modelo instalado es gesto y
   // mutación, como su familia de modelos.

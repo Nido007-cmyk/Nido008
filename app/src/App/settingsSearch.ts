@@ -78,6 +78,13 @@ const OWNERSHIP: Record<SettingsSearchTab, TabOwnership> = {
     pcPrefixes: ["vault", "security", "password"],
     pcKeys: [],
     extraText: [],
+    // La API local: su tarjeta pinta el espacio entero
+    // `pcLocalApi` (los textos de su tarjeta de confirmación
+    // viven aparte, en `pcLocalApiConfirm`, porque esta
+    // pestaña no los pinta). Va detrás de las demás tarjetas:
+    // la tarjeta nueva no le quita a ninguna vieja las
+    // palabras que ya aterrizaban en ella («cambiar», «copiar»).
+    trailingSpaces: ["pcLocalApi"],
   },
   tone: {
     spaces: ["personalitySettings", "personalities", "agentPermissions"],

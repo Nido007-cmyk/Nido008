@@ -32,6 +32,20 @@ motor precompilados por plataforma y GPU (CUDA, Vulkan, Metal)
 cuando la máquina la ofrece. Se carga un modelo cada vez; cambiar
 de modelo libera el anterior.
 
+Las preguntas sobre una foto o una captura de pantalla van por una
+segunda vía, porque node-llama-cpp no admite imágenes. Usan el
+soporte multimodal de llama.cpp a través de `@fugood/llama.node`, en
+un proceso de utilidad aparte que vive lo que dura una pregunta:
+carga en la CPU el modelo de visión y su proyector, contesta y se
+cierra. El modelo de visión es el pequeño LFM2-VL-450M con su
+proyector, o Gemma 4 E4B con su propio proyector cuando Gemma 4 E4B
+es el modelo de chat activo. Antes de cargar, la misma cuenta de
+memoria decide si el modelo de visión cabe junto al de chat o si el
+de chat tiene que descargarse para la pregunta. La foto se lee de
+una copia temporal, reducida y recodificada sin sus metadatos, que
+se borra al terminar la respuesta. El código vive en `src/vision/`
+y en `app/electron/visionProcess.ts`.
+
 ## Si un modelo cabe se calcula, no se intuye
 
 El conjunto de trabajo de un modelo se cuenta entero antes de
@@ -61,11 +75,18 @@ implementación vive en `src/core/ram.ts` y en
   internet que la app usa es la descarga de modelos, modelos de
   voz y paquetes de conocimiento que la persona inicia, cada una
   verificada antes de usarse. Sin cuentas, sin telemetría, sin
-  analítica y sin comprobaciones de licencia en línea. El único
-  puerto a la escucha es el de Mensajes NIDO en la red local
+  analítica y sin comprobaciones de licencia en línea. Un puerto
+  a la escucha es el de Mensajes NIDO en la red local
   (`src/p2p/lan/nodeLanManager.ts`, anuncio mDNS en
-  `src/p2p/lan/mdns.ts`), y solo tras aceptar sus condiciones y
-  con la bóveda abierta; sin eso, cero sockets.
+  `src/p2p/lan/mdns.ts`), solo tras aceptar sus condiciones y con
+  la bóveda abierta. El otro es la API local opcional
+  (`src/localApi/server.ts`, gobernada por
+  `app/electron/localApi.ts`), atada solo a 127.0.0.1, apagada por
+  defecto, con la bóveda abierta y una clave. Sus turnos pasan por
+  el mismo `runTurn` y el mismo juez que el chat, y cada
+  herramienta que puede cambiar algo pregunta antes en la ventana
+  de NIDO (`src/localApi/writeGuard.ts`). Sin ninguno de los dos,
+  cero sockets.
 - **Herramientas MCP: ninguna red desde NIDO, un sí antes de cada
   llamada.** El cliente MCP opcional (`src/mcp/client.ts`,
   gestionado por `app/electron/mcp.ts`) solo arranca programas que
@@ -128,7 +149,7 @@ como no ejecutado, nunca se presenta como probado.
 
 ## Licencias
 
-NIDO PC es MIT (ver [LICENSE](../../LICENSE)). llama.cpp y
-node-llama-cpp son MIT. Cada modelo conserva su propia licencia,
+NIDO PC es MIT (ver [LICENSE](../../LICENSE)). llama.cpp,
+node-llama-cpp y `@fugood/llama.node` son MIT. Cada modelo conserva su propia licencia,
 enseñada en su ficha antes de descargarlo; la app nunca
 redistribuye pesos de modelos.

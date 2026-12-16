@@ -17,6 +17,9 @@ here can be verified in this repository.
 - After your own downloads, the app uses no internet at all. The
   one exception on your own network is NIDO messages, and only
   after you accept its terms: see below.
+- The optional local API, off until you turn it on, lets other
+  apps on this same computer ask NIDO questions. It never listens
+  on your network: see below.
 - Tools from other programs (MCP) do nothing until you add a
   program yourself. NIDO talks to it only on this computer and
   asks you before every use of its tools: see below.
@@ -29,6 +32,12 @@ import are stored locally and encrypted. The encryption key is
 derived from your password and never leaves the device. There is
 no sync, no backup service and no cloud copy: we could not read
 your data even if we wanted to, because we never receive it.
+
+When you ask about a photo or a screenshot in the chat, the photo
+model looks at it on your computer, with no network. NIDO works on
+a temporary copy, scaled down and without the photo's metadata
+(such as location), and deletes that copy as soon as the answer
+ends. The conversation keeps your question, not the image.
 
 If you lose your password, your data cannot be recovered. That is
 the honest price of this design, and the app says so when you
@@ -76,6 +85,35 @@ It stops when NIDO locks, and you can stop it yourself with the
 button in NIDO messages; it starts again the next time you unlock
 NIDO. NIDO PC does not use Bluetooth. Every local connection also
 appears in the network log.
+
+### Other apps on this computer (local API)
+
+The local API is not in a released version yet. It is off until
+you turn it on in Settings, under Security. When it is on, and
+only while NIDO is unlocked:
+
+- It listens only on this computer (127.0.0.1), on port 11470
+  unless you choose another one. It never listens on your local
+  network or the internet, and it rejects requests that come from
+  a web page.
+- An app has to send the key that NIDO creates the first time you
+  turn it on. The key is kept with your settings, encrypted with
+  your vault, and you can change it at any time; the old key stops
+  working at once.
+- An app with the key can ask NIDO anything you could ask,
+  including about your documents and what NIDO remembers for you,
+  and it receives the answers. NIDO sends nothing anywhere by
+  itself, but it cannot control what that app does with the
+  answers afterwards. Give the key only to apps you trust.
+- Every answer still goes through NIDO's checks. Anything NIDO
+  would do or save for that app (a note, a reminder, a fact, a
+  contact, an event, a message) asks you first in NIDO's window,
+  and nothing happens if you say no or nobody answers.
+- Its questions and answers are not saved as conversations in
+  NIDO.
+
+It stops when NIDO locks or when you turn it off. The network log
+records each time it turns on or off, not the questions.
 
 Every alpha is published in this repository's Releases, and
 updates follow the same rule as everything else in this app:

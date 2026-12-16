@@ -88,6 +88,13 @@ export function registerModelIpc(): void {
     if (card?.resident && benchInFlight) {
       return { ok: false, reason: "bench-in-flight" };
     }
+    // Un modelo de fotos se usa dentro de un turno (la
+    // pregunta sobre la foto): con un turno en curso no se
+    // borra bajo sus pies.
+    const photoKind = entry.kind === "vision" || entry.kind === "projector";
+    if (photoKind && currentAbort) {
+      return { ok: false, reason: "turn-in-flight" };
+    }
     if (entry.kind === "embedding") {
       await embeddingEngine.unload().catch(() => undefined);
     }
@@ -99,7 +106,7 @@ export function registerModelIpc(): void {
       }
       throw err;
     }
-    await clearActiveModelId(entry.kind === "llm" ? "llm" : "embedding", args.id);
+    if (!photoKind) await clearActiveModelId(entry.kind === "llm" ? "llm" : "embedding", args.id);
     return await modelManagerData(true);
   });
 }

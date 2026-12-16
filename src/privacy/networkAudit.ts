@@ -60,7 +60,9 @@ export type NetworkEventKind =
   | "lan_connect"
   | "bt_connect"
   | "discovery"
-  | "update_check";
+  | "update_check"
+  | "local_api_on"
+  | "local_api_off";
 
 export interface NetworkAuditEntry {
   /** Hora ISO del evento. */
@@ -96,6 +98,8 @@ const KINDS: ReadonlySet<string> = new Set([
   "bt_connect",
   "discovery",
   "update_check",
+  "local_api_on",
+  "local_api_off",
 ]);
 
 /**

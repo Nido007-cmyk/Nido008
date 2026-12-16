@@ -118,6 +118,10 @@ contextBridge.exposeInMainWorld("nido", {
     tasksDelete: (args: unknown) => ipcRenderer.invoke("nido:tasks-delete", args),
     actionLogList: () => ipcRenderer.invoke("nido:action-log-list"),
     networkLog: () => ipcRenderer.invoke("nido:network-log"),
+    // API local (app/electron/localApi.ts, canales nido:local-api-*).
+    localApiState: () => ipcRenderer.invoke("nido:local-api-state"),
+    localApiSet: (args: {enabled?: boolean; port?: number}) => ipcRenderer.invoke("nido:local-api-set", args),
+    localApiRotateKey: () => ipcRenderer.invoke("nido:local-api-rotate-key"),
     actionLogUndo: (id: number) => ipcRenderer.invoke("nido:action-log-undo", {id}),
     actionLogClear: () => ipcRenderer.invoke("nido:action-log-clear"),
     copyText: (text: string) => ipcRenderer.invoke("nido:copy", {text}),

@@ -29,13 +29,18 @@ Dentro del ámbito, porque protegen los datos de tu máquina:
   SALVORA y la única vía de carga que los comprueba antes de que
   nada corra).
 - Que la app abra un puerto a la escucha o haga conexiones de red
-  fuera de las descargas que inicias y de Mensajes NIDO en tu red
-  local, o que Mensajes NIDO acepte algo de fuera de la red local o
-  de alguien que no sea un contacto emparejado.
+  fuera de las descargas que inicias, de Mensajes NIDO en tu red
+  local y de la API local en 127.0.0.1 cuando la enciendes, o que
+  Mensajes NIDO acepte algo de fuera de la red local o de alguien
+  que no sea un contacto emparejado.
 - Que una herramienta MCP se use sin tu sí en la conversación, o
   con datos distintos de los que aprobaste; que NIDO arranque un
   programa MCP que no añadiste, o con NIDO bloqueado; o que el
   propio NIDO abra una conexión de red para MCP.
+- Que la API local conteste sin su clave, acepte una petición de
+  una página web o de fuera de esta computadora, funcione apagada o
+  con NIDO bloqueado, o deje que otra app guarde o haga algo sin tu
+  confirmación en la ventana de NIDO.
 - Todo lo que permita que un contenido dentro de la app (un
   documento, un paquete, un fichero de modelo) ejecute código o se
   salga de los límites de la propia app.
@@ -91,13 +96,16 @@ en sí.
 ## Cómo está hecho NIDO PC para ser seguro
 
 - **Sin superficie de internet.** Después de las descargas que tú
-  apruebas, la app no necesita internet. El único puerto a la
-  escucha es el de Mensajes NIDO, solo en tu red local, solo
-  después de aceptar sus condiciones y solo mientras NIDO está
-  desbloqueado; acepta únicamente direcciones de la red local y
-  un saludo cifrado con tus contactos emparejados. Los programas
-  MCP que añades hablan con NIDO por su entrada y salida
-  estándar, nunca por un puerto.
+  apruebas, la app no necesita internet. Escucha para Mensajes
+  NIDO solo en tu red local, solo después de aceptar sus
+  condiciones y solo mientras NIDO está desbloqueado; acepta
+  únicamente direcciones de la red local y un saludo cifrado con
+  tus contactos emparejados. La API local opcional está apagada
+  hasta que la enciendes, escucha solo en 127.0.0.1 mientras NIDO
+  está desbloqueado, pide su clave y rechaza las peticiones de
+  páginas web.
+  Los programas MCP que añades hablan con NIDO por su entrada y
+  salida estándar, nunca por un puerto.
 - **Solo descargas verificadas.** Cada modelo y cada paquete se
   comprueba por tamaño y huella SHA-256 contra el catálogo antes
   de que el motor nativo lo vea, por una única vía de carga.

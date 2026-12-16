@@ -30,6 +30,20 @@ per platform and GPU backends (CUDA, Vulkan, Metal) used when the
 machine offers them. One model is loaded at a time; switching
 models frees the previous one.
 
+Questions about a photo or a screenshot take a second route, because
+node-llama-cpp has no image input. They run on llama.cpp's
+multimodal support through `@fugood/llama.node`, in a separate
+utility process that lives for one question: it loads the vision
+model and its projector on the CPU, answers, and exits. The vision
+model is either the small LFM2-VL-450M with its projector, or
+Gemma 4 E4B with its own projector when Gemma 4 E4B is the active
+chat model. Before loading, the same memory math decides whether
+the vision model fits next to the chat model or the chat model has
+to be unloaded for the question. The photo is read from a temporary
+copy, scaled down and re-encoded without its metadata, that is
+deleted when the answer ends. The code lives in `src/vision/` and
+`app/electron/visionProcess.ts`.
+
 ## Whether a model fits is computed, not guessed
 
 A model's working set is accounted in full before anything loads:
@@ -57,10 +71,16 @@ and `src/inference/ramBudget.ts`.
   uses is the download of models, voice models and knowledge
   packs that the user starts, each one verified before it is
   used. No accounts, no telemetry, no analytics and no online
-  license checks. The only listening port is NIDO messages on the
+  license checks. One listening port is NIDO messages on the
   local network (`src/p2p/lan/nodeLanManager.ts`, mDNS announcement
-  in `src/p2p/lan/mdns.ts`), and only after its terms are accepted
-  and with the vault open; without that, zero sockets.
+  in `src/p2p/lan/mdns.ts`), only after its terms are accepted and
+  with the vault open. The other is the optional local API
+  (`src/localApi/server.ts`, driven by `app/electron/localApi.ts`),
+  bound to 127.0.0.1 only, off by default, with the vault open and
+  a bearer key. Its turns run through the same `runTurn` pipeline
+  and judge as the chat, and every tool that can change something
+  asks in NIDO's window first (`src/localApi/writeGuard.ts`).
+  Without either, zero sockets.
 - **MCP tools: no network from NIDO, a yes before every call.**
   The optional MCP client (`src/mcp/client.ts`, managed by
   `app/electron/mcp.ts`) starts only programs the user added in
@@ -119,7 +139,7 @@ presented as tested.
 
 ## Licenses
 
-NIDO PC is MIT (see [LICENSE](../LICENSE)). llama.cpp and
-node-llama-cpp are MIT. Each model keeps its own license, shown on
+NIDO PC is MIT (see [LICENSE](../LICENSE)). llama.cpp,
+node-llama-cpp and `@fugood/llama.node` are MIT. Each model keeps its own license, shown on
 its card before download; the app never redistributes model
 weights.

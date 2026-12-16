@@ -119,7 +119,19 @@ function stateFor(
   }
 }
 
-function actionFor(state: CardState): CardAction {
+/**
+ * Los modelos de foto (el de visión y los proyectores) no
+ * se activan nunca desde el gestor: el modelo de visión se
+ * carga solo, en su propio proceso, el tiempo de una
+ * pregunta sobre una foto, y el proyector va siempre con
+ * su modelo. Su tarjeta solo ofrece transferencia.
+ */
+export function isPhotoModelKind(kind: CatalogEntry["kind"]): boolean {
+  return kind === "vision" || kind === "projector";
+}
+
+function actionFor(state: CardState, kind: CatalogEntry["kind"]): CardAction {
+  if (isPhotoModelKind(kind) && (state === "active" || state === "on-disk")) return "none";
   switch (state) {
     case "active":
     case "on-disk":
@@ -159,7 +171,10 @@ export function deriveCards(args: {
     const disk: DiskState = args.census.get(entry.id) ?? { kind: "absent" };
     const resident = args.residentId === entry.id;
     const transfer = args.transfers.get(entry.id);
-    const plan = planDesktopContext(entry, args.snapshot);
+    // Un proyector no tiene contexto propio ni caché KV: su
+    // huella entra en el plan de la pregunta sobre la foto,
+    // nunca en una insignia de encaje que no le corresponde.
+    const plan = entry.kind === "projector" ? null : planDesktopContext(entry, args.snapshot);
     const state = stateFor(disk, resident, transfer);
     return {
       entry,
@@ -169,7 +184,7 @@ export function deriveCards(args: {
       disk,
       resident,
       state,
-      action: actionFor(state),
+      action: actionFor(state, entry.kind),
       degradation: degradationFor(plan),
       ...(transfer
         ? {
