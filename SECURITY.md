@@ -27,9 +27,14 @@ In scope, because they protect the data on your machine:
   the Ed25519 signature of SALVORA packs, and the single load path that checks
   them before anything runs).
 - The app opening a listening port or making network connections
-  outside the downloads you start and NIDO messages on your local
-  network, or NIDO messages accepting anything from outside the
-  local network or from someone who is not a paired contact.
+  outside the downloads you start, NIDO messages on your local
+  network and the local API on 127.0.0.1 once you turn it on, or
+  NIDO messages accepting anything from outside the local network
+  or from someone who is not a paired contact.
+- The local API answering without its key, accepting a request
+  from a web page or from outside this computer, running while it
+  is off or while NIDO is locked, or letting another app save or
+  do anything without your confirmation in NIDO's window.
 - Anything that lets content inside the app (a document, a pack, a
   model file) execute code or escape the app's own limits.
 
@@ -77,10 +82,13 @@ will not pursue legal action over the research itself.
 ## How NIDO PC is built to be safe
 
 - **No internet surface.** After the downloads you approve, the app
-  needs no internet. The only listening port is NIDO messages, only
-  on your local network, only after you accept its terms and only
-  while NIDO is unlocked; it accepts local network addresses only
-  and an encrypted handshake with your paired contacts.
+  needs no internet. It listens for NIDO messages only on your local
+  network, only after you accept its terms and only while NIDO is
+  unlocked; it accepts local network addresses only and an
+  encrypted handshake with your paired contacts. The optional local
+  API is off until you turn it on, listens only on 127.0.0.1 while
+  NIDO is unlocked, needs its key and turns away requests from web
+  pages.
 - **Verified downloads only.** Every model and pack is checked by
   size and SHA-256 hash against the catalog before the native
   engine ever sees it, through one single load path.

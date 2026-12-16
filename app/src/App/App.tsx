@@ -34,6 +34,7 @@ import { MemoryView } from "./MemoryView.tsx";
 import { SettingsView } from "./SettingsView.tsx";
 import { ModelsView } from "./ModelsView.tsx";
 import { Palette } from "./Palette.tsx";
+import { LocalApiConfirm } from "./LocalApiConfirm.tsx";
 
 export type { VoiceAssetRow, VoiceSessionPayload } from "./appTypes.ts";
 export { TOAST_FACT_MS } from "./appShared.tsx";
@@ -816,6 +817,8 @@ export function App() {
           />
         )}
       </div>
+      {/* API local: las acciones que otra app pide se confirman aquí, sobre cualquier sección. */}
+      {boot.vault.unlocked && <LocalApiConfirm s={s} />}
       {paletteOpen && boot.vault.unlocked && (
         <Palette
           boot={boot}

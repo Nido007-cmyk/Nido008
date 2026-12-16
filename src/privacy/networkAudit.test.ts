@@ -113,7 +113,7 @@ describe("A · el almacén del registro de red", () => {
     expect(sanitizeEndpoint("")).toBe("(invalid-url)");
   });
 
-  it("A4 (R) · los siete tipos de la letra de PC se aceptan y se listan con su kind entero", async () => {
+  it("A4 (R) · los nueve tipos de la letra de PC se aceptan y se listan con su kind entero", async () => {
     const audit = freshAudit(rawStore());
     const kinds = [
       "download_start",
@@ -123,6 +123,8 @@ describe("A · el almacén del registro de red", () => {
       "bt_connect",
       "discovery",
       "update_check",
+      "local_api_on",
+      "local_api_off",
     ] as const;
     for (const kind of kinds) {
       audit.log({ ...baseEntry, kind, assetId: `a-${kind}` });

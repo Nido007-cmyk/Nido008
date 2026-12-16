@@ -780,6 +780,10 @@ export interface NidoBridge {
   onTurnToken(cb: (p: { conversationId: string; chunk: string }) => void): () => void;
   onTurnPhase(cb: (p: { phase: string }) => void): () => void;
   onConfirmRequest(cb: (p: ConfirmPayload) => void): () => void;
+  // API local (preload.ts, canales nido:local-api-*).
+  localApiState(): Promise<LocalApiState | { ok: false; reason: string }>;
+  localApiSet(args: { enabled?: boolean; port?: number }): Promise<LocalApiState | { ok: false; reason: string }>;
+  localApiRotateKey(): Promise<LocalApiState | { ok: false; reason: string }>;
   onVaultLocked(cb: () => void): () => void;
   // Mensajes NIDO (preload.ts, canales nido:p2p-*).
   p2pState(): Promise<NidoPanelState>;
@@ -934,6 +938,18 @@ export interface VoiceSessionPayload {
   text?: string;
   code?: string;
   message?: string;
+}
+
+/** La foto de la API local (app/electron/localApi.ts, LocalApiStateDto). */
+export interface LocalApiState {
+  ok: true;
+  unlocked: boolean;
+  enabled: boolean;
+  port: number;
+  running: boolean;
+  error: "port-in-use" | "start-failed" | null;
+  key: string | null;
+  baseUrl: string;
 }
 
 export interface ConfirmPayload {

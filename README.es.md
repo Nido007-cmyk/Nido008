@@ -85,6 +85,15 @@ siempre presente.
   cada conexión que la app ha hecho: de qué clase fue, a
   dónde fue, cuántos datos llevó y cuándo. Nunca el
   contenido.
+- **Una API local opcional para tus otras apps.** Todavía no
+  está en ninguna versión publicada. Está apagada hasta que la
+  enciendes en Ajustes, en Seguridad. Entonces otras apps de
+  esta computadora pueden hablar con NIDO como hablan con la API
+  de OpenAI, en 127.0.0.1 y con una clave que crea NIDO. Nunca
+  escucha en tu red, cada respuesta sigue pasando por las
+  comprobaciones de NIDO, y todo lo que NIDO vaya a hacer o
+  guardar para esa app te lo pregunta antes en la ventana de
+  NIDO.
 - **Una guía integrada.** La sección Aprende, dentro de la
   Biblioteca, enseña cada función con ejemplos que se pueden
   tocar, escrita solo para lo que la app hace de verdad.
@@ -143,9 +152,11 @@ abajo.
 - Todo corre en tu máquina. Después de las descargas que tú
   apruebas (modelos, modelos de voz y paquetes de
   conocimiento, cada una verificada por su huella), la app no
-  necesita internet. El único puerto a la escucha es el de
-  Mensajes NIDO en tu red local, y solo después de aceptar
-  sus condiciones (detalles en [PRIVACY.es.md](PRIVACY.es.md)).
+  necesita internet. Solo escucha para los Mensajes NIDO en tu
+  red local, después de aceptar sus condiciones, y para la API
+  local opcional, que está apagada hasta que la enciendes y
+  escucha solo en esta computadora (127.0.0.1). Detalles en
+  [PRIVACY.es.md](PRIVACY.es.md).
 - Sin cuentas, sin telemetría, sin analítica: nada llama a
   casa.
 - Tus datos se guardan cifrados. Si pierdes la contraseña,

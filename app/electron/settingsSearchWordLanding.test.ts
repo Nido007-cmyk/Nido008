@@ -285,8 +285,11 @@ const MIS_PT_INTERIOR: [string, string, string][] = [
   ["ficado", "security", "pc:vault"],
 ];
 
-// El robo entre pestañas en es: [palabra, pestaña suya, pestaña ladrona] (85 pares tras la re-derivación de la unidad 25; 98 en la ronda de huérfanas, menos los retirados por §B-178 y §B-183).
+// El robo entre pestañas en es: [palabra, pestaña suya, pestaña ladrona] (85 pares tras la re-derivación de la unidad 25; 98 en la ronda de huérfanas, menos los retirados por §B-178 y §B-183; menos los 7 que retira la tarjeta de la API local).
 const THEFT_ES: [string, string, string][] = [
+  // API local: 7 pares salen («deja» (knowledge), «desbloquea» (about), «guardar» (tone), «modelo» (models), «modelo» (knowledge), «modelo» (voice), «modelo» (about)): la
+  // tarjeta nueva de la API local de Seguridad enseña esas palabras
+  // enteras, así que security ya casa por palabra completa con razón.
   // Unidad 25 (completar C-1): 10 pares salen en
   // esta re-derivación («apaga», «chat» ×2,
   // «funcionan» ×2, «herramienta», «paquete», «ves»
@@ -331,10 +334,8 @@ const THEFT_ES: [string, string, string][] = [
   ["cualquier", "voice", "security"],
   ["curso", "models", "tone"],
   ["curso", "knowledge", "tone"],
-  ["deja", "knowledge", "security"],
   ["dejar", "voice", "security"],
   ["des", "voice", "security"],
-  ["desbloquea", "about", "security"],
   ["dias", "notices", "security"],
   ["documento", "knowledge", "security"],
   ["ensena", "notices", "models"],
@@ -351,7 +352,6 @@ const THEFT_ES: [string, string, string][] = [
   // generaciones). Sin portador, el par no existe.
   ["exportacion", "knowledge", "security"],
   ["firma", "knowledge", "tone"],
-  ["guardar", "tone", "security"],
   ["guarde", "memory", "security"],
   ["hizo", "tone", "security"],
   ["instala", "about", "security"],
@@ -363,10 +363,6 @@ const THEFT_ES: [string, string, string][] = [
   ["min", "notices", "security"],
   ["mis", "knowledge", "security"],
   ["mit", "about", "security"],
-  ["modelo", "models", "security"],
-  ["modelo", "knowledge", "security"],
-  ["modelo", "voice", "security"],
-  ["modelo", "about", "security"],
   ["nombra", "memory", "models"],
   ["nota", "tone", "security"],
   ["nota", "memory", "security"],
@@ -400,8 +396,11 @@ const THEFT_ES: [string, string, string][] = [
   ["vive", "about", "security"],
 ];
 
-// El robo entre pestañas en en: [palabra, pestaña suya, pestaña ladrona] (84 pares tras la re-derivación de la unidad 25; 90 en la ronda de huérfanas).
+// El robo entre pestañas en en: [palabra, pestaña suya, pestaña ladrona] (84 pares tras la re-derivación de la unidad 25; 90 en la ronda de huérfanas; menos los 20 que retira la tarjeta de la API local).
 const THEFT_EN: [string, string, string][] = [
+  // API local: 20 pares salen («ask» (knowledge), «ask» (memory), «change» (tone), «change» (knowledge), «every» (tone), «every» (memory), «every» (about), «how» (tone), «how» (notices), «how» (about), «model» (models), «model» (knowledge), «model» (voice), «model» (about), «other» (about), «use» (tone), «use» (models), «use» (knowledge), «use» (voice), «use» (about)): la
+  // tarjeta nueva de la API local de Seguridad enseña esas palabras
+  // enteras, así que security ya casa por palabra completa con razón.
   // Unidad 25 (completar C-1): 6 pares salen en
   // esta re-derivación («chat» ×2, «pack»,
   // «remove», «sign» y «tool», todos con ladrona
@@ -410,13 +409,9 @@ const THEFT_EN: [string, string, string][] = [
   // retirada por C-1. Sin portador, el par no
   // existe, como en §B-178 y §B-183.
   ["action", "tone", "security"],
-  ["ask", "knowledge", "security"],
-  ["ask", "memory", "security"],
   ["away", "notices", "tone"],
   ["base", "knowledge", "security"],
   ["base", "about", "security"],
-  ["change", "tone", "security"],
-  ["change", "knowledge", "security"],
   ["close", "notices", "security"],
   ["database", "knowledge", "security"],
   ["database", "notices", "security"],
@@ -425,14 +420,8 @@ const THEFT_EN: [string, string, string][] = [
   ["ends", "voice", "appearance"],
   ["ends", "notices", "appearance"],
   ["ever", "knowledge", "security"],
-  ["every", "tone", "security"],
-  ["every", "memory", "security"],
-  ["every", "about", "security"],
   ["exact", "notices", "models"],
   ["form", "about", "security"],
-  ["how", "tone", "security"],
-  ["how", "notices", "security"],
-  ["how", "about", "security"],
   ["install", "knowledge", "security"],
   ["late", "notices", "security"],
   ["late", "about", "security"],
@@ -446,14 +435,9 @@ const THEFT_EN: [string, string, string][] = [
   ["lose", "memory", "security"],
   ["min", "notices", "security"],
   ["mit", "about", "tone"],
-  ["model", "models", "security"],
-  ["model", "knowledge", "security"],
-  ["model", "voice", "security"],
-  ["model", "about", "security"],
   ["note", "tone", "security"],
   ["note", "memory", "security"],
   ["org", "about", "security"],
-  ["other", "about", "security"],
   ["out", "memory", "security"],
   ["per", "models", "security"],
   ["places", "knowledge", "security"],
@@ -485,18 +469,16 @@ const THEFT_EN: [string, string, string][] = [
   ["token", "about", "tone"],
   ["top", "tone", "security"],
   ["undo", "tone", "security"],
-  ["use", "tone", "security"],
-  ["use", "models", "security"],
-  ["use", "knowledge", "security"],
-  ["use", "voice", "security"],
-  ["use", "about", "security"],
   ["very", "knowledge", "security"],
   ["work", "voice", "security"],
   ["work", "notices", "security"],
 ];
 
-// El robo entre pestañas en pt: [palabra, pestaña suya, pestaña ladrona] (83 pares tras la re-derivación de la unidad 25; 90 en la ronda de huérfanas).
+// El robo entre pestañas en pt: [palabra, pestaña suya, pestaña ladrona] (83 pares tras la re-derivación de la unidad 25; 90 en la ronda de huérfanas; menos los 10 que retira la tarjeta de la API local).
 const THEFT_PT: [string, string, string][] = [
+  // API local: 10 pares salen («ate» (notices), «cada» (tone), «cada» (voice), «cada» (about), «deixa» (knowledge), «fazer» (about), «modelo» (models), «modelo» (knowledge), «modelo» (voice), «modelo» (about)): la
+  // tarjeta nueva de la API local de Seguridad enseña esas palabras
+  // enteras, así que security ya casa por palabra completa con razón.
   // Unidad 25 (completar C-1): 7 pares salen en
   // esta re-derivación («ativo», «ferramenta»,
   // «pacote», «viaja», «voltar» ×2 y «vou», todos
@@ -510,15 +492,11 @@ const THEFT_PT: [string, string, string][] = [
   ["alta", "voice", "security"],
   ["ano", "memory", "language"],
   ["apagada", "tone", "security"],
-  ["ate", "notices", "security"],
   ["baixa", "voice", "security"],
   ["base", "knowledge", "security"],
   ["base", "memory", "security"],
   ["base", "about", "security"],
   ["bem", "models", "security"],
-  ["cada", "tone", "security"],
-  ["cada", "voice", "security"],
-  ["cada", "about", "security"],
   ["carrega", "knowledge", "tone"],
   ["cifrada", "knowledge", "security"],
   ["cita", "knowledge", "security"],
@@ -526,7 +504,6 @@ const THEFT_PT: [string, string, string][] = [
   ["conta", "about", "security"],
   ["curso", "models", "tone"],
   ["curto", "about", "tone"],
-  ["deixa", "knowledge", "security"],
   ["der", "voice", "security"],
   ["documento", "knowledge", "security"],
   ["download", "voice", "security"],
@@ -534,7 +511,6 @@ const THEFT_PT: [string, string, string][] = [
   ["era", "notices", "security"],
   ["escreve", "voice", "models"],
   ["espera", "about", "notices"],
-  ["fazer", "about", "security"],
   ["fecha", "notices", "security"],
   ["fez", "tone", "security"],
   ["ficar", "notices", "security"],
@@ -554,10 +530,6 @@ const THEFT_PT: [string, string, string][] = [
   ["mes", "memory", "security"],
   ["min", "notices", "security"],
   ["mit", "about", "tone"],
-  ["modelo", "models", "security"],
-  ["modelo", "knowledge", "security"],
-  ["modelo", "voice", "security"],
-  ["modelo", "about", "security"],
   ["mostra", "notices", "security"],
   ["mostra", "about", "security"],
   ["nos", "knowledge", "security"],

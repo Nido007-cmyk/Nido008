@@ -1,6 +1,7 @@
 /**
  * La vista de chat. Salió de App.tsx sin cambios.
  */
+import { LOCAL_API_CONFIRM_KINDS } from "./LocalApiConfirm.tsx";
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../icons.tsx";
 import { Button, EmptyState } from "../kit/index.ts";
@@ -595,6 +596,9 @@ export function ChatView({
       else setPhase("phaseWriting");
     });
     const offConfirm = window.nido.onConfirmRequest((p) => {
+      // Las que pide otra app por la API local tienen su propia
+      // tarjeta en la raíz (LocalApiConfirm.tsx), no la del turno.
+      if (LOCAL_API_CONFIRM_KINDS.includes(p.kind)) return;
       setConfirm(p);
       setPhase("phaseApproval");
     });

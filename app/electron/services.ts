@@ -20,7 +20,7 @@
  */
 import { pushCapped } from "./shellLog.ts";
 import { clearSavePaths } from "./savePathGrant.ts";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { appendFile, copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -36,6 +36,13 @@ import { reconnectKnownContactsOnce } from "../../src/p2p/startupReconnect.js";
 import { getActiveModelId, getP2pTermsAccepted, setP2pTermsAccepted } from "../../src/models/settings.js";
 import { loadFeatureFlags } from "../../src/config/featureFlags.js";
 import { createNidoMessaging, NIDO_P2P_QUIET_CHANNELS } from "./nidoMessaging.ts";
+import { createLocalApi, NIDO_LOCAL_API_QUIET_CHANNELS } from "./localApi.ts";
+import type { ParsedChatRequest } from "../../src/localApi/chatRequest.js";
+import type { LocalApiChatOutcome } from "../../src/localApi/server.js";
+import { guardLocalApiHandlers } from "../../src/localApi/writeGuard.js";
+import type { ConfirmRequest } from "../../src/agent/tools/confirm.js";
+import { getLocalApiSettings, setLocalApiSettings } from "../../src/models/settings.js";
+import { networkAudit } from "../../src/privacy/networkAudit.js";
 import { pokeTaskRuntime, startTaskRuntime } from "./taskRuntime.ts";
 import { voiceHostFactory, VoiceProcessManager } from "./voiceProcess.ts";
 import { visionHostFactory, VisionProcessManager } from "./visionProcess.ts";
@@ -735,6 +742,8 @@ export const QUIET_CHANNELS: ReadonlySet<string> = new Set([
   "nido:voice-assets",
   // Mensajes NIDO: la foto del panel y la lectura de una conversación.
   ...NIDO_P2P_QUIET_CHANNELS,
+  // La API local: la foto de su tarjeta es una lectura.
+  ...NIDO_LOCAL_API_QUIET_CHANNELS,
 ]);
 
 export function handle(
@@ -816,6 +825,28 @@ const nidoMessaging = createNidoMessaging({
     const template = typeof value === "string" ? value : key;
     return template.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => vars?.[k] ?? "");
   },
+});
+
+// ---------------------------------------------------------------------
+// API local compatible con OpenAI (solo 127.0.0.1, apagada por defecto)
+// ---------------------------------------------------------------------
+
+function localApiString(key: string, vars?: Record<string, string>): string {
+  const sec = (stringsFor(prefs.lang) as Record<string, unknown>).pcLocalApiConfirm as Record<string, unknown> | undefined;
+  const v = sec?.[key];
+  const text = typeof v === "string" ? v : key;
+  return vars ? text.replace(/\{\{(\w+)\}\}/g, (m, name: string) => vars[name] ?? m) : text;
+}
+
+const localApi = createLocalApi({
+  handle,
+  unlocked: () => session != null,
+  readSettings: () => getLocalApiSettings(),
+  writeSettings: (patch) => setLocalApiSettings(patch),
+  newKey: () => randomBytes(32).toString("hex"),
+  runChat: (request, signal) => runLocalApiTurn(request, signal),
+  logNetwork: (kind, endpoint, error) =>
+    networkAudit.log({ kind, endpoint, assetId: "", bytesExpected: 0, bytesReceived: 0, ...(error ? { error } : {}) }),
 });
 
 // ---------------------------------------------------------------------
@@ -1100,6 +1131,9 @@ export async function onUnlocked(sess: VaultSession): Promise<void> {
   // persona ya aceptó las condiciones, el enlace arranca solo, en vuelo
   // olvidado (el desbloqueo no espera a la red).
   runInBackground("mensajería al desbloquear", nidoMessaging.onUnlocked());
+  // API local: si la persona la encendió, vuelve a escuchar en
+  // 127.0.0.1 con la clave sellada, ya legible.
+  runInBackground("API local al desbloquear", localApi.onUnlocked());
 }
 
 export async function onLocked(): Promise<void> {
@@ -1186,6 +1220,9 @@ export async function onLocked(): Promise<void> {
   // estado del panel se limpia en este mismo tick, sin esperar a la red:
   // la sesión se suelta a continuación, síncrona como siempre.
   runInBackground("mensajería al bloquear", nidoMessaging.onLocked());
+  // API local: deja de escuchar y la clave sale de la memoria en
+  // este mismo tick (la parada del servidor sigue en la cola).
+  runInBackground("API local al bloquear", localApi.onLocked());
   session = null;
   conversations = [];
   // #116: el seguimiento pendiente del enrutador muere
@@ -1812,7 +1849,7 @@ async function saveSettledTurns(conv: Conversation, bornWithThisTurn: boolean): 
 }
 
 async function askConfirm(
-  event: Electron.IpcMainInvokeEvent,
+  event: { sender: { send(channel: string, payload: unknown): void } },
   payload: Record<string, unknown>,
 ): Promise<boolean> {
   const id = `c${++confirmSeq}`;
@@ -1820,6 +1857,28 @@ async function askConfirm(
     pendingConfirms.set(id, resolve);
     event.sender.send("nido:confirm-request", { id, ...payload });
   });
+}
+
+/**
+ * API local: la confirmación de una acción pedida por otra app se
+ * enseña en la ventana de NIDO, sobre cualquier sección (su tarjeta
+ * vive en LocalApiConfirm.tsx, con el kind «local-api-tool» o
+ * «local-api-policy»), con una línea que dice de dónde viene. Sin
+ * ventana no hay a quién preguntar y la acción no corre (falla
+ * cerrado, como withConfirmation sin canal).
+ */
+function askConfirmInWindow(payload: Record<string, unknown>): Promise<boolean> {
+  const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && !w.webContents.isDestroyed());
+  if (!win) return Promise.resolve(false);
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  const note = localApiString("confirmNote");
+  const kind = payload.kind === "policy" ? "local-api-policy" : "local-api-tool";
+  return askConfirm(
+    { sender: win.webContents },
+    { ...payload, kind, message: `${note}\n\n${String(payload.message ?? "")}` },
+  );
 }
 
 /**
@@ -1859,6 +1918,135 @@ export function policyConfirmPayload(
     title: dialog.title,
     message: dialog.message,
   };
+}
+
+/**
+ * A-4: el tono elegido gobierna el turno. La composición es la del
+ * móvil: el prompt de sistema es el de la personalidad elegida y su
+ * recordatorio de estilo viaja junto a la pregunta; con el tono
+ * «custom», el prompt es el que la persona escribió (y sin texto
+ * propio, el de por defecto). Lo comparten el chat y la API local.
+ */
+async function turnSystemPrompt(): Promise<{ systemPrompt: string; styleReminder: string | undefined }> {
+  const personalityId = await getPersonalityId().catch(() => "succinct" as const);
+  const personality = PERSONALITIES.find((p) => p.id === personalityId);
+  const customPrompt = await getCustomSystemPrompt().catch(() => "");
+  const systemPrompt =
+    personalityId === "custom"
+      ? customPrompt.trim().length > 0
+        ? customPrompt
+        : DEFAULT_SYSTEM_PROMPT
+      : (personality?.systemPrompt ?? DEFAULT_SYSTEM_PROMPT);
+  const styleReminder = personalityId === "custom" ? undefined : personality?.styleReminder;
+  return { systemPrompt, styleReminder };
+}
+
+/**
+ * La API local corre aquí cada pregunta de otra app, por el mismo
+ * runTurn que el chat y con los mismos deps de producción: respuestas
+ * de seguridad, guías tal cual, el juez y la política del agente
+ * intactos. Lo que cambia:
+ *
+ * - Comparte la guarda de un turno a la vez con el chat y el banco de
+ *   velocidad (inFlightTurn, currentAbort, benchInFlight): si NIDO está
+ *   ocupado, la otra app recibe «ocupado» y nada se pisa.
+ * - El botón de parar de NIDO y el bloqueo la paran igual que a un
+ *   turno del chat; y si la otra app cierra la conexión, también.
+ * - Las confirmaciones salen en la ventana de NIDO, sobre cualquier
+ *   sección, diciendo que las pide otra app (askConfirmInWindow).
+ * - No se guarda como conversación: la otra app trae su historia.
+ * - Los mensajes de sistema de la otra app viajan como nota aparte,
+ *   detrás del prompt de NIDO, y no lo sustituyen.
+ * - No pide un turno de usuario al enrutador ni toca su seguimiento.
+ */
+async function runLocalApiTurn(request: ParsedChatRequest, signal: AbortSignal): Promise<LocalApiChatOutcome> {
+  if (!session) {
+    return { ok: false, status: 503, code: "nido_locked", message: "NIDO is locked. Open NIDO on this computer and try again." };
+  }
+  if (benchInFlight || inFlightTurn || currentAbort) {
+    return { ok: false, status: 503, code: "nido_busy", message: "NIDO is answering another question. Try again in a moment." };
+  }
+  const abort = new AbortController();
+  currentAbort = abort;
+  const onClientGone = () => {
+    abort.abort();
+    // La tarjeta pendiente de esta pregunta ya no tiene quien espere.
+    drainPendingConfirms();
+  };
+  signal.addEventListener("abort", onClientGone);
+  const lang = prefs.lang;
+  const p = (async (): Promise<LocalApiChatOutcome> => {
+    const { systemPrompt, styleReminder } = await turnSystemPrompt();
+    const note = request.systemNote
+      ? `${systemPrompt}\n\n${localApiString("systemNoteLead")}\n${request.systemNote}`
+      : systemPrompt;
+    const requestConfirm = (req: ConfirmRequest) =>
+      askConfirmInWindow({
+        kind: "tool",
+        tool: req.tool,
+        title: req.title,
+        scope: req.scope ?? null,
+        message: req.message,
+      });
+    // Por la API, todo lo que no sea solo leer pregunta en la
+    // ventana de NIDO, también guardar una nota o un recordatorio.
+    const handlers = guardLocalApiHandlers(buildToolHandlers({ requestConfirm }), requestConfirm, localApiString);
+    const deps = await productionTurnDeps({
+      handlers,
+      // La vía determinista de «guarda el contacto de X» no pasa por
+      // el despacho: se le da el save_person guardado, el mismo que
+      // pregunta, en lugar del de producción que no pregunta.
+      contactSave: ({ name, phone }) => handlers.save_person!({ name, ...(phone ? { phone } : {}) }),
+      packFacts: async () => {
+        const all = await loadAllPackFacts();
+        return { regions: all.regions, facts: all.facts };
+      },
+      onConfirmTool: (decision, action) => askConfirmInWindow(policyConfirmPayload(decision, action, lang)),
+    });
+    const result = await runTurn(
+      {
+        query: request.query,
+        lang,
+        systemPrompt: note,
+        styleReminder,
+        history: request.history,
+        summary: null,
+        researchMode: false,
+        signal: abort.signal,
+      },
+      deps,
+    );
+    // Una respuesta parada a medias no pasó por el juez: no sale
+    // por la API, ni el trozo que hubiera.
+    if (result.stopped) {
+      return { ok: false, status: 503, code: "nido_stopped", message: "The answer was stopped in NIDO before it was finished." };
+    }
+    if (result.text.trim() === "" && result.warnings.some((w) => w.startsWith("model-unavailable") || w === "no-generate-step:no-model-available")) {
+      return { ok: false, status: 503, code: "nido_no_model", message: "NIDO has no model ready. Download or load one in NIDO first." };
+    }
+    return {
+      ok: true,
+      text: result.text,
+      nido: {
+        route: result.route,
+        judge_status: result.judgeStatus ?? null,
+        judge_mode: result.judgeMode ?? null,
+        stopped: false,
+        timed_out: result.timedOut === true,
+        sources: result.sources.map((src) => src.title),
+      },
+    };
+  })();
+  inFlightTurn = p;
+  try {
+    return await p;
+  } catch {
+    return { ok: false, status: 500, code: "nido_error", message: "NIDO could not answer this request." };
+  } finally {
+    signal.removeEventListener("abort", onClientGone);
+    if (inFlightTurn === p) inFlightTurn = null;
+    if (currentAbort === abort) currentAbort = null;
+  }
 }
 
 async function runOneTurn(
@@ -2005,16 +2193,7 @@ async function runOneTurn(
   // persona escribió (y sin texto propio, el de por defecto). Antes
   // de esta cura la personalidad persistía sin aplicarse a ninguna
   // respuesta y las instrucciones propias no tenían escritor.
-  const personalityId = await getPersonalityId().catch(() => "succinct" as const);
-  const personality = PERSONALITIES.find((p) => p.id === personalityId);
-  const customPrompt = await getCustomSystemPrompt().catch(() => "");
-  const systemPrompt =
-    personalityId === "custom"
-      ? customPrompt.trim().length > 0
-        ? customPrompt
-        : DEFAULT_SYSTEM_PROMPT
-      : (personality?.systemPrompt ?? DEFAULT_SYSTEM_PROMPT);
-  const styleReminder = personalityId === "custom" ? undefined : personality?.styleReminder;
+  const { systemPrompt, styleReminder } = await turnSystemPrompt();
   // Las dependencias se reconstruyen POR TURNO: el censo de
   // presencia de la fábrica (H-1) se mide al construirlas, y un
   // modelo descargado a mitad de sesión entra en el siguiente
@@ -2771,6 +2950,8 @@ export async function installServices(): Promise<void> {
   // los proveedores ya registrados.
 
   nidoMessaging.install();
+
+  localApi.install();
 
   registerVaultIpc();
 
