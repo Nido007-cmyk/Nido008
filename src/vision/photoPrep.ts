@@ -92,7 +92,7 @@ export async function preparePhotoCopy(
   // guarda pudiera rechazarlo. Si el stat falla, manda el error
   // de la lectura de después, como hasta ahora.
   if (typeof source === "string") {
-    const st = await stat(source).catch(() => null);
+    const st = await stat(source).catch(() => null); // silencio-justificado: si el stat falla, la lectura de justo después da el error de verdad
     if (st && st.size > PHOTO_MAX_BYTES) {
       throw new PhotoUnreadableError("too_big", `${st.size} bytes`);
     }
