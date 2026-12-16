@@ -635,3 +635,20 @@ const TOOLS_BY_INTENT: Record<"recordar" | "actuar" | "conversar", string[]> = {
   // aportan algo concreto".
   conversar: ["device_time", "calculate", "remember_fact", "save_person"],
 };
+
+/**
+ * Herramientas MCP (pieza 7): el catálogo del turno con las de NIDO de
+ * siempre más las que añaden los servidores MCP de la persona. Para el
+ * prompt, las de NIDO se recortan por intención como siempre; para la
+ * validación del despacho entra el manifiesto entero. Sin extras, el
+ * resultado es undefined y manda LOCAL_TOOLS, como hasta ahora.
+ */
+export function catalogWithExtras(
+  extras: readonly ToolDefinition[] | undefined,
+  intent?: "recordar" | "actuar" | "conversar",
+): readonly ToolDefinition[] | undefined {
+  if (!extras || extras.length === 0) return undefined;
+  const local = intent ? LOCAL_TOOLS.filter((t) => TOOLS_BY_INTENT[intent].includes(t.name)) : LOCAL_TOOLS;
+  const names = new Set(local.map((t) => t.name));
+  return [...local, ...extras.filter((t) => !names.has(t.name))];
+}

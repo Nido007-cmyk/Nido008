@@ -79,7 +79,7 @@ interface Ownership {
   spaces: string[];
   pcPrefixes: string[];
   pcKeys: string[];
-  /** Espacios que el buscador mira al final (la API local). */
+  /** Espacios que el buscador mira al final (la API local o las herramientas MCP). */
   trailingSpaces: string[];
 }
 

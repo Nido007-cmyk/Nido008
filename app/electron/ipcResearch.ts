@@ -13,7 +13,7 @@ import { currentRateForEstimate, estimatePlanCost, planCoverage } from "../../sr
 import { researchBudget, type ResearchBudget } from "../../src/services/researchBudgets.js";
 import { getResearchReport } from "../../src/services/researchReports.js";
 import { loadAllPackFacts } from "../../src/rag/packs.js";
-import { benchAbort, handle, inFlightTurn, prefs, session } from "./services.ts";
+import { benchAbort, handle, inFlightTurn, mcp, mcpString, prefs, session } from "./services.ts";
 
 /** Registra estos canales; installServices() la llama en su sitio de siempre. */
 export function registerResearchIpc(): void {
@@ -45,6 +45,10 @@ export function registerResearchIpc(): void {
         const all = await loadAllPackFacts();
         return { regions: all.regions, facts: all.facts };
       },
+      // Pieza 7: el plan mira los mismos servidores MCP que el turno,
+      // para no ofrecer plan a una pregunta que irá a sus herramientas.
+      // Planear no llama a ninguna (sus confirmaciones dicen que no).
+      mcpTools: mcp.turnTools(async () => false, mcpString),
     });
     const outcome = await planTurn(
       {

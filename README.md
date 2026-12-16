@@ -83,6 +83,13 @@ contexts, and the full tool catalog always present.
   your network, every answer still goes through NIDO's checks,
   and anything NIDO would do or save for that app asks you first
   in NIDO's window.
+- **Tools from other programs (MCP), with a yes for every use.**
+  Not in a released version yet. NIDO comes with none: you add a
+  program that speaks MCP in Settings, next to the agent's
+  permissions, and NIDO starts it while it is unlocked. Every
+  time the agent wants to use one of its tools, NIDO asks you
+  first in the conversation, showing the program, the tool and
+  the exact data it would send.
 - **A built-in guide.** The Learn section inside the Library
   teaches every feature with examples you can tap, written only
   for what the app really does.
@@ -140,6 +147,9 @@ You can also build NIDO PC from source; see
   accept its terms, and for the optional local API, which is
   off until you turn it on and listens only on this computer
   (127.0.0.1). Details in [PRIVACY.md](PRIVACY.md).
+  If you add a program for MCP tools, NIDO talks to it only on
+  this computer, through its input and output, but that program
+  can use the internet on its own.
 - No accounts, no telemetry, no analytics, nothing phones home.
 - Your data is stored encrypted. Lose the password and the
   data is gone: there is no recovery, by design.

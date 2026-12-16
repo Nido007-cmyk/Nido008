@@ -46,6 +46,10 @@ const mainSrc =
   // guarda de remitente que services.ts le inyecta.
   read("../../app/electron/nidoMessaging.ts") +
   "\n" +
+  // Pieza 7 (herramientas MCP): los canales nido:mcp-* se
+  // registran en mcp.ts, por el mismo handle de services.ts.
+  read("../../app/electron/mcp.ts") +
+  "\n" +
   // La API local: los canales nido:local-api-* se registran en
   // localApi.ts, por el mismo handle con guarda de remitente.
   read("../../app/electron/localApi.ts");
@@ -63,7 +67,7 @@ const onMain = new Set(grab(mainSrc, /ipcMain\.on\("([^"]+)"/g));
 const emitted = new Set(grab(mainSrc, /\.send\("([^"]+)"/g));
 
 describe("IPC channel contract census (tanda 14)", () => {
-  it("the preload surface is the signed one (100 invokes, 2 sends, 9 listeners)", () => {
+  it("the preload surface is the signed one (108 invokes, 2 sends, 9 listeners)", () => {
     // Re-firmado en E4 (paso 6): la superficie del gestor
     // añadió tres canales (model-download, model-download-pause
     // y model-discard); modelsListLight reusa models-list.
@@ -216,7 +220,11 @@ describe("IPC channel contract census (tanda 14)", () => {
     // (100/100 con el canal de la accesibilidad).
     // Re-firmado con la API local: nido:local-api-state,
     // nido:local-api-set y nido:local-api-rotate-key (103/103).
-    expect(invoked.size).toBe(103);
+    // Re-firmado en la pieza 7 (herramientas MCP): la tarjeta
+    // de Ajustes añade nido:mcp-state, nido:mcp-save,
+    // nido:mcp-remove, nido:mcp-set-enabled y
+    // nido:mcp-reconnect (108/108).
+    expect(invoked.size).toBe(108);
     expect(sent).toEqual(new Set(["nido:confirm-response", "nido:voice-dictation-audio"]));
     // Re-firmado en E8 (paso 6): el clic de la notificación
     // del sistema y las acciones de la bandeja emiten
@@ -383,8 +391,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // denunciar a un contacto, como el móvil (114 con
     // el miembro de la accesibilidad).
     // 114 → 117 con la API local: localApiState, localApiSet y
-    // localApiRotateKey.
-    expect(exposed.size).toBe(117);
+    // localApiRotateKey; 117 → 122 en la pieza 7 (herramientas
+    // MCP): mcpState, mcpSave, mcpRemove, mcpSetEnabled y
+    // mcpReconnect.
+    expect(exposed.size).toBe(122);
     expect([...typed].sort()).toEqual([...exposed].sort());
   });
 
@@ -436,10 +446,12 @@ describe("IPC channel contract census (tanda 14)", () => {
     // La auditoría 2026-12-15 (PA20) lo deja en 99:
     // nido:p2p-report, denunciar a un contacto (100 con
     // las dos auditorías).
-    // La API local lo deja en 103: nido:local-api-state,
-    // nido:local-api-set y nido:local-api-rotate-key.
-    expect(invoked.size).toBe(103);
-    expect(handled.size).toBe(103);
+    // La API local lo deja en 103 (nido:local-api-state,
+    // nido:local-api-set y nido:local-api-rotate-key) y la
+    // pieza 7 (herramientas MCP) en 108: los cinco canales
+    // nido:mcp-* de la tarjeta de Ajustes.
+    expect(invoked.size).toBe(108);
+    expect(handled.size).toBe(108);
   });
 
   it("services install before the shell boots (R-2)", () => {

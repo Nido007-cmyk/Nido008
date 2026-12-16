@@ -28,6 +28,7 @@ import { readNumbers } from "./numberReading.js";
 import { estimateTokens } from "./contextBudget.js";
 import type { ChatMessageInput, SamplingPresetName } from "../../core/engine.js";
 import {
+  catalogWithExtras,
   describeToolsForPrompt,
   describeToolsForPromptMinimal,
   dispatchToolCall,
@@ -173,6 +174,13 @@ export interface AgentLoopOptions {
    * LOCAL_TOOLS.
    */
   toolsCatalog?: readonly ToolDefinition[];
+  /**
+   * Herramientas MCP (pieza 7): herramientas que se SUMAN a las de NIDO
+   * en este turno (las de los servidores MCP que la persona añadió). Sus
+   * handlers ya vienen en `handlers`, cada uno detrás de su confirmación.
+   * Si se da `toolsCatalog`, manda él y estas se ignoran.
+   */
+  extraTools?: readonly ToolDefinition[];
   /**
    * TOOLS-AUDIT 2026-10-11: búsqueda estructurada en la agenda del teléfono
    * (permiso incluido). Si se da, "busca el contacto X" / "llama a X" /
@@ -1491,7 +1499,7 @@ async function runAgentLoopCore(
         policyContext: [],
         onConfirm: options.onConfirmTool,
         toolPolicy: options.toolPolicy,
-        catalog: options.toolsCatalog,
+        catalog: options.toolsCatalog ?? catalogWithExtras(options.extraTools),
         // Curas #115 (H-1): la lengua del turno llega al despachador,
         // para que su instrucción de «desactivada» vaya en su idioma.
         lang: options.lang ?? "es",
@@ -2093,7 +2101,7 @@ async function runAgentLoopCore(
   }
 
   const buildMessages = (memoryText: string, toolsLevel: "full" | "minimal" | "none" = "full"): ChatMessageInput[] => [
-    { role: "system", content: buildSystemPrompt(intent, memoryText, options.lang ?? "es", toolsLevel, options.toolsCatalog) },
+    { role: "system", content: buildSystemPrompt(intent, memoryText, options.lang ?? "es", toolsLevel, options.toolsCatalog ?? catalogWithExtras(options.extraTools, intent)) },
     { role: "user", content: userText },
   ];
 
@@ -2165,7 +2173,7 @@ async function runAgentLoopCore(
     // Pieza «política» (tanda 13, acto 7): la política y el catálogo
     // del turno llegan también al despacho principal.
     toolPolicy: options.toolPolicy,
-    catalog: options.toolsCatalog,
+    catalog: options.toolsCatalog ?? catalogWithExtras(options.extraTools),
     // M-20 (T-10, 0.1.99): la señal del turno llega también al
     // despacho (plazo M-15 por defecto del propio dispatcher).
     signal: options.signal,

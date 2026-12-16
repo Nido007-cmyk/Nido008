@@ -15,6 +15,7 @@ import {
 } from "../security/formatVersion.js";
 import { noteToolPermissionsBlockKind } from "../agent/tools/toolPermissions.js";
 import { AppStoreLockedError } from "../security/appStore.js";
+import { MCP_MAX_SERVERS, sanitizeMcpServers, validateMcpServer, type McpServerConfig } from "../mcp/config.js";
 /**
  * E11 (paso 6, D-3): el tamaño del texto en cinco
  * escalones nombrados: los tres heredados en su sitio y
@@ -99,6 +100,12 @@ interface Settings {
   noticesResident?: boolean;
   /** E8 (paso 6): el interruptor de arranque con el sistema; el estado real se lee de su fuente del SO. */
   noticesAutostart?: boolean;
+  /**
+   * Herramientas MCP (pieza 7): los servidores MCP que la persona añadió
+   * (ninguno de serie). Se leen y escriben solo por getMcpServers y
+   * setMcpServers, que validan cada entrada.
+   */
+  mcpServers?: unknown;
   /**
    * La API local compatible con OpenAI (src/localApi/): apagada por
    * defecto. Solo escucha en 127.0.0.1, en el puerto guardado, con la
@@ -1429,5 +1436,31 @@ export async function setLocalApiSettings(patch: Partial<LocalApiSettings>): Pro
       if (!/^[0-9a-f]{64}$/.test(patch.token)) throw new Error("Invalid local API key.");
       s.localApiToken = patch.token;
     }
+  });
+}
+
+// ---------------------------------------------------------------------
+// Herramientas MCP (pieza 7)
+// ---------------------------------------------------------------------
+
+export async function getMcpServers(): Promise<McpServerConfig[]> {
+  const s = await readSettings();
+  return sanitizeMcpServers(s.mcpServers);
+}
+
+/** Guarda la lista entera; lanza si alguna entrada no vale (nada se escribe). */
+export async function setMcpServers(servers: readonly McpServerConfig[]): Promise<void> {
+  if (servers.length > MCP_MAX_SERVERS) throw new Error("Too many MCP servers.");
+  const clean: McpServerConfig[] = [];
+  const seen = new Set<string>();
+  for (const raw of servers) {
+    const v = validateMcpServer(raw);
+    if (!v.ok) throw new Error(`Invalid MCP server: ${v.error}`);
+    if (seen.has(v.server.id)) throw new Error("Invalid MCP server: duplicate-id");
+    seen.add(v.server.id);
+    clean.push(v.server);
+  }
+  return mutateSettings((s) => {
+    s.mcpServers = clean;
   });
 }

@@ -91,6 +91,13 @@ const OWNERSHIP: Record<SettingsSearchTab, TabOwnership> = {
     pcPrefixes: [],
     pcKeys: ["toneCustomLabel", "toneCustomPlaceholder", "toneCustomSave"],
     extraText: [],
+    // Las herramientas MCP (pieza 7): su tarjeta, detrás de la
+    // de permisos del agente, pinta el espacio entero `pcMcp`
+    // (los textos de la confirmación de cada llamada viven
+    // aparte, en `pcMcpConfirm`, porque esta pestaña no los
+    // pinta). Va detrás de las demás tarjetas: la nueva no les
+    // quita las palabras que ya aterrizaban en ellas.
+    trailingSpaces: ["pcMcp"],
   },
   models: {
     spaces: ["modelLoadErrorCard", "catalogItemCard", "ramBudget"],

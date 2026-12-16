@@ -20,6 +20,9 @@ here can be verified in this repository.
 - The optional local API, off until you turn it on, lets other
   apps on this same computer ask NIDO questions. It never listens
   on your network: see below.
+- Tools from other programs (MCP) do nothing until you add a
+  program yourself. NIDO talks to it only on this computer and
+  asks you before every use of its tools: see below.
 
 ## What stays on your machine
 
@@ -121,6 +124,35 @@ by hand from the Releases, verifiable like the first install.
 If an update source is ever switched on, the check will run
 only when you ask for it and will read only this repository's
 releases, and this page will say so first.
+
+### Tools from other programs (MCP)
+
+MCP tools are not in a released version yet. NIDO comes with no
+MCP program, and nothing changes until you add one yourself in
+Settings, next to the agent's permissions. When you add one:
+
+- NIDO starts that program when you unlock NIDO and closes it
+  when NIDO locks or quits. It starts the program directly,
+  without a command console, and talks to it only through the
+  program's standard input and output: NIDO opens no network
+  connection for it.
+- The program runs with your user's permissions. On its own it
+  can use the internet or your files, and NIDO can neither see
+  nor limit that; it does not appear in the network log. Add only
+  programs you trust.
+- Its tools are offered only in chat turns. Every time NIDO wants
+  to use one, it asks you first in the conversation, showing the
+  program, the tool and the exact data it would send. Nothing
+  reaches the program if you say no or nobody answers, and there
+  is no "always allow".
+- What you approve is sent to that program, and NIDO cannot
+  control what the program does with it afterwards. What the
+  program answers is treated as untrusted content.
+- The program receives only the few environment variables it
+  needs to start, such as where programs and your folders are;
+  none of NIDO's own.
+- The list of programs is kept with your settings, encrypted with
+  your vault.
 
 ## What the app never does
 

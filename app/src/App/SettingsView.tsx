@@ -1,6 +1,7 @@
 /**
  * La vista de ajustes y la tarjeta de documentos. Salieron de App.tsx sin cambios.
  */
+import { McpCard } from "./McpCard.tsx";
 import { LocalApiCard } from "./LocalApiCard.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../icons.tsx";
@@ -357,6 +358,11 @@ export function SettingsView({
                   </div>
                 );
               })}
+            </div>
+          )}
+          {shownTab === "tone" && boot.vault.unlocked && (
+            <div className="card" data-search-anchor="pcMcp">
+              <McpCard s={s} />
             </div>
           )}
           {shownTab === "models" && (

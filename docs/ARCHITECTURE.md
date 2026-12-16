@@ -81,6 +81,18 @@ and `src/inference/ramBudget.ts`.
   and judge as the chat, and every tool that can change something
   asks in NIDO's window first (`src/localApi/writeGuard.ts`).
   Without either, zero sockets.
+- **MCP tools: no network from NIDO, a yes before every call.**
+  The optional MCP client (`src/mcp/client.ts`, managed by
+  `app/electron/mcp.ts`) starts only programs the user added in
+  Settings, without a shell and only while the vault is open, and
+  speaks JSON-RPC over their standard input and output; no socket
+  is opened for it. Each MCP tool joins the chat turn's catalog
+  behind `withConfirmation` (`src/mcp/tools.ts`), so every call
+  shows the program, the tool and the exact arguments and needs a
+  yes, with the same frozen-arguments check as NIDO's own tools.
+  Tool descriptions and results are untrusted tool output. The
+  program itself runs with the user's permissions and may use the
+  network on its own, which NIDO neither sees nor logs.
 - **One verified door.** Every model file is checked by exact size
   and sha256 against the catalog in a single function
   (`src/core/loadPath.ts`) before the native parser sees a single

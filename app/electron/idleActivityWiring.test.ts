@@ -83,7 +83,7 @@ function call(channel: string, args?: unknown): Promise<Reply> {
   return fn(event, args) as Promise<Reply>;
 }
 
-/** Los 69 canales de gesto o mutación: rearman el bloqueo. */
+/** Los 83 canales de gesto o mutación: rearman el bloqueo. */
 const REARM_CHANNELS = [
   "nido:action-log-clear",
   "nido:action-log-undo",
@@ -137,6 +137,13 @@ const REARM_CHANNELS = [
   // familia del respaldo.
   "nido:memory-export",
   "nido:memory-import",
+  // Herramientas MCP (pieza 7): añadir, quitar, encender o
+  // apagar y reconectar un servidor son gesto de la persona;
+  // leer el estado de la tarjeta, silencio.
+  "nido:mcp-reconnect",
+  "nido:mcp-remove",
+  "nido:mcp-save",
+  "nido:mcp-set-enabled",
   // Mensajes NIDO: aceptar las condiciones, abrir o cerrar el
   // enlace, emparejar, verificar, conectar y enviar son gesto
   // de la persona; la foto del panel y leer un chat, silencio.
