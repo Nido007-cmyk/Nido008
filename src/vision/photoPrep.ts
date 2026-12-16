@@ -16,7 +16,7 @@
  * La foto no se guarda nunca en el historial.
  */
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MAX_OCR_IMAGE_PIXELS } from "../services/attachmentPolicy.js";
 import { imagePixelSize } from "../services/ocrEngine.js";
@@ -24,10 +24,16 @@ import { imagePixelSize } from "../services/ocrEngine.js";
 /** Lado máximo de la copia: de sobra para el proyector, que trocea en teselas. */
 export const PHOTO_MAX_SIDE = 1536;
 
+/**
+ * Tope de bytes de la foto, mirado antes de leerla: ninguna foto
+ * de verdad llega a esto, y un fichero gigante no entra en RAM.
+ */
+export const PHOTO_MAX_BYTES = 64 * 1024 * 1024;
+
 /** Nombre de la carpeta de copias dentro del perfil de usuario. */
 export const PHOTO_TMP_DIR = "photo-tmp";
 
-/** La foto no se pudo leer o supera el tope de píxeles. */
+/** La foto no se pudo leer o supera un tope (de bytes o de píxeles). */
 export class PhotoUnreadableError extends Error {
   readonly code = "photo_unreadable";
   constructor(readonly reason: "too_big" | "undecodable", detail?: string) {
@@ -79,6 +85,20 @@ export async function preparePhotoCopy(
   destDir: string,
   canvas?: PhotoCanvas,
 ): Promise<string> {
+  // El tamaño se mira ANTES de leer (hallazgo F-1 de la caza de
+  // errores del 2026-12-16): la sonda de píxeles protege de la
+  // imagen bomba de píxeles, pero un fichero de varios GB con una
+  // cabecera válida entraba entero en RAM antes de que ninguna
+  // guarda pudiera rechazarlo. Si el stat falla, manda el error
+  // de la lectura de después, como hasta ahora.
+  if (typeof source === "string") {
+    const st = await stat(source).catch(() => null);
+    if (st && st.size > PHOTO_MAX_BYTES) {
+      throw new PhotoUnreadableError("too_big", `${st.size} bytes`);
+    }
+  } else if (source.byteLength > PHOTO_MAX_BYTES) {
+    throw new PhotoUnreadableError("too_big", `${source.byteLength} bytes`);
+  }
   // La foto llega por ruta (un fichero elegido) o en bytes (una
   // captura pegada): los bytes no pasan por ningún temporal.
   const bytes = typeof source === "string" ? await readFile(source) : Buffer.from(source);
