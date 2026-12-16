@@ -808,3 +808,25 @@ describe("tanda del rojo · paso 6 · H-4: el plan se juzga antes de liberar (En
     expect(manager.residentId()).toBe(B);
   });
 });
+
+describe("modelos de foto · el gestor no los activa", () => {
+  it("activar el modelo de visión o un proyector se rechaza sin cargar nada; descargarlos sí funciona", async () => {
+    const h = harness();
+    for (const id of ["lfm2-vl-450m-q4_0", "lfm2-vl-450m-mmproj-q8_0", "gemma-4-e4b-it-mmproj"]) {
+      h.censusState.set(id, installed(id));
+    }
+    const manager = await ModelManager.open(tmp, h.deps);
+    await expect(manager.activate("lfm2-vl-450m-q4_0")).rejects.toThrow(/modelo de fotos/);
+    await expect(manager.activate("gemma-4-e4b-it-mmproj")).rejects.toThrow(/modelo de fotos/);
+    expect(h.loadAttempts).toHaveLength(0);
+    expect(manager.residentId()).toBeNull();
+
+    const h2 = harness();
+    const manager2 = await ModelManager.open(tmp, h2.deps);
+    await manager2.download("lfm2-vl-450m-mmproj-q8_0");
+    expect(h2.downloadCalls).toBe(1);
+    const card = manager2.cards().find((c) => c.entry.id === "lfm2-vl-450m-mmproj-q8_0")!;
+    expect(card.state).toBe("on-disk");
+    expect(card.action).toBe("none");
+  });
+});

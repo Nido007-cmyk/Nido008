@@ -440,6 +440,8 @@ export function ModelsTab({
         return P("roleAlternative");
       case "search":
         return P("roleSearch");
+      case "vision":
+        return P("roleVision");
       default:
         return "";
     }
@@ -522,6 +524,12 @@ export function ModelsTab({
 
   const llms = models.filter((m) => m.kind === "llm");
   const search = models.filter((m) => m.kind === "embedding");
+  // Los modelos de foto (el de visión y los proyectores): su
+  // propia sección, con el juego de transferencia de la fila
+  // de búsqueda y sin gesto de «usar», porque el modelo de
+  // visión se carga solo el tiempo de una pregunta.
+  const photo = models.filter((m) => m.kind === "vision" || m.kind === "projector");
+  const labelOf = (id: string): string => models.find((x) => x.id === id)?.plainLabel ?? id;
   const resident = models.find((m) => m.resident);
   const detail = models.find((m) => m.id === selected) ?? null;
   // Con los datos del gestor en la mano, el recomendado de la
@@ -550,7 +558,7 @@ export function ModelsTab({
   // libera espacio y el otro detiene una
   // transferencia ya en curso).
   const searchActionButton = (m: ModelInfo) => {
-    if (m.kind !== "embedding") return null;
+    if (m.kind !== "embedding" && m.kind !== "vision" && m.kind !== "projector") return null;
     const disabled = busy === m.id;
     // El freno (M-1, con la fuente de la 0.1.116):
     // solo el rojo de aparato frena el gesto que
@@ -751,6 +759,50 @@ export function ModelsTab({
                     {m.label} · {gb(m.sizeBytes)} GiB · {roleText(m.role)}
                   </span>
                   <span className={`fit-badge fit-${m.fit}`}>{fitText(m.fit, m.redSource, P)}</span>
+                  <span>{stateText(m)}</span>
+                  {m.error && <span className="model-row-error">{errorText(m.error)}</span>}
+                  {m.state === "downloading" && m.transfer && (
+                    <>
+                      <div
+                        className="progress-track"
+                        role="progressbar"
+                        aria-label={m.label}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(Math.min(100, (m.transfer.downloadedBytes / m.transfer.totalBytes) * 100))}
+                      >
+                        <div
+                          className="progress-fill"
+                          style={{
+                            width: `${Math.min(100, (m.transfer.downloadedBytes / m.transfer.totalBytes) * 100)}%`,
+                          }}
+                        />
+                        <span className="progress-text">
+                          {gb(m.transfer.downloadedBytes)} / {gb(m.transfer.totalBytes)} GiB
+                        </span>
+                      </div>
+                      {rateLine(m) && <span className="progress-rate">{rateLine(m)}</span>}
+                    </>
+                  )}
+                  <span className="row-actions">{searchActionButton(m)}</span>
+                </div>
+              ))}
+            </>
+          )}
+          {photo.length > 0 && (
+            <>
+              <h3>{P("photoTitle")}</h3>
+              <p className="model-row-note">{P("photoNote")}</p>
+              <p className="model-row-note">{P("photoLanguages")}</p>
+              {photo.map((m) => (
+                <div key={m.id} className="row-line">
+                  <span>
+                    {m.label} · {gb(m.sizeBytes)} GiB · {roleText(m.role)} · {m.license}
+                    {m.projectorFor ? ` · ${fill(P("photoProjectorFor"), { model: labelOf(m.projectorFor) })}` : ""}
+                  </span>
+                  {m.kind === "vision" && (
+                    <span className={`fit-badge fit-${m.fit}`}>{fitText(m.fit, m.redSource, P)}</span>
+                  )}
                   <span>{stateText(m)}</span>
                   {m.error && <span className="model-row-error">{errorText(m.error)}</span>}
                   {m.state === "downloading" && m.transfer && (

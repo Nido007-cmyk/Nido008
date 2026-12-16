@@ -33,11 +33,24 @@ import { notifyNow } from "../../src/notify/notifications.js";
 import { getSharedNidoMessenger, setNidoBackgroundNotifier, shutdownSharedNidoMessenger } from "../../src/services/nidoMessenger.js";
 import { getConversation, getKnownMacs, hasPeerReport, savePeerReport, setContactBlocked } from "../../src/p2p/store.js";
 import { reconnectKnownContactsOnce } from "../../src/p2p/startupReconnect.js";
-import { getP2pTermsAccepted, setP2pTermsAccepted } from "../../src/models/settings.js";
+import { getActiveModelId, getP2pTermsAccepted, setP2pTermsAccepted } from "../../src/models/settings.js";
 import { loadFeatureFlags } from "../../src/config/featureFlags.js";
 import { createNidoMessaging, NIDO_P2P_QUIET_CHANNELS } from "./nidoMessaging.ts";
 import { pokeTaskRuntime, startTaskRuntime } from "./taskRuntime.ts";
 import { voiceHostFactory, VoiceProcessManager } from "./voiceProcess.ts";
+import { visionHostFactory, VisionProcessManager } from "./visionProcess.ts";
+import {
+  photoAskerFor,
+  photoAttachmentOf,
+  photoQuestionOf,
+  photoRouteAvailable,
+  photoTurnText,
+  type PhotoSource,
+  type PhotoTurnDeps,
+} from "./photoTurn.ts";
+import { deletePhotoCopy, PHOTO_TMP_DIR, preparePhotoCopy } from "../../src/vision/photoPrep.js";
+import { verifiedModelPath } from "../../src/core/loadPath.js";
+import { machineSnapshot as coreMachineSnapshot } from "../../src/core/machine.js";
 import { PasswordCustodyProvider, vaultBlobPath, type CustodyLevel } from "../../src/security/keyVault.js";
 import { setPacksDataDir } from "../../src/models/dataDir.js";
 import { VaultLockedError, VaultSession } from "../../src/security/vaultSession.js";
@@ -612,6 +625,68 @@ export function voiceManager(): VoiceProcessManager {
     });
   }
   return voiceProcessManager;
+}
+
+// El gestor del proceso de visión (preguntar sobre una foto):
+// nace a la primera pregunta. Cada pregunta bifurca su anfitrión
+// y lo mata al terminar; entre preguntas no vive ningún proceso.
+let visionProcessManager: VisionProcessManager | null = null;
+export function visionManager(): VisionProcessManager {
+  if (!visionProcessManager) {
+    visionProcessManager = new VisionProcessManager({
+      hostFactory: visionHostFactory(
+        path.join(path.dirname(fileURLToPath(import.meta.url)), "visionHost.js"),
+      ),
+    });
+  }
+  return visionProcessManager;
+}
+
+/** El modelo de chat que la foto mira primero: el residente, o el activo. */
+async function activeChatEntry(): Promise<(typeof DESKTOP_CATALOG)[number] | undefined> {
+  const info = llamaEngine.getModelInfo();
+  if (info) {
+    const base = path.basename(info.filename);
+    const resident = DESKTOP_CATALOG.find((e) => e.kind === "llm" && `${e.id}.gguf` === base);
+    if (resident) return resident;
+  }
+  const id = await getActiveModelId("llm").catch(() => null); // silencio-justificado: sin ajuste legible no hay modelo de chat activo para la foto
+  return id ? DESKTOP_CATALOG.find((e) => e.kind === "llm" && e.id === id) : undefined;
+}
+
+/** Las piezas reales de la pregunta sobre una foto. */
+function photoTurnDeps(): PhotoTurnDeps {
+  const models = dirs().models;
+  return {
+    activeLlm: activeChatEntry,
+    present: async (entry) => {
+      const info = await stat(path.join(models, `${entry.id}.gguf`)).catch(() => null); // silencio-justificado: fichero ausente es «no descargado»
+      return info !== null && info.isFile() && info.size === entry.fileBytes;
+    },
+    verify: (entry) => verifiedModelPath(models, entry),
+    machine: () => coreMachineSnapshot(),
+    vision: visionManager,
+    chat: {
+      isGenerating: () => llamaEngine.isGenerating,
+      resident: () => {
+        const info = llamaEngine.getModelInfo();
+        if (!info) return null;
+        const base = path.basename(info.filename);
+        const entry = DESKTOP_CATALOG.find((e) => `${e.id}.gguf` === base);
+        return entry ? { entry, nCtx: info.nCtx } : null;
+      },
+      // La descarga del chat pasa por el gestor de modelos si él
+      // lo cargó (su residente queda al día), y por la fachada
+      // si no; el siguiente turno de texto lo vuelve a cargar.
+      unload: async () => {
+        if (modelManager?.residentId()) await modelManager.deactivate();
+        if (llamaEngine.isLoaded) await llamaEngine.unload();
+      },
+    },
+    prepare: (source) => preparePhotoCopy(source, path.join(dirs().base, PHOTO_TMP_DIR)),
+    deletePhoto: (p) => deletePhotoCopy(p).catch(() => undefined), // silencio-justificado: la barrida de photo-tmp al arrancar recoge la copia
+    catalog: DESKTOP_CATALOG,
+  };
 }
 
 function senderOk(event: Electron.IpcMainInvokeEvent, channel: string): boolean {
@@ -1868,7 +1943,20 @@ async function runOneTurn(
   // E11 (pasos 2 y 3): la materia adjunta se compone en el
   // texto del turno antes de servirlo: la consulta y el
   // turno guardado llevan el mismo texto compuesto.
-  const turnText = await composeTurnMaterial(args.text, args.attachments, lang);
+  // La pregunta sobre una foto: un solo adjunto que es una
+  // imagen y un modelo que sabe mirarla, ya descargado. Entonces
+  // la imagen no pasa por el OCR: el turno guarda la marca y la
+  // pregunta (nunca la imagen) y la foto viaja al modelo de
+  // visión por la dependencia del turno. Sin modelo de fotos, la
+  // imagen sigue el camino de siempre.
+  const photoCandidate = photoAttachmentOf(args.attachments);
+  const photoPieces = photoCandidate ? photoTurnDeps() : null;
+  const photo: PhotoSource | null =
+    photoCandidate && photoPieces && (await photoRouteAvailable(photoPieces)) ? photoCandidate : null;
+  const photoQuestion = photo ? photoQuestionOf(args.text, lang) : null;
+  const turnText = photo
+    ? photoTurnText(photoQuestion!, lang)
+    : await composeTurnMaterial(args.text, args.attachments, lang);
   // Ronda 10, cura 6 (hallazgo 7): el reenvío idéntico sobre
   // un turno no servido reutiliza su par. El gesto de
   // reintentar es una ausencia declarada (ninguna letra lo
@@ -1949,6 +2037,7 @@ async function runOneTurn(
     },
     onConfirmTool: (decision, action) =>
       askConfirm(event, policyConfirmPayload(decision, action, lang)),
+    ...(photo && photoPieces ? { askAboutPhoto: photoAskerFor(photo, photoPieces) } : {}),
   });
   // E10 (paso 6): la sesión de la corrida profunda. Si el
   // turno reanuda una sesión guardada, su foto entra como
@@ -2041,7 +2130,7 @@ async function runOneTurn(
   try {
     result = await runTurn(
       {
-        query: turnText,
+        query: photoQuestion ?? turnText,
         lang,
         systemPrompt,
         styleReminder,
@@ -2051,6 +2140,7 @@ async function runOneTurn(
         researchPlan: args.researchPlan,
         researchSession,
         guideKey: args.guideKey,
+        ...(photo ? { photo: { name: photo.name } } : {}),
         signal: abort.signal,
         onToken: (chunk) => {
           if (!firstTokenSeen) {
@@ -2115,7 +2205,9 @@ async function runOneTurn(
   // servido entre el tiempo del turno, medida en esta máquina;
   // sin generación no se toca (la barra enseña la anterior o
   // ninguna, nunca una inventada).
-  if (result.text.trim().length > 0 && llamaEngine.isLoaded) {
+  // El turno de foto lo escribe el modelo de visión, no el de
+  // chat: su tasa no es la de la barra.
+  if (result.route !== "photo" && result.text.trim().length > 0 && llamaEngine.isLoaded) {
     const seconds = Math.max(0.001, (Date.now() - turnStartedAt) / 1000);
     const tokens = llamaEngine.countTokens(result.text);
     if (tokens > 0) lastGenRate = Math.round((tokens / seconds) * 10) / 10;
@@ -2852,6 +2944,8 @@ export async function installServices(): Promise<void> {
     if (!session) return { ok: false, reason: "locked" };
     const entry = DESKTOP_CATALOG.find((e) => e.id === args.id);
     if (!entry) return { ok: false, reason: "unknown-model" };
+    // Los modelos de foto no se cargan como modelo de chat.
+    if (entry.kind === "vision" || entry.kind === "projector") return { ok: false, reason: "photo-model" };
     // P-4: una carga cada vez, y con época de bloqueo. Con un
     // turno generando, la activación descargaría el contexto
     // bajo la generación en curso: se rechaza como el reintento.

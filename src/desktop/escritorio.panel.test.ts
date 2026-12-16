@@ -168,6 +168,8 @@ describe("escritorio.panel · PC-A: la unidad que se reporta es la unidad en que
     const appSrc = readAppSource();
     expect(appSrc).toContain("{gb(m.sizeBytes)} GiB");
     expect(appSrc).not.toContain("} GB");
-    expect(appSrc.split("} GiB").length - 1).toBe(12);
+    // Visión (preguntar sobre fotos): la fila de los modelos de foto
+    // suma su tamaño y su barra de progreso, en GiB (12 → 14).
+    expect(appSrc.split("} GiB").length - 1).toBe(14);
   });
 });

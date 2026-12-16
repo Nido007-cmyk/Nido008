@@ -120,6 +120,7 @@ async function waitFor(cond: () => boolean, timeoutMs: number, label: string): P
 const PASSWORD = "sonda-temporales-ronda-3";
 const exportTmp = () => path.join(harness.userData, "export-tmp");
 const pasteTmp = () => path.join(harness.userData, "paste-tmp");
+const photoTmp = () => path.join(harness.userData, "photo-tmp");
 const importCache = () => path.join(harness.userData, "store", "import-cache");
 
 function seed(dir: string, name: string, content: string): string {
@@ -219,6 +220,12 @@ describe("la barrida de temporales de la carcasa en los bordes de la sesión", (
       12_000,
       "el huérfano de paste-tmp desaparece al desbloquear",
     );
+  }, 60_000);
+
+  it("6b · la barrida vacía también photo-tmp (las copias de las fotos preguntadas)", async () => {
+    const orphan = seed(photoTmp(), "copia-foto-huerfana.png", "png");
+    await sweepShellTempDirs!();
+    expect(existsSync(orphan)).toBe(false);
   }, 60_000);
 
   it("7 · guarda: la barrida hermana de import-cache no se mueve a la apertura", async () => {

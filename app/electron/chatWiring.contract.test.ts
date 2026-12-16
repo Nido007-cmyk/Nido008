@@ -238,7 +238,10 @@ describe("cableado de chat · contratos de superficie y de principal (C-1 a C-5)
     // se conduce en la escena de la integridad, que siembra
     // su modelo: el contrato cobra el predicado y la escena
     // cobra la cola fallida.
-    const inicio = servicesSrc.indexOf("const turnText = await composeTurnMaterial");
+    // Visión (preguntar sobre fotos): el texto del turno es la
+    // marca de foto con la pregunta cuando el envío es una foto,
+    // y si no, el compuesto de siempre: el ancla es su asignación.
+    const inicio = servicesSrc.indexOf("const turnText = photo");
     expect(inicio).toBeGreaterThan(-1);
     const fin = servicesSrc.indexOf("conv.turns.push", inicio);
     const tramo = servicesSrc.slice(inicio, fin === -1 ? undefined : fin);

@@ -30,6 +30,20 @@ per platform and GPU backends (CUDA, Vulkan, Metal) used when the
 machine offers them. One model is loaded at a time; switching
 models frees the previous one.
 
+Questions about a photo or a screenshot take a second route, because
+node-llama-cpp has no image input. They run on llama.cpp's
+multimodal support through `@fugood/llama.node`, in a separate
+utility process that lives for one question: it loads the vision
+model and its projector on the CPU, answers, and exits. The vision
+model is either the small LFM2-VL-450M with its projector, or
+Gemma 4 E4B with its own projector when Gemma 4 E4B is the active
+chat model. Before loading, the same memory math decides whether
+the vision model fits next to the chat model or the chat model has
+to be unloaded for the question. The photo is read from a temporary
+copy, scaled down and re-encoded without its metadata, that is
+deleted when the answer ends. The code lives in `src/vision/` and
+`app/electron/visionProcess.ts`.
+
 ## Whether a model fits is computed, not guessed
 
 A model's working set is accounted in full before anything loads:
@@ -107,7 +121,7 @@ presented as tested.
 
 ## Licenses
 
-NIDO PC is MIT (see [LICENSE](../LICENSE)). llama.cpp and
-node-llama-cpp are MIT. Each model keeps its own license, shown on
+NIDO PC is MIT (see [LICENSE](../LICENSE)). llama.cpp,
+node-llama-cpp and `@fugood/llama.node` are MIT. Each model keeps its own license, shown on
 its card before download; the app never redistributes model
 weights.
