@@ -88,8 +88,8 @@ appears in the network log.
 
 ### Other apps on this computer (local API)
 
-The local API is not in a released version yet. It is off until
-you turn it on in Settings, under Security. When it is on, and
+The local API is in NIDO PC since 0.1.8. It is off until you
+turn it on in Settings, under Security. When it is on, and
 only while NIDO is unlocked:
 
 - It listens only on this computer (127.0.0.1), on port 11470
@@ -133,8 +133,8 @@ releases, and this page will say so first.
 
 ### Tools from other programs (MCP)
 
-MCP tools are not in a released version yet. NIDO comes with no
-MCP program, and nothing changes until you add one yourself in
+MCP tools are in NIDO PC since 0.1.8. NIDO comes with no MCP
+program, and nothing changes until you add one yourself in
 Settings, next to the agent's permissions. When you add one:
 
 - NIDO starts that program when you unlock NIDO and closes it
