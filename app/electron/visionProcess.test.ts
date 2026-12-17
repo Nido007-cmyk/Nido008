@@ -193,7 +193,17 @@ describe("núcleo del anfitrión de visión", () => {
     const out: VisionHostMessage[] = [];
     const onMessage = createVisionHost(async () => f.lib, (m) => out.push(m), 5);
     onMessage(ASK);
-    await new Promise((r) => setTimeout(r, 30));
+    // Windows agrupa los temporizadores cortos (granularidad de unos
+    // 15,6 ms), así que en una espera fija de 30 ms solo caben dos
+    // latidos de 5 ms. Se espera a la condición misma, con un tope
+    // amplio, en vez de suponer cuántos ticks caben en un sueño fijo.
+    const deadline = Date.now() + 2_000;
+    while (
+      out.filter((m) => m.type === "alive" && m.id === ASK.id).length < 3 &&
+      Date.now() < deadline
+    ) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
     expect(out.filter((m) => m.type === "alive" && m.id === ASK.id).length).toBeGreaterThanOrEqual(3);
     expect(out.some((m) => m.type === "loaded")).toBe(false);
     release();
