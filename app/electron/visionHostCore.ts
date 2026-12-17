@@ -41,6 +41,7 @@ export interface VisionAsk {
 /** Lo que el anfitrión devuelve. */
 export type VisionHostMessage =
   | { type: "loaded"; id: number }
+  | { type: "alive"; id: number }
   | { type: "token"; id: number; text: string }
   | { type: "done"; id: number; text: string }
   | { type: "error"; id: number; stage: "load" | "projector" | "answer"; message: string };
@@ -169,9 +170,22 @@ export async function answerOnce(
  * que llega con otra en curso se rechaza (el gestor ya
  * serializa; esto es la red).
  */
+/**
+ * Cada cuánto el anfitrión dice «sigo vivo» mientras trabaja. Sospecha
+ * F-2 de la caza de la casa (2026-12-16), confirmada en el diseño: entre
+ * la pregunta y «loaded» (abrir el modelo y el proyector) y entre
+ * «loaded» y el primer token (codificar la foto) no salía ningún
+ * mensaje, y en una computadora lenta sin tarjeta gráfica esas fases
+ * pueden pasar de los 180 s del gestor, que mataba como colgada una
+ * pregunta que seguía trabajando. El latido sale del bucle de eventos,
+ * que el motor deja libre mientras trabaja en su hilo nativo.
+ */
+export const VISION_ALIVE_MS = 15_000;
+
 export function createVisionHost(
   loadLib: () => Promise<LlamaNodeModule>,
   post: (message: VisionHostMessage) => void,
+  aliveMs: number = VISION_ALIVE_MS,
 ): (message: unknown) => void {
   let current: { id: number; stopped: boolean; ctx: LlamaNodeContext | null } | null = null;
   return (raw) => {
@@ -196,6 +210,7 @@ export function createVisionHost(
     }
     const job = { id: ask.id, stopped: false, ctx: null as LlamaNodeContext | null };
     current = job;
+    const alive = setInterval(() => post({ type: "alive", id: ask.id }), aliveMs);
     void (async () => {
       try {
         const lib = await loadLib();
@@ -208,6 +223,7 @@ export function createVisionHost(
       } catch (err) {
         post({ type: "error", id: ask.id, stage: "load", message: messageOf(err) });
       } finally {
+        clearInterval(alive);
         current = null;
       }
     })();

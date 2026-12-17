@@ -181,6 +181,29 @@ describe("núcleo del anfitrión de visión", () => {
     expect(f.log).toEqual(["load", "release"]);
   });
 
+  it("F-2: mientras abre el modelo late con «alive», y deja de latir al acabar", async () => {
+    let release!: () => void;
+    const slowLoad = new Promise<void>((r) => (release = r));
+    const f = fakeLib({});
+    const realLoad = f.lib.loadModel.bind(f.lib);
+    f.lib.loadModel = async (o) => {
+      await slowLoad;
+      return realLoad(o);
+    };
+    const out: VisionHostMessage[] = [];
+    const onMessage = createVisionHost(async () => f.lib, (m) => out.push(m), 5);
+    onMessage(ASK);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(out.filter((m) => m.type === "alive" && m.id === ASK.id).length).toBeGreaterThanOrEqual(3);
+    expect(out.some((m) => m.type === "loaded")).toBe(false);
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(out.some((m) => m.type === "done")).toBe(true);
+    const n = out.filter((m) => m.type === "alive").length;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(out.filter((m) => m.type === "alive").length).toBe(n);
+  });
+
   it("el bucle: «stop» a mitad corta la generación y entrega el parcial; una segunda pregunta en curso se rechaza", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
@@ -320,6 +343,33 @@ describe("gestor del proceso de visión", () => {
     const { manager, hosts } = managerWith(() => undefined, { idleTimeoutMs: 20 });
     const err = await manager.answer(ANSWER_ARGS).catch((e) => e);
     expect((err as VisionHostError).stage).toBe("timeout");
+    expect(hosts[0].killed).toBe(true);
+  });
+
+  it("F-2: un anfitrión que late mientras carga no se da por colgado; el tope total sí lo corta", async () => {
+    // Late cada 5 ms con un plazo de silencio de 20: sigue vivo pasado el plazo.
+    const timers: ReturnType<typeof setInterval>[] = [];
+    const { manager, hosts } = managerWith(
+      (h, m) => {
+        if (m.type === "ask") {
+          timers.push(setInterval(() => h.deliver({ type: "alive", id: m.id }), 5));
+          setTimeout(() => h.deliver({ type: "done", id: m.id, text: "Un gato." }), 60);
+        }
+      },
+      { idleTimeoutMs: 20 },
+    );
+    expect(await manager.answer(ANSWER_ARGS)).toBe("Un gato.");
+    timers.forEach(clearInterval);
+    const late = managerWith(
+      (h, m) => {
+        if (m.type === "ask") timers.push(setInterval(() => h.deliver({ type: "alive", id: m.id }), 5));
+      },
+      { idleTimeoutMs: 20, maxMs: 60 },
+    );
+    const err = await late.manager.answer(ANSWER_ARGS).catch((e) => e);
+    timers.forEach(clearInterval);
+    expect((err as VisionHostError).stage).toBe("timeout");
+    expect(late.hosts[0].killed).toBe(true);
     expect(hosts[0].killed).toBe(true);
   });
 

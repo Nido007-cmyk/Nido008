@@ -38,8 +38,19 @@ export interface VisionHostHandle {
 
 export type VisionHostFactory = () => VisionHostHandle;
 
-/** Sin un mensaje del anfitrión en este tiempo, se da por colgado. */
+/**
+ * Sin un mensaje del anfitrión en este tiempo, se da por colgado. El
+ * anfitrión manda un latido cada VISION_ALIVE_MS (15 s) mientras
+ * trabaja, así que esto ya solo salta con el proceso muerto o mudo.
+ */
 export const IDLE_TIMEOUT_MS = 180_000;
+
+/**
+ * Tope total de una pregunta con foto. Con el latido, un motor atascado
+ * en su hilo nativo seguiría «vivo» para siempre: pasado este tope, la
+ * pregunta falla como agotada igual que antes (F-2, 2026-12-16).
+ */
+export const VISION_MAX_MS = 15 * 60_000;
 /** Lo que la parada espera al parcial antes de matar el proceso. */
 export const STOP_GRACE_MS = 5_000;
 
@@ -76,6 +87,7 @@ export class VisionProcessManager implements VisionEngine {
       hostFactory: VisionHostFactory;
       idleTimeoutMs?: number;
       stopGraceMs?: number;
+      maxMs?: number;
     },
   ) {}
 
@@ -89,11 +101,13 @@ export class VisionProcessManager implements VisionEngine {
     const id = ++this.seq;
     const idleMs = this.deps.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
     const graceMs = this.deps.stopGraceMs ?? STOP_GRACE_MS;
+    const maxMs = this.deps.maxMs ?? VISION_MAX_MS;
     return new Promise<string>((resolve, reject) => {
       let settled = false;
       let written = "";
       let idleTimer: ReturnType<typeof setTimeout> | null = null;
       let graceTimer: ReturnType<typeof setTimeout> | null = null;
+      let maxTimer: ReturnType<typeof setTimeout> | null = null;
       let host: VisionHostHandle | null = null;
       const onAbort = (): void => {
         if (settled || !host) return;
@@ -105,6 +119,7 @@ export class VisionProcessManager implements VisionEngine {
         settled = true;
         if (idleTimer) clearTimeout(idleTimer);
         if (graceTimer) clearTimeout(graceTimer);
+        if (maxTimer) clearTimeout(maxTimer);
         o.signal?.removeEventListener("abort", onAbort);
         try {
           host?.kill();
@@ -161,6 +176,10 @@ export class VisionProcessManager implements VisionEngine {
       });
       o.signal?.addEventListener("abort", onAbort, { once: true });
       armIdle();
+      maxTimer = setTimeout(
+        () => finish({ err: new VisionHostError("timeout", `no answer in ${maxMs} ms`) }),
+        maxMs,
+      );
       host.postMessage({
         type: "ask",
         id,
