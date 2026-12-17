@@ -13,7 +13,7 @@
  * el paquete de mentira de placesTestFixture.ts, con su fecha
  * de datos real de la etapa.
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -65,7 +65,13 @@ import { MODEL_CATALOG } from "../../models/manifest.js";
 let dir: string;
 let handle: PlacesPackHandle;
 
-beforeEach(() => {
+// El banco es de solo lectura y ningún caso lo muta: se construye
+// una vez por fichero, no una vez por caso. En Windows, crear el
+// fichero SQLite con sus FTS y borrar el directorio temporal en cada
+// uno de los casos multiplicaba el trabajo de disco hasta el punto
+// de que un gancho reventó el tope de 60 s en CI (corrida 50137387028)
+// sin que el gancho hiciera trabajo que lo justificara.
+beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "nido-e14-herramienta-"));
   const path = buildPlacesFixtureFile(dir);
   handle = {
@@ -75,7 +81,7 @@ beforeEach(() => {
   };
 });
 
-afterEach(() => {
+afterAll(() => {
   handle.db.close();
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
