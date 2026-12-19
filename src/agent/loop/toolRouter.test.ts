@@ -269,6 +269,11 @@ describe("extractToolAction — mensajería NIDO", () => {
     expect(extractToolAction("muéstrame mi código de emparejamiento", NOW)?.kind).toBe("nidoCode");
     expect(extractToolAction("my pairing code", NOW)?.kind).toBe("nidoCode");
     expect(extractToolAction("meu código", NOW)?.kind).toBe("nidoCode");
+    // Barrido de puertas 2026-12-19, §3.5: la forma pt con
+    // «emparelhamento» casaba en el móvil y no en PC.
+    expect(extractToolAction("qual é meu código de emparelhamento?", NOW)?.kind).toBe("nidoCode");
+    expect(extractToolAction("mostra meu código de emparelhamento", NOW)?.kind).toBe("nidoCode");
+    expect(extractToolAction("qual é meu código de pareamento?", NOW)?.kind).toBe("nidoCode");
     expect(extractToolAction("tareas pendientes", NOW)?.kind).toBe("nidoTasks");
   });
 });
