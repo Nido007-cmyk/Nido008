@@ -332,7 +332,7 @@ export function NidoPanel({ strings, bridge }: { strings: Strings; bridge: NidoP
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
-                    const r = await bridge.p2pRecoverIdentity(true).catch(() => null);
+                    const r = await bridge.p2pRecoverIdentity(true).catch(() => null); // silencio-justificado: null cae en el aviso keyLostFailed de abajo
                     if (r && (r as NidoPanelState).ok && !(r as NidoPanelState).identityKeyLost) {
                       setConfirmingKeyLost(false);
                       adopt(r);
