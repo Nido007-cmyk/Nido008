@@ -1155,7 +1155,7 @@ const NIDO_CODE_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
   { re: /^(?:(?:show(?: me)?|what(?:'s| is)|get)\s+)?my\s+(?:pairing|nido|qr)\s+code$|^my\s+qr$/i, lang: "en" },
   // C1-H4 (barrido 0.1.96): también con el artículo («o meu») y «do nido»,
   // la forma natural en pt (en es, «mi código de nido»).
-  { re: /^(?:(?:mostra|mostre|qual [eé])\s+)?(?:o\s+)?meu\s+c[oó]digo(?:\s+(?:de\s+pareamento|nido|qr|do\s+nido))?$/i, lang: "pt" },
+  { re: /^(?:(?:mostra|mostre|qual [eé])\s+)?(?:o\s+)?meu\s+c[oó]digo(?:\s+(?:de\s+(?:pareamento|emparelhamento)|nido|qr|do\s+nido))?$/i, lang: "pt" },
 ];
 
 const NIDO_TASKS_RULES: Array<{ re: RegExp; lang: RouterLang }> = [

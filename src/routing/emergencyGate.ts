@@ -558,6 +558,13 @@ const HEALTH_TERMS: Record<GateLang, { w: string[]; p: string[] }> = {
       "braco fraco",
       "nao consegue falar direito",
       "fechando a garganta",
+      // Barrido de puertas 2026-12-19, §3.3: «garganta
+      // fechando» estaba en los signos de PC pero no en
+      // los términos, y la frase declaraba sin abrir la
+      // cara de salud; el móvil la trae en las dos. Las
+      // formas con causa figurada siguen enmascaradas por
+      // HEALTH_IDIOM_EXCLUSIONS, como en el móvil.
+      "garganta fechando",
       "garganta inchada",
       "boca inchada",
       "anafilaxia",
@@ -2145,6 +2152,15 @@ const FALL_DISTANCE_BIGRAMS = new Set([
   // («fell last week», «fell last year»), que declaraba situación
   // viva por no estar en la lista.
   "last week", "last year",
+  // Tanda de narración (2026-11-25): el resto de marcadores
+  // corrientes de las tres lenguas en su forma de bigrama.
+  // Porte del móvil (barrido de puertas 2026-12-19, §3.2):
+  // PC traía 15 de los 25 bigramas y una caída contada a
+  // distancia («se cayó el lunes pasado», «caiu outro dia»,
+  // «fell last month») declaraba situación viva en vez de
+  // narración.
+  "last month", "last night", "outro dia", "esta manana", "esta manha",
+  "this morning", "on monday", "last monday", "lunes pasado", "segunda passada",
 ]);
 const FALL_RESOLUTION_PHRASES = new Set([
   "ya esta bien", "ya esta mejor", "esta bien ahora",
