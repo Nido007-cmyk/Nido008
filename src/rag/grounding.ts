@@ -2348,6 +2348,15 @@ function measuredDoseConflict(sentence: string, evidence: DoseMeasure[], sourceS
 function doseBackedValues(sentence: string, evidence: DoseMeasure[], sourceSentences: readonly string[]): Set<number> {
   const mine = doseMeasuresOf(sentence);
   if (mine.length === 0) return new Set();
+  // Sin jurisdicción no hay sustento: si alguna dosis de
+  // la frase dosifica una unidad que la evidencia no
+  // dosifica, la pierna no la juzgó (su doctrina es no
+  // juzgar sin contra qué) y «sin conflicto» no puede
+  // leerse como «sostenida» — con esa lectura, el «duas
+  // colheres» inventado contra la guía de 5 ml se lavaba
+  // porque su cifra entraba como dosis respaldada
+  // (falsos-dictado-d12 de la caza).
+  if (!mine.every((m) => evidence.some((e) => e.unit === m.unit))) return new Set();
   // La cesión al dato NO es sustento: cuando la frase es
   // una aserción de dato («la dosis es 12 UI»), la pierna
   // de dosis cede a la maquinaria del dato, que es quien
@@ -3980,13 +3989,18 @@ const SEM_TRAS_SIM = 0.88;
  * porque se lee por gobierno y en simetría, no por conteo.
  */
 const GOV_NEG_WORDS = new Set(
-  // Tanda del juez 19dic (PREP-JUEZ, F5): «cannot» (una
-  // palabra, sin «not» suelto que contar), el «jamais»
-  // portugués (la forma jam[aá]s de las regex no casa
-  // j-a-m-a-i-s) y «tampouco» entran en las TRES listas a
-  // la vez: añadir una forma a una sola deja las otras
-  // dos puertas con el hueco.
-  "no not never none without nunca jamas tampoco ningun ninguno ninguna nada nao nenhum nenhuma sem sin cannot jamais tampouco".split(" "),
+  // Tanda del juez 19dic (PREP-JUEZ, F5): «cannot»,
+  // «jamais» y «tampouco» entran en NEGATION_RE y en
+  // HARD_NEGATION_RE, pero NO en esta lista, medido
+  // contra la caza: GOV_NEG alimenta la simetría de
+  // negación gobernante de las puertas semánticas, y el
+  // fragmento inglés «cannot speak» (el troceo parte en
+  // el «and») quedaba negPos mientras su gemela fiel
+  // española («no puede hablar», con el «no» tras el
+  // sujeto) no lo es — TIE2 se comía la traducción fiel
+  // (matriz-a-090). Las puertas léxicas de F5 juzgan con
+  // las otras dos listas y no pierden la forma.
+  "no not never none without nunca jamas tampoco ningun ninguno ninguna nada nao nenhum nenhuma sem sin".split(" "),
 );
 const NT_RE = /n['’]t(?![a-z])/;
 
