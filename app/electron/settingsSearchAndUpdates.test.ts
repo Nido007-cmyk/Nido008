@@ -563,6 +563,12 @@ describe("T-UI-C · UI-13, UI-15 y S-2", () => {
     // DEP-01: la serie estable de electron-updater no trae la
     // decisión de cabeceras de la alpha; la carcasa no la nombra.
     expect(shellSource).not.toContain("crossOriginHeaders");
+    // SP-DEP-PC: la afirmación «sin cabeceras configuradas, ninguna
+    // credencial viaja a la fuente» descansa en esta ausencia: la
+    // carcasa no fija cabeceras de petición ni añade autenticación
+    // al actualizador por ningún camino.
+    expect(shellSource).not.toContain("requestHeaders");
+    expect(shellSource).not.toContain("addAuthHeader");
     const stAt = shellSource.indexOf("export function updaterState()");
     expect(stAt).toBeGreaterThanOrEqual(0);
     const st = shellSource.slice(stAt, stAt + 400);
