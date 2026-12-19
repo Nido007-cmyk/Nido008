@@ -1191,6 +1191,12 @@ export interface P2PStoredMessage {
   text: string;
   status: string;
   ts: number;
+  /**
+   * SP6: rowid de la fila, presente solo en las páginas de
+   * getConversation. Con `ts` forma el cursor compuesto para pedir
+   * la página anterior sin saltar mensajes del mismo milisegundo.
+   */
+  rowId?: number;
   /** N6: intentos de envío con espera de ACK (solo 'out'). */
   ackAttempts?: number;
   /** N6: causa interna del estado 'failed': timeout | identity_changed | user_cancelled. */
@@ -1250,12 +1256,17 @@ type P2PMessageRow = {
   id: string; dir: string; peer_pk: string; type: string; text: string; status: string; ts: number;
   ack_attempts?: number | null; failure_reason?: string | null; identity_change_cause?: string | null;
   ttl_sec?: number | null; ttl_v?: number | null; expires_at?: number | null;
+  /** Solo lo trae la consulta de conversación (SP6): el cursor compuesto. */
+  rowid?: number | null;
 };
 
 function rowToMessage(r: P2PMessageRow): P2PStoredMessage {
   return {
     id: r.id, dir: r.dir as "in" | "out", peerPk: r.peer_pk, type: r.type,
     text: r.text, status: r.status, ts: r.ts,
+    // SP6: el rowid viaja solo cuando la consulta lo pidió (la de
+    // conversación); es la mitad del cursor compuesto de paginación.
+    ...(typeof r.rowid === "number" ? { rowId: r.rowid } : {}),
     ackAttempts: r.ack_attempts ?? 0,
     failureReason: r.failure_reason ?? null,
     identityChangeCause: (r.identity_change_cause ?? null) as IdentityChangeCause | null,
@@ -1353,11 +1364,19 @@ export async function saveMessage(msg: {
  * instante (ts estrictamente menor); la superficie actual no
  * pagina todavía, el cursor queda en la firma para cuando lo pida.
  * Su gemela del móvil (ESC-M2) adopta esta misma forma.
+ *
+ * SP6 (segunda pasada): el cursor por ts solo saltaba los mensajes
+ * no enseñados de un grupo con el mismo ts si la frontera de página
+ * caía dentro del grupo. Con `beforeRowId` (el rowId del mensaje
+ * más antiguo de la página en mano, que la propia página trae) el
+ * cursor es compuesto, como el orden: (ts, rowid) estrictamente
+ * anterior. Sin beforeRowId, la forma por ts solo se conserva.
  */
 export async function getConversation(
   peerPkHex: string,
   limit = 200,
   beforeTs?: number,
+  beforeRowId?: number,
 ): Promise<P2PStoredMessage[]> {
   await migrate();
   // 0.1.46: un mensaje temporal vencido nunca se vuelve a mostrar.
@@ -1369,18 +1388,25 @@ export async function getConversation(
     return [];
   }
   const db = await getMemoryDb();
+  const cols = `rowid, ${P2P_MESSAGE_COLS}`;
   const rows =
     beforeTs === undefined
       ? await db.getAllAsync<P2PMessageRow>(
-          `SELECT ${P2P_MESSAGE_COLS} FROM p2p_messages ` +
+          `SELECT ${cols} FROM p2p_messages ` +
             "WHERE peer_pk = ? ORDER BY ts DESC, rowid DESC LIMIT ?",
           [pk, limit],
         )
-      : await db.getAllAsync<P2PMessageRow>(
-          `SELECT ${P2P_MESSAGE_COLS} FROM p2p_messages ` +
-            "WHERE peer_pk = ? AND ts < ? ORDER BY ts DESC, rowid DESC LIMIT ?",
-          [pk, beforeTs, limit],
-        );
+      : beforeRowId === undefined
+        ? await db.getAllAsync<P2PMessageRow>(
+            `SELECT ${cols} FROM p2p_messages ` +
+              "WHERE peer_pk = ? AND ts < ? ORDER BY ts DESC, rowid DESC LIMIT ?",
+            [pk, beforeTs, limit],
+          )
+        : await db.getAllAsync<P2PMessageRow>(
+            `SELECT ${cols} FROM p2p_messages ` +
+              "WHERE peer_pk = ? AND (ts < ? OR (ts = ? AND rowid < ?)) ORDER BY ts DESC, rowid DESC LIMIT ?",
+            [pk, beforeTs, beforeTs, beforeRowId, limit],
+          );
   const now = Date.now();
   return rows
     .map(rowToMessage)
