@@ -166,9 +166,9 @@ You can also build NIDO PC from source; see
 
 NIDO PC is in active development, version 0.1.8. The latest
 public alpha, v0.1.8-alpha, is published in Releases with its
-Windows installer; it follows v0.1.7-alpha, v0.1.6-alpha, v0.1.5-alpha, v0.1.4-alpha, v0.1.3-alpha, v0.1.2-alpha, v0.1.1-alpha and v0.1.0-alpha. The code in this repository is a snapshot
-of the development branch taken on 2026-12-16. Working
-today: the chat, the model catalog with its verified
+Windows installer; it follows v0.1.7-alpha, v0.1.6-alpha, v0.1.5-alpha, v0.1.4-alpha, v0.1.3-alpha, v0.1.2-alpha, v0.1.1-alpha and v0.1.0-alpha. The code in this repository is the development
+branch itself: it moves ahead of the latest public alpha
+between releases. Working today: the chat, the model catalog with its verified
 downloads, the encrypted memory, the calendar, contacts and
 reminders, calendar and contact import and export in .ics and
 .vcf, scheduled tasks, the document library, on-device voice
