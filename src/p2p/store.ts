@@ -1338,8 +1338,27 @@ export async function saveMessage(msg: {
   return inserted;
 }
 
-/** Conversación con un peer (entrantes + salientes), ordenada por fecha. */
-export async function getConversation(peerPkHex: string, limit = 200): Promise<P2PStoredMessage[]> {
+/**
+ * Conversación con un peer (entrantes + salientes): la página MÁS
+ * RECIENTE de hasta `limit` mensajes, devuelta en orden ascendente
+ * de fecha, que es el orden de pintado que la interfaz espera.
+ *
+ * ESC-P2 (escala, 19-dic): la consulta pedía «ORDER BY ts ASC
+ * LIMIT 200» y devolvía los 200 mensajes MÁS ANTIGUOS: pasados 200
+ * por conversación, los nuevos no aparecían nunca en la pantalla.
+ * La página se pide descendente (con el rowid como desempate, para
+ * que dos mensajes del mismo milisegundo no se crucen) y se
+ * invierte al devolverla. `beforeTs` es el cursor para paginar
+ * hacia atrás: devuelve la página inmediatamente anterior a ese
+ * instante (ts estrictamente menor); la superficie actual no
+ * pagina todavía, el cursor queda en la firma para cuando lo pida.
+ * Su gemela del móvil (ESC-M2) adopta esta misma forma.
+ */
+export async function getConversation(
+  peerPkHex: string,
+  limit = 200,
+  beforeTs?: number,
+): Promise<P2PStoredMessage[]> {
   await migrate();
   // 0.1.46: un mensaje temporal vencido nunca se vuelve a mostrar.
   await purgeExpiredIfDue();
@@ -1350,13 +1369,23 @@ export async function getConversation(peerPkHex: string, limit = 200): Promise<P
     return [];
   }
   const db = await getMemoryDb();
-  const rows = await db.getAllAsync<P2PMessageRow>(
-    `SELECT ${P2P_MESSAGE_COLS} FROM p2p_messages ` +
-      "WHERE peer_pk = ? ORDER BY ts ASC LIMIT ?",
-    [pk, limit],
-  );
+  const rows =
+    beforeTs === undefined
+      ? await db.getAllAsync<P2PMessageRow>(
+          `SELECT ${P2P_MESSAGE_COLS} FROM p2p_messages ` +
+            "WHERE peer_pk = ? ORDER BY ts DESC, rowid DESC LIMIT ?",
+          [pk, limit],
+        )
+      : await db.getAllAsync<P2PMessageRow>(
+          `SELECT ${P2P_MESSAGE_COLS} FROM p2p_messages ` +
+            "WHERE peer_pk = ? AND ts < ? ORDER BY ts DESC, rowid DESC LIMIT ?",
+          [pk, beforeTs, limit],
+        );
   const now = Date.now();
-  return rows.map(rowToMessage).filter((m) => !isExpired(m, now));
+  return rows
+    .map(rowToMessage)
+    .filter((m) => !isExpired(m, now))
+    .reverse();
 }
 
 /** Bandeja de entrada: mensajes recibidos no leídos. */
