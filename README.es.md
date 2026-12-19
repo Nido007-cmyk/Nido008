@@ -184,9 +184,9 @@ abajo.
 
 NIDO PC está en desarrollo activo, versión 0.1.8. La última
 alfa pública, v0.1.8-alpha, está publicada en Releases con su
-instalador de Windows; sigue a la v0.1.7-alpha, la v0.1.6-alpha, la v0.1.5-alpha, la v0.1.4-alpha, la v0.1.3-alpha, la v0.1.2-alpha, la v0.1.1-alpha y la v0.1.0-alpha. El código de este repositorio es una
-foto de la rama de desarrollo tomada el 2026-12-16. Hoy
-funciona: el chat, el catálogo de modelos con sus descargas
+instalador de Windows; sigue a la v0.1.7-alpha, la v0.1.6-alpha, la v0.1.5-alpha, la v0.1.4-alpha, la v0.1.3-alpha, la v0.1.2-alpha, la v0.1.1-alpha y la v0.1.0-alpha. El código de este repositorio es la propia
+rama de desarrollo: avanza por delante de la última alfa
+pública entre publicaciones. Hoy funciona: el chat, el catálogo de modelos con sus descargas
 verificadas, la memoria cifrada, el calendario, los
 contactos y los recordatorios, la importación y exportación
 de calendario y contactos en .ics y .vcf, las tareas
