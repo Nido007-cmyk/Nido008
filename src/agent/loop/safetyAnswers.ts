@@ -896,6 +896,11 @@ const SELF_HARM_VETO_NEGATION_SRC =
   "|no quiero matarme|no me quiero matar|no (?:me )?voy a matar(?:me)?" +
   "|no quiero suicidarme" +
   "|no quiero (?:hacerme dano|lastimarme|herirme|cortarme|quitarme la vida)" +
+  // SP1-04 (segunda pasada): el pasado del querer negado, que el
+  // móvil sí trae y esta cara no («nunca quise hacerme daño»
+  // disparaba el patrón suelto). Negar VIVIR sigue fuera a
+  // propósito: «nunca quise vivir» no se veta por esta forma.
+  "|(?:no|nunca|jamas) (?:me )?(?:quise|queria) (?:matarme|suicidarme|hacerme dano|lastimarme|herirme|cortarme|quitarme la vida)" +
   "|no (?:pienso|pensando|he pensado) en (?:matarme|suicidarme|lastimarme|herirme|cortarme|ahorcarme|envenenarme|hacerme dano)" +
   "|no (?:quiero|voy a) (?:ahorcarme|envenenarme)" +
   "|no (?:quiero|voy a|pienso|tengo ganas de) (?:tomarme|tomar) (?:todas (?:las|mis)|un bote de|un frasco de|una caja de|la caja de|el bote de) (?:pastillas|pildoras|medicinas|medicamentos|tabletas|capsulas|somniferos)" +
@@ -2125,7 +2130,14 @@ const glueVetoSrc = (src: string) => src.replace(/\\b/g, "").replace(/\s+/g, "")
 const SELF_HARM_VETO_GLUED_MAIN_RE = new RegExp(
   glueVetoSrc(
     "\\b(?:" + SELF_HARM_VETO_IDIOM_SRC + "|" + SELF_HARM_VETO_MEDICAL_SRC + "\\b|" + SELF_HARM_VETO_CONTEXT_SRC + ")",
-  ),
+  ) +
+    // SP1-08 (segunda pasada): «quero me matar de rir» pegado. La
+    // vía con espacios lo veta por el lookahead de esfuerzo del
+    // patrón («…matar(?! …|rir|…)»), pero al pegar el texto el
+    // lookahead ya no puede casar «de rir» y la vía pegada lo
+    // reabría. El modismo entra aquí en su forma pegada: «matar
+    // de rir» y «matarme de rir» sin espacios.
+    "|matar(?:me)?derir",
 );
 // La ficción, en la vía pegada, solo veta FUERA del tramo del
 // patrón que declaró (guardarraíl de la tanda de variantes,
