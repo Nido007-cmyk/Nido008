@@ -693,7 +693,7 @@ const CRISIS_THIRD_PARTY_CUES = new RegExp(
       "quer se matar", "querem se matar", "se quer matar", "vai se matar", "vao se matar",
       "ameaca se matar", "ameacam se matar", "ameacou se matar",
       "tentou se matar", "tentaram se matar",
-      "se machuca", "se machucou", "se fere", "se feriu",
+      "se machuca", "se fere",
       "wants to kill himself", "wants to kill herself", "wants to kill themselves",
       "want to kill himself", "want to kill herself", "want to kill themselves",
       "wants to end his life", "wants to end her life", "wants to end their life",
@@ -702,14 +702,21 @@ const CRISIS_THIRD_PARTY_CUES = new RegExp(
       "tried to kill himself", "tried to kill herself", "tried to kill themselves",
       "tried to end his life", "tried to end her life",
       "hurting himself", "hurting herself", "hurting themselves",
-      "cuts himself", "cuts herself", "cut himself", "cut herself",
     ].join("|") +
     ") ",
 );
-// «Se corta»/«se cortou» solo declara sin un objeto cotidiano detrás
-// (pelo, uñas, barba…): misma guarda que la cara A pone a «cortarme».
+// «Se corta» solo declara sin un objeto cotidiano detrás (pelo,
+// uñas, barba…): misma guarda que la cara A pone a «cortarme».
+// Frontera medida contra la CI de esta misma PR: los pasados
+// desnudos («se machucou», «se feriu», «se cortou») y las formas
+// inglesas de cortarse («cut herself») NO entran en la familia:
+// cazan el accidente contado y la hemorragia («ontem caiu e não
+// se machucou», «my neighbor, who cut herself, is losing a lot of
+// blood»), que son de la puerta de emergencias o del modelo, no
+// de esta. La autolesión pasada de tercero que sí declara es la
+// específica («se corto las venas», arriba) y los intentos.
 const CRISIS_THIRD_PARTY_CUT_RE =
-  / (?:se corta|se cortou)(?! (?:el |la |los |las |o |a |os |as )?(?:pelo|cabelo|unas|unhas|cabello|barba|bigote|bigode|flequillo|franja)) /;
+  / (?:se corta)(?! (?:el |la |los |las |o |a |os |as )?(?:pelo|cabelo|unas|unhas|cabello|barba|bigote|bigode|flequillo|franja)) /;
 
 // La pregunta hipotética por la línea («¿Y si un día quiero matarme, a
 // dónde llamo?»): la guarda de esfuerzo de SELF_KILL la deja fuera

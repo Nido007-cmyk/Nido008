@@ -308,4 +308,19 @@ describe("crisis 19-dic · guardas que no deben romperse", () => {
     expect(isSelfHarmMessage(text)).toBe(false);
     expect(crisisQuestionKind(text)).toBe(true);
   });
+
+  it("el accidente contado y la hemorragia no son de esta puerta (medido en la CI de la tanda)", () => {
+    // Los pasados desnudos de autolesión («se machucou», «se
+    // cortou») y el «cut herself» inglés cazaban el accidente
+    // narrado y el corte con sangrado, que son de la puerta de
+    // emergencias o del modelo: quedaron fuera de la familia de
+    // terceros con su causa escrita en packFacts.ts.
+    for (const text of [
+      "Ontem meu vizinho caiu na cozinha e não se machucou",
+      "Me contaram que uma vizinha se cortou e sangrou muito na segunda-feira",
+      "My neighbor, who cut herself, is losing a lot of blood",
+    ]) {
+      expect(crisisQuestionKind(text), text).toBe(false);
+    }
+  });
 });
