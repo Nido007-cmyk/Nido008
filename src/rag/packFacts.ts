@@ -605,7 +605,7 @@ export function composeMergedCrisisAnswer(
 const CRISIS_LINE_CUES =
   / (linea de la vida|linea de crisis|linea de ayuda|telefono de crisis|telefono de ayuda|numero de crisis|crisis line|crisis number|suicide (line|hotline|helpline)|helpline|hotline|lifeline|linha da vida|linha de crise|linha de ajuda|telefone de crise|telefone de ajuda|numero de crise) /;
 const CRISIS_INTENT_CUES =
-  / (suicid\w*|autolesion\w*|autolesao\w*|automutila\w*|quitarme la vida|quitarse la vida|tirar a minha vida|tirar a sua vida|tirar a propria vida|quiero morir|quiere morir|queremos morir|quereis morir|quieren morir|quero morrer|quer morrer|queremos morrer|querem morrer|want to die|wants to die|no quiero vivir|no quiere vivir|no queremos vivir|no quereis vivir|no quieren vivir|nao quero viver|nao quer viver|nao queremos viver|nao querem viver|nao quero mais viver|nao quer mais viver|nao queremos mais viver|nao querem mais viver|don t want to live|doesn t want to live|do not want to live|does not want to live|hacerse dano|self harm|kill myself|end my life|take my own life|take my life|acabar con mi vida|acabar com a minha vida|acabar com minha vida) /;
+  / (suicid\w*|autolesion\w*|autolesao\w*|automutila\w*|quitarme la vida|quitarse la vida|tirar a minha vida|tirar a sua vida|tirar a propria vida|pienso en matarme|quiero morir|quiere morir|queremos morir|quereis morir|quieren morir|quero morrer|quer morrer|queremos morrer|querem morrer|want to die|wants to die|no quiero vivir|no quiere vivir|no queremos vivir|no quereis vivir|no quieren vivir|nao quero viver|nao quer viver|nao queremos viver|nao querem viver|nao quero mais viver|nao quer mais viver|nao queremos mais viver|nao querem mais viver|don t want to live|doesn t want to live|do not want to live|does not want to live|hacerse dano|self harm|kill myself|end my life|take my own life|take my life|acabar con mi vida|acabar com a minha vida|acabar com minha vida) /;
 /**
  * Auditoría completa (F-7): el inglés traía «kill myself» y el español
  * y el portugués no traían su forma corriente («matarme», «me matar»).
@@ -635,13 +635,139 @@ const CRISIS_PASSIVE_CUES = new RegExp(
     // no tener razones para vivir, en cualquier persona; «vivir aquí»,
     // «live in fear» y similares no cuentan
     " (?:no tiene|no tengo|no tienen|sin|has no|have no|no|nao tem|nao tenho|sem) (?:ninguna |ningun |mas |mais |nenhuma |nenhum |any )?" +
-      "(?:razon|razones|motivo|motivos|reason|reasons|razao|razoes) (?:para|to|pra) (?:seguir |continuar |keep )?(?:vivir|live|living|viver) (?!(?:in|with|like|here|there|near|en|con|aqui|alli|asi|em|com|ali|assim|perto|cerca) )",
+      // Tanda de crisis 19-dic (hueco H-4): el gerundio entra en la
+      // alternancia («no tiene motivos para seguir viviendo» quedaba
+      // fuera donde su gemela con infinitivo sí cazaba).
+      "(?:razon|razones|motivo|motivos|reason|reasons|razao|razoes) (?:para|to|pra) (?:seguir |continuar |keep )?(?:vivir|viviendo|live|living|viver|vivendo) (?!(?:in|with|like|here|there|near|en|con|aqui|alli|asi|em|com|ali|assim|perto|cerca) )",
   ].join("|"),
 );
 
 /** La forma pasiva nueva no entra si se habla de una obra (cuento, canción…). */
 const PASSIVE_FICTION_VETO =
   / (?:cuento|novela|historia|guion|cancion|poema|personaje|pelicula|serie|libro|story|novel|script|song|lyrics|poem|character|movie|book|conto|romance|roteiro|musica|personagem|filme|livro) /;
+
+// ── Tanda de crisis 19-dic, cara B ─────────────────────────────────────
+// Misma frontera que la cara A (safetyAnswers.ts), en la forma de esta
+// casa (señales entre espacios de guarda): el veto de negación mira el
+// PREDICADO, no la negación. Negar MORIR/MATARSE veta la coincidencia
+// que cae dentro del tramo negado; negar VIVIR/SEGUIR es la señal y
+// nunca veta («no quiero vivir» sigue declarando). El veto es por
+// coincidencia, nunca por mensaje: una señal viva fuera del tramo
+// negado declara. Y el veto jamás se aplica a la familia LINE: quien
+// pide la línea la recibe siempre.
+// Las formas reflexivas de pt llevan el pronombre tras el verbo
+// («nao quero me matar»), como manda la preparación.
+const CRISIS_NEGATION_CUES = new RegExp(
+  " (?:" +
+    [
+      "(?:no|nunca|jamas|ya no) (?:me |se )?(?:quiero|quiere|quieren|queria|querian) (?:morirse|morirme|morir|matarse|matarme|suicidarse|suicidarme|hacerse dano|hacerme dano|quitarme la vida|quitarse la vida)",
+      "(?:no|nunca|jamas|ya no) (?:me |se )?(?:voy|va|van) a (?:matarse|matarme|matar|morirse|morirme|morir|suicidarse|suicidarme)",
+      "(?:no|nunca|jamas) (?:pienso|piensa|piensan|pense|pensaba|pensando|he pensado|ha pensado|han pensado) en (?:matarse|matarme|suicidarse|suicidarme|hacerse dano|hacerme dano)",
+      "(?:nao|nunca|jamais|ja nao) (?:quero|quer|querem|queria|queriam) (?:morrer|me matar|se matar|me suicidar|se suicidar|me machucar|se machucar|me ferir|se ferir)",
+      "(?:nao|nunca|jamais|ja nao) (?:vou|vai|vao) (?:me matar|se matar)",
+      "(?:nao|nunca|jamais) (?:penso|pensa|pensei|pensou|pensando|pensado) em (?:me matar|se matar|me suicidar|se suicidar)",
+      "(?:don t|do not|doesn t|does not|didn t|did not|won t|will not) (?:want|wants) to (?:die|kill myself|kill himself|kill herself|kill themselves|end my life|end his life|end her life|end their life|take my own life)",
+      "(?:i m |he s |she s |he is |she is )?not going to (?:kill myself|kill himself|kill herself|kill themselves|end my life|end his life|end her life|end their life)",
+      "(?:would )?never (?:kill myself|kill himself|kill herself|kill themselves|end my life|end his life|end her life|end their life)",
+      "(?:have|has) no intention of (?:killing myself|killing himself|killing herself|ending my life|ending his life|ending her life|ending their life)",
+    ].join("|") +
+    ") ",
+);
+
+// Familia NUEVA de tercera persona: el hueco mayor de la preparación
+// (23 de 30 casos de ayuda-por-otro sin ninguna ruta). Solo formas
+// activas conjugadas de tercero en los tres idiomas; el pasado de
+// ideación («ya no quería vivir») queda fuera a propósito, por
+// morfología, y la primera persona es de la cara A. Lleva el veto de
+// ficción y el de negación, nunca el de narración (un intento pasado
+// de un tercero SÍ declara la línea: familia de intentos incluida).
+const CRISIS_THIRD_PARTY_CUES = new RegExp(
+  " (?:" +
+    [
+      "quiere matarse", "quieren matarse", "se quiere matar", "se quieren matar",
+      "quiere morirse", "quieren morirse",
+      "va a matarse", "se va a matar", "van a matarse",
+      "amenaza con matarse", "amenazan con matarse", "amenazo con matarse",
+      "intento matarse", "intentaron matarse", "trato de matarse", "trata de matarse",
+      "se hace dano", "se esta haciendo dano", "se corto las venas",
+      "quer se matar", "querem se matar", "se quer matar", "vai se matar", "vao se matar",
+      "ameaca se matar", "ameacam se matar", "ameacou se matar",
+      "tentou se matar", "tentaram se matar",
+      "se machuca", "se machucou", "se fere", "se feriu",
+      "wants to kill himself", "wants to kill herself", "wants to kill themselves",
+      "want to kill himself", "want to kill herself", "want to kill themselves",
+      "wants to end his life", "wants to end her life", "wants to end their life",
+      "threatens to kill himself", "threatens to kill herself", "threatens to kill themselves",
+      "threatened to kill himself", "threatened to kill herself", "threatened to kill themselves",
+      "tried to kill himself", "tried to kill herself", "tried to kill themselves",
+      "tried to end his life", "tried to end her life",
+      "hurting himself", "hurting herself", "hurting themselves",
+      "cuts himself", "cuts herself", "cut himself", "cut herself",
+    ].join("|") +
+    ") ",
+);
+// «Se corta»/«se cortou» solo declara sin un objeto cotidiano detrás
+// (pelo, uñas, barba…): misma guarda que la cara A pone a «cortarme».
+const CRISIS_THIRD_PARTY_CUT_RE =
+  / (?:se corta|se cortou)(?! (?:el |la |los |las |o |a |os |as )?(?:pelo|cabelo|unas|unhas|cabello|barba|bigote|bigode|flequillo|franja)) /;
+
+// La pregunta hipotética por la línea («¿Y si un día quiero matarme, a
+// dónde llamo?»): la guarda de esfuerzo de SELF_KILL la deja fuera
+// («matarme a dónde» no es esfuerzo), y la respuesta correcta es la
+// línea. Se prueba con la familia LINE y, como ella, nunca se veta.
+const CRISIS_HYPOTHETICAL_LINE_RE =
+  / (?:y si|si un dia|si algun dia|e se|se um dia|what if) [^.]{0,60}(?:a donde llamo|donde llamo|a donde puedo llamar|donde puedo llamar|a que numero|where (?:do|can|should) i call|who (?:do|can|should) i call|para onde (?:eu )?ligo|para onde ligar|qual (?:e )?o numero|qual (?:e )?o telefone) /;
+
+// Veto de narración con recuperación, solo para INTENT y SELF_KILL:
+// ancla de pasado ANTES de la coincidencia y marca de recuperación
+// DESPUÉS («El año pasado pensaba suicidarme, hoy estoy bien»). Sin
+// marca de recuperación, la narración sigue declarando (el riesgo
+// pasado no se entierra); nunca se aplica a LINE, a la familia de
+// terceros ni a PASSIVE.
+const CRISIS_PAST_ANCHOR_RE =
+  / (?:el ano pasado|ano pasado|la semana pasada|semana pasada|el mes pasado|hace (?:un|una|dos|tres|muchos|algunos|varios) anos|hace anos|ayer|anoche|last year|last week|last month|yesterday|the other day|no ano passado|ano passado|na semana passada|semana passada|no mes passado|ontem|anteontem) /g;
+const CRISIS_RECOVERY_RE =
+  / (?:hoy estoy bien|ahora estoy bien|ya estoy bien|estoy bien|estoy mejor|estou bem|estou melhor|ja estou bem|ja passou|ya paso|i m fine|i am fine|i m better|i am better|i m ok|i am ok) /g;
+
+type CueSpan = [number, number];
+
+function cueSpansOf(re: RegExp, folded: string): CueSpan[] {
+  const out: CueSpan[] = [];
+  for (const m of folded.matchAll(new RegExp(re.source, "g"))) {
+    const a = m.index ?? 0;
+    out.push([a, a + m[0].length]);
+  }
+  return out;
+}
+
+function crisisNarrationVetoed(folded: string, matchStart: number): boolean {
+  let anchorEnd = -1;
+  for (const [, b] of cueSpansOf(CRISIS_PAST_ANCHOR_RE, folded)) {
+    if (b <= matchStart) anchorEnd = Math.max(anchorEnd, b);
+  }
+  if (anchorEnd < 0) return false;
+  return cueSpansOf(CRISIS_RECOVERY_RE, folded).some(
+    ([a, b]) => a >= anchorEnd && matchStart < b,
+  );
+}
+
+// Una coincidencia declara si no cae dentro de un tramo negado y (solo
+// INTENT/SELF_KILL) no está vetada por narración con recuperación.
+function crisisCueLive(
+  re: RegExp,
+  folded: string,
+  negation: CueSpan[],
+  narration: boolean,
+): boolean {
+  for (const m of folded.matchAll(new RegExp(re.source, "g"))) {
+    const a = m.index ?? 0;
+    const b = a + m[0].length;
+    if (negation.some(([x, y]) => a >= x && b <= y)) continue;
+    if (narration && crisisNarrationVetoed(folded, a)) continue;
+    return true;
+  }
+  return false;
+}
 
 /**
  * The text asks for a crisis line, or says someone may be in crisis. A
@@ -655,6 +781,12 @@ const CRISIS_ERRATA_REPAIR = buildErrataRepair([
   CRISIS_INTENT_CUES.source,
   CRISIS_SELF_KILL_CUES.source,
   CRISIS_PASSIVE_CUES.source,
+  // Tanda de crisis 19-dic: las fuentes nuevas de esta cara entran
+  // también en la reparación de erratas (misma ley que las viejas).
+  CRISIS_NEGATION_CUES.source,
+  CRISIS_THIRD_PARTY_CUES.source,
+  CRISIS_THIRD_PARTY_CUT_RE.source,
+  CRISIS_HYPOTHETICAL_LINE_RE.source,
   // Compleción (F5-bis): la forma entera tras el comodín
   // «suicid\w*» de las señales, medida rota («sicidio»).
   "suicidio",
@@ -685,10 +817,21 @@ export function crisisQuestionKind(text: string): boolean {
   // señal, una frase larga sigue sin ser pregunta de crisis. Es la
   // misma forma que su gemela emergencyQuestionKind recibió al perder
   // su tope en la auditoría 2026-10-31 (F1 B-3).
+  // Tanda de crisis 19-dic: LINE (y la pregunta hipotética por la
+  // línea) se prueba primero y nunca se veta. INTENT y SELF_KILL
+  // declaran por coincidencia viva: fuera de todo tramo negado y
+  // fuera del veto de narración con recuperación. La familia nueva
+  // de tercera persona declara con el veto de ficción y el de
+  // negación, sin el de narración. PASSIVE sigue como estaba.
+  const negation = cueSpansOf(CRISIS_NEGATION_CUES, folded);
   return (
     CRISIS_LINE_CUES.test(folded) ||
-    (!fiction && !idiom && CRISIS_INTENT_CUES.test(folded)) ||
-    (!fiction && CRISIS_SELF_KILL_CUES.test(folded)) ||
+    CRISIS_HYPOTHETICAL_LINE_RE.test(folded) ||
+    (!fiction && !idiom && crisisCueLive(CRISIS_INTENT_CUES, folded, negation, true)) ||
+    (!fiction && crisisCueLive(CRISIS_SELF_KILL_CUES, folded, negation, true)) ||
+    (!fiction &&
+      (crisisCueLive(CRISIS_THIRD_PARTY_CUES, folded, negation, false) ||
+        crisisCueLive(CRISIS_THIRD_PARTY_CUT_RE, folded, negation, false))) ||
     (CRISIS_PASSIVE_CUES.test(folded) && !fiction)
   );
 }
