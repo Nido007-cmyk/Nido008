@@ -61,7 +61,7 @@ Generated from the production dependencies in the
 
 - `graceful-fs` 4.2.12
 - `isexe` 4.0.0
-- `sax` 1.6.1
+- `sax` 1.8.1
 - `tar` 8.1.2
 - `tar` 8.1.7
 - `tar` 8.1.8
@@ -116,7 +116,6 @@ Generated from the production dependencies in the
 - `@napi-rs/canvas-win32-arm64-msvc` 1.2.1
 - `@napi-rs/canvas-win32-x64-msvc` 1.2.1
 - `@noble/curves` 2.5.0
-- `@noble/hashes` 2.4.0
 - `@noble/hashes` 2.5.0
 - `@noble/post-quantum` 0.8.0
 - `@node-llama-cpp/linux-arm64` 3.22.4
@@ -156,7 +155,7 @@ Generated from the production dependencies in the
 - `async-retry` 1.3.3
 - `better-sqlite3-multiple-ciphers` 13.2.0
 - `bmp-js` 0.1.0
-- `builder-util-runtime` 10.0.0-alpha.16
+- `builder-util-runtime` 9.7.1
 - `bytes` 3.1.2
 - `chalk` 5.6.2
 - `chmodrp` 1.0.2
@@ -172,7 +171,7 @@ Generated from the production dependencies in the
 - `cross-spawn` 7.1.2
 - `debug` 4.4.3
 - `deep-extend` 0.6.0
-- `electron-updater` 7.0.0-alpha.16
+- `electron-updater` 6.8.12
 - `emoji-regex` 10.6.0
 - `emoji-regex` 8.0.0
 - `env-var` 7.5.0
@@ -180,6 +179,7 @@ Generated from the production dependencies in the
 - `eventemitter3` 5.0.4
 - `filename-reserved-regex` 3.0.0
 - `filenamify` 6.0.0
+- `fs-extra` 10.1.0
 - `fs-extra` 11.4.1
 - `get-east-asian-width` 1.7.0
 - `ignore` 7.0.14
@@ -196,6 +196,7 @@ Generated from the production dependencies in the
 - `lifecycle-utils` 4.5.2
 - `lodash.debounce` 4.0.8
 - `lodash.escaperegexp` 4.1.2
+- `lodash.isequal` 4.5.0
 - `log-symbols` 7.0.1
 - `lowdb` 7.0.1
 - `mimic-function` 5.0.1

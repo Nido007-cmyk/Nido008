@@ -560,7 +560,9 @@ describe("T-UI-C · UI-13, UI-15 y S-2", () => {
     expect(chan).toContain('return {state: "no-update-source"}');
     expect(shellSource).toContain("autoUpdater.autoDownload = false;");
     expect(shellSource).toContain("autoUpdater.autoInstallOnAppQuit = false;");
-    expect(shellSource).toContain("autoUpdater.crossOriginHeaders = () => [];");
+    // DEP-01: la serie estable de electron-updater no trae la
+    // decisión de cabeceras de la alpha; la carcasa no la nombra.
+    expect(shellSource).not.toContain("crossOriginHeaders");
     const stAt = shellSource.indexOf("export function updaterState()");
     expect(stAt).toBeGreaterThanOrEqual(0);
     const st = shellSource.slice(stAt, stAt + 400);
