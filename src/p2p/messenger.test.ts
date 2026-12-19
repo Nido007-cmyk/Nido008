@@ -12,7 +12,6 @@ import {
   SecureStoreReadError,
   type SecureBackend,
 } from "../privacy/keyManager.js";
-import { generateIdentity, toHex } from "./crypto.js";
 import { resetP2PMem, type P2PMem } from "./p2pMemoryMock.js";
 
 /** La próxima lectura del backend falla (transitorio) y luego se recupera. */
