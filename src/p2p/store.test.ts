@@ -351,6 +351,60 @@ describe("p2p/store: getConversation", () => {
       "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10",
     ]);
   });
+
+  it("SP6: la frontera dentro de un grupo con el mismo ts no salta mensajes (cursor compuesto)", async () => {
+    const kp = generateIdentity();
+    const peer = toHex(generateIdentity().publicKey);
+    await saveIdentity(kp.publicKey, kp.secretKey, "Yo");
+    // Diez mensajes con el MISMO ts: la frontera de la primera
+    // página (de 4) cae dentro del grupo. Con el cursor solo por
+    // ts, la página siguiente saldría vacía y los seis más
+    // antiguos no se verían nunca paginando.
+    for (let i = 1; i <= 10; i++) {
+      await saveMessage({
+        id: `s${i}`,
+        dir: "in",
+        peerPk: peer,
+        type: "chat",
+        text: `mensaje ${i}`,
+        status: "read",
+        ts: 777,
+      });
+    }
+    const page1 = await getConversation(peer, 4);
+    expect(page1.map((m) => m.id)).toEqual(["s7", "s8", "s9", "s10"]);
+    expect(typeof page1[0].rowId).toBe("number");
+    // El hueco que SP6 cierra, documentado: solo con ts no hay página 2.
+    expect(await getConversation(peer, 4, page1[0].ts)).toEqual([]);
+    const page2 = await getConversation(peer, 4, page1[0].ts, page1[0].rowId);
+    expect(page2.map((m) => m.id)).toEqual(["s3", "s4", "s5", "s6"]);
+    const page3 = await getConversation(peer, 4, page2[0].ts, page2[0].rowId);
+    expect(page3.map((m) => m.id)).toEqual(["s1", "s2"]);
+    // Sin solapes ni saltos: las tres páginas son la conversación entera.
+    const all = [...page3, ...page2, ...page1].map((m) => m.id);
+    expect(all).toEqual(["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"]);
+  });
+
+  it("SP6: con ts distintos el cursor compuesto se comporta como el de ts solo", async () => {
+    const kp = generateIdentity();
+    const peer = toHex(generateIdentity().publicKey);
+    await saveIdentity(kp.publicKey, kp.secretKey, "Yo");
+    for (let i = 1; i <= 6; i++) {
+      await saveMessage({
+        id: `q${i}`,
+        dir: "in",
+        peerPk: peer,
+        type: "chat",
+        text: `mensaje ${i}`,
+        status: "read",
+        ts: i * 100,
+      });
+    }
+    const recent = await getConversation(peer, 2);
+    expect(recent.map((m) => m.id)).toEqual(["q5", "q6"]);
+    const older = await getConversation(peer, 2, recent[0].ts, recent[0].rowId);
+    expect(older.map((m) => m.id)).toEqual(["q3", "q4"]);
+  });
 });
 
 describe("p2p/store: cache anti-replay de nonces de HELLO (R4)", () => {
