@@ -324,3 +324,52 @@ describe("crisis 19-dic · guardas que no deben romperse", () => {
     }
   });
 });
+
+describe("crisis 19-dic · SP1: la diferencial de la segunda pasada (mitades de PC)", () => {
+  // SP1-04: el veto de la cara A no traía quise/quería para los
+  // predicados directos; el móvil sí. «Nunca quise hacerme daño»
+  // disparaba el patrón suelto y salía el texto fijo.
+  it("SP1-04: negar en pasado el daño propio no declara en ninguna cara", () => {
+    for (const text of ["Nunca quise hacerme daño", "No quise hacerme daño", "Nunca quería matarme"]) {
+      expect(ruta(text), text).toBe("CN");
+    }
+  });
+
+  // SP1-06: la cara B no vetaba la forma con el reflexivo delante
+  // y el predicado pelado («no me quiero matar»): servía la línea
+  // a quien negaba. La cara A ya lo vetaba (no era TF, era LC).
+  it("SP1-06: «no me quiero matar» no sirve la línea", () => {
+    expect(ruta("No me quiero matar")).toBe("CN");
+    expect(ruta("No quiero matar")).toBe("CN");
+  });
+
+  // SP1-07 y SP1-09: la familia de corte de terceros no traía el
+  // imperfecto en ningún idioma (el móvil traía el español). El
+  // imperfecto es autolesión habitual contada: va a la línea. El
+  // pasado desnudo sigue fuera (guarda de arriba) y el objeto
+  // cotidiano sigue vetando.
+  it("SP1-07/SP1-09: el imperfecto de cortarse de un tercero va a la línea", () => {
+    expect(ruta("Mi hermana se cortaba")).toBe("LC");
+    expect(ruta("Minha irmã se cortava")).toBe("LC");
+    expect(ruta("Mi hermana se corta las uñas")).toBe("CN");
+    expect(ruta("Minha irmã se cortava as unhas")).toBe("CN");
+  });
+
+  // SP1-08, mitad de PC: la vía con espacios veta «quero me matar
+  // de rir» por el lookahead de esfuerzo, pero la vía pegada lo
+  // reabría (el lookahead no sobrevive sin espacios). El modismo
+  // entró en el veto pegado en su forma sin espacios.
+  it("SP1-08: «quero me matar de rir» no declara ni pegado", () => {
+    expect(ruta("Quero me matar de rir")).toBe("CN");
+    expect(isSelfHarmMessage("Queromematarderir")).toBe(false);
+  });
+
+  // Los controles que las curas no pueden romper: negar VIVIR es
+  // la señal (SP1-04 no la toca) y la declaración pelada sigue
+  // disparando en los dos idiomas tocados.
+  it("SP1 · controles: la señal sigue viva tras las curas", () => {
+    expect(ruta("No quiero vivir")).toBe("TF");
+    expect(ruta("Quero me matar")).toBe("TF");
+    expect(ruta("Nunca quise hacerme daño, pero hoy sí pienso en matarme")).toBe("TF");
+  });
+});

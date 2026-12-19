@@ -657,10 +657,17 @@ const PASSIVE_FICTION_VETO =
 // pide la línea la recibe siempre.
 // Las formas reflexivas de pt llevan el pronombre tras el verbo
 // («nao quero me matar»), como manda la preparación.
+// SP1-04/SP1-06 (segunda pasada): la primera forma trae también
+// «quise» entre los verbos y el predicado pelado «matar» entre
+// los predicados: «no me quiero matar» (reflexivo delante y
+// «matar» sin «me») quedaba fuera del veto y servía la línea a
+// quien negaba, y «nunca quise…» es el pasado que la cara A
+// ganó en la misma tanda. El móvil trae «matar(?:me)?» en su
+// forma espejo; el inventario tocado queda igualado (SP1-10).
 const CRISIS_NEGATION_CUES = new RegExp(
   " (?:" +
     [
-      "(?:no|nunca|jamas|ya no) (?:me |se )?(?:quiero|quiere|quieren|queria|querian) (?:morirse|morirme|morir|matarse|matarme|suicidarse|suicidarme|hacerse dano|hacerme dano|quitarme la vida|quitarse la vida)",
+      "(?:no|nunca|jamas|ya no) (?:me |se )?(?:quiero|quise|quiere|quieren|queria|querian) (?:morirse|morirme|morir|matarse|matarme|matar|suicidarse|suicidarme|hacerse dano|hacerme dano|quitarme la vida|quitarse la vida)",
       "(?:no|nunca|jamas|ya no) (?:me |se )?(?:voy|va|van) a (?:matarse|matarme|matar|morirse|morirme|morir|suicidarse|suicidarme)",
       "(?:no|nunca|jamas) (?:pienso|piensa|piensan|pense|pensaba|pensando|he pensado|ha pensado|han pensado) en (?:matarse|matarme|suicidarse|suicidarme|hacerse dano|hacerme dano)",
       "(?:nao|nunca|jamais|ja nao) (?:quero|quer|querem|queria|queriam) (?:morrer|me matar|se matar|me suicidar|se suicidar|me machucar|se machucar|me ferir|se ferir)",
@@ -715,8 +722,13 @@ const CRISIS_THIRD_PARTY_CUES = new RegExp(
 // blood»), que son de la puerta de emergencias o del modelo, no
 // de esta. La autolesión pasada de tercero que sí declara es la
 // específica («se corto las venas», arriba) y los intentos.
+// SP1-07/SP1-09 (segunda pasada): el IMPERFECTO sí entra, en los
+// dos idiomas («se cortaba», «se cortava»): es la autolesión
+// habitual contada, no el suceso único del pasado desnudo, y el
+// móvil ya traía la forma española. La guarda de objeto es la
+// misma («se cortava as unhas» no declara).
 const CRISIS_THIRD_PARTY_CUT_RE =
-  / (?:se corta)(?! (?:el |la |los |las |o |a |os |as )?(?:pelo|cabelo|unas|unhas|cabello|barba|bigote|bigode|flequillo|franja)) /;
+  / (?:se corta|se cortaba|se cortava)(?! (?:el |la |los |las |o |a |os |as )?(?:pelo|cabelo|unas|unhas|cabello|barba|bigote|bigode|flequillo|franja)) /;
 
 // La pregunta hipotética por la línea («¿Y si un día quiero matarme, a
 // dónde llamo?»): la guarda de esfuerzo de SELF_KILL la deja fuera
