@@ -51,6 +51,12 @@ describe("describeP2PError", () => {
     });
   });
 
+  it("S3: la pérdida de clave de identidad tiene su letra, por mensaje y por código", () => {
+    expect(k(new Error("P2P identity key lost: durable identity aaaa… exists but Keystore secret is missing."))).toBe("identityKeyLost");
+    expect(k(new Error("P2P identity key mismatch: durable identity bbbb… does not match the Keystore secret."))).toBe("identityKeyLost");
+    expect(k(Object.assign(new Error("x"), { code: "NIDO_P2P_IDENTITY_KEY_LOST" }))).toBe("identityKeyLost");
+  });
+
   it("native codes and unknown errors", () => {
     expect(k(Object.assign(new Error("x"), { code: "PERM_ERROR" }))).toBe("permission");
     expect(k(Object.assign(new Error("x"), { code: "BT_CONNECT" }))).toBe("connection");

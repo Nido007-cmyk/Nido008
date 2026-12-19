@@ -13,6 +13,8 @@ import {
   type SecureBackend,
 } from "../privacy/keyManager.js";
 import { resetP2PMem, type P2PMem } from "./p2pMemoryMock.js";
+import { P2P_SK_ALIAS } from "../privacy/keyManager.js";
+import { P2PIdentityKeyLossError, getOutboundMessage } from "./store.js";
 
 /** La próxima lectura del backend falla (transitorio) y luego se recupera. */
 function failNextRead(inner: SecureBackend): SecureBackend {
@@ -342,6 +344,58 @@ describe("NidoMessenger", () => {
     const chatOld2 = makeEnvelope("chat", "old-2", peerId.publicKey, myPk, { text: "vieja" });
     const out3 = await m.handleFrame(peerPk, peerSession1.pack(chatOld2));
     expect(out3).toBeNull();
+  });
+});
+
+describe("S3: recoverP2PIdentityAfterKeyLoss — la ruta que la app de PC cablea", () => {
+  /** Deja al mensajero en el escenario exacto de S3: identidad durable sin su secreto. */
+  async function keyLostMessenger() {
+    const backend = createMemorySecureBackend();
+    setTestSecureBackend(backend);
+    const m = new NidoMessenger();
+    const before = await m.ensureIdentity("Mi NIDO");
+    await backend.deleteItemAsync(P2P_SK_ALIAS);
+    const err = await m.ensureIdentity("Mi NIDO").catch((e) => e);
+    expect(err).toBeInstanceOf(P2PIdentityKeyLossError);
+    return { m, before };
+  }
+
+  it("sin confirmación explícita lanza y no toca nada", async () => {
+    const { m, before } = await keyLostMessenger();
+    await expect(m.recoverP2PIdentityAfterKeyLoss(false)).rejects.toThrow(/confirmación explícita/);
+    expect(mem.identityArchive).toHaveLength(0);
+    expect(mem.identity[0]?.pk_hex).toBe(before.pkHex);
+    // La identidad sigue perdida, no regenerada en silencio.
+    await expect(m.ensureIdentity("Mi NIDO")).rejects.toBeInstanceOf(P2PIdentityKeyLossError);
+  });
+
+  it("confirmada: archiva la vieja con su traza, crea una nueva usable y falla el outbox", async () => {
+    // Primero, con la identidad sana: un contacto y un mensaje en cola.
+    // Después se pierde la clave, que es cuando la recuperación entra.
+    const backend = createMemorySecureBackend();
+    setTestSecureBackend(backend);
+    const m = new NidoMessenger();
+    const before = await m.ensureIdentity("Mi NIDO");
+    const other = generateIdentity();
+    const otherSign = generateSigningKeypair();
+    await m.pairWith(encodePairingPayload("Beto", other.publicKey, otherSign.publicKey));
+    const sent = await m.sendChat("Beto", "hola");
+    expect(sent.queued).toBe(true);
+    await backend.deleteItemAsync(P2P_SK_ALIAS);
+    await expect(m.ensureIdentity("Mi NIDO")).rejects.toBeInstanceOf(P2PIdentityKeyLossError);
+
+    const r = await m.recoverP2PIdentityAfterKeyLoss(true);
+    expect(r.oldPkHex).toBe(before.pkHex);
+    expect(r.newPkHex).not.toBe(before.pkHex);
+    expect(r.failedOutbox).toBe(1);
+    expect(mem.identityArchive).toHaveLength(1);
+    expect(mem.identityArchive[0]).toMatchObject({ pk_hex: before.pkHex, reason: "p2p-identity-keystore-key-loss" });
+    const queued = await getOutboundMessage(sent.id);
+    expect(queued?.status).toBe("failed");
+    // La identidad nueva es usable: estable entre llamadas y con código.
+    const now = await m.ensureIdentity("Mi NIDO");
+    expect(now.pkHex).toBe(r.newPkHex);
+    await expect(m.myPairingCode()).resolves.toContain("NIDO");
   });
 });
 

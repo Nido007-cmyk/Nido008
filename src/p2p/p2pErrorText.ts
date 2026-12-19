@@ -37,6 +37,11 @@ const codeOf = (e: unknown): string => {
 /** Ordered: first match wins (specific before generic). */
 const RULES: Array<{ re: RegExp; key: string; group?: string }> = [
   { re: /Primero crea tu identidad NIDO/i, key: "noIdentity" },
+  // S3: la identidad durable perdió su clave (o la pareja no casa tras
+  // restaurar un respaldo de otro aparato). La letra manda a la tarjeta
+  // de recuperación de la sección NIDO; nunca a «crea tu identidad»,
+  // que es lo que el fork silencioso hacía parecer.
+  { re: /P2P identity key (lost|mismatch)/i, key: "identityKeyLost" },
   // 0.1.55 (P-04): no se llamó para no revelar la identidad.
   { re: /^Saludo privado: no pude comprobar/, key: "privateCheckFailed" },
   { re: /^Solo saludo privado: este contacto usa un NIDO antiguo/, key: "privateOnlyOldContact" },
@@ -67,6 +72,7 @@ const RULES: Array<{ re: RegExp; key: string; group?: string }> = [
 ];
 
 const CODE_RULES: Record<string, string> = {
+  NIDO_P2P_IDENTITY_KEY_LOST: "identityKeyLost",
   PERM_ERROR: "permission",
   BT_CONNECT: "connection",
   BT_SEND: "connection",

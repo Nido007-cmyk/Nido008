@@ -818,6 +818,7 @@ export interface NidoBridge {
   p2pBlock(pkHex: string, blocked: boolean): Promise<{ ok: boolean; reason?: string; error?: string }>;
   p2pDelete(pkHex: string): Promise<{ ok: boolean; reason?: string; error?: string }>;
   p2pReport(pkHex: string): Promise<{ ok: boolean; reason?: string; error?: string; already?: boolean }>;
+  p2pRecoverIdentity(confirmed: boolean): Promise<NidoPanelState>;
   onP2PEvent(cb: (payload: unknown) => void): () => void;
   linkPending(args: { afterSeq: number }): Promise<{
     ok: boolean;

@@ -1770,7 +1770,8 @@
       "privateCheckFailed": "I couldn't check whether this contact supports the private hello, so I didn't call and your identity never left this computer. Please try again.",
       "privateOnlyOldContact": "\"Private hello only\" is on and this contact uses an old NIDO that doesn't support it, so I didn't call. Ask them to update, or turn the option off in Settings → Security.",
       "privateOnlyNoTarget": "\"Private hello only\" is on: you can only call your contacts, from the contacts list.",
-      "privateOnlyPlainHello": "A call with a plain hello was refused (\"Private hello only\" is on)."
+      "privateOnlyPlainHello": "A call with a plain hello was refused (\"Private hello only\" is on).",
+      "identityKeyLost": "This NIDO's identity key is missing on this computer, so Messages is paused. You can start over with a new identity from the NIDO section."
     },
     "back": "‹ Back",
     "online": "within reach",
@@ -1890,7 +1891,15 @@
     "delete": "Delete",
     "notifyTitle": "NIDO",
     "notifyBody": "You have a new NIDO message.",
-    "fingerprintLabel": "Your fingerprint:"
+    "fingerprintLabel": "Your fingerprint:",
+    "keyLostTitle": "This NIDO lost its identity key",
+    "keyLostBody": "The identity saved on this computer no longer has its secret key here (for example, after restoring a backup from another device). NIDO never creates a replacement in silence. If you start over, the old identity stays archived on this computer, a new one is created, and your contacts will not recognize this NIDO: you will need to pair with each of them again.",
+    "keyLostStart": "Start over with a new identity",
+    "keyLostConfirmTitle": "Create a new identity?",
+    "keyLostConfirmBody": "Your contacts will see a different NIDO and pairing starts from zero. This cannot be undone.",
+    "keyLostConfirm": "Yes, create the new identity",
+    "keyLostDone": "New identity created. Pair with your contacts again so they recognize this NIDO.",
+    "keyLostFailed": "The new identity could not be created: {{error}}"
   },
   "reportMail": {
     "answer": {

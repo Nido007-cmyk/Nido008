@@ -1770,7 +1770,8 @@
       "privateCheckFailed": "No pude comprobar si este contacto admite el saludo privado, así que no llamé y tu identidad no salió de este equipo. Inténtalo de nuevo.",
       "privateOnlyOldContact": "Tienes activado «Solo saludo privado» y este contacto usa un NIDO antiguo que no lo admite, así que no llamé. Pídele que actualice o apaga la opción en Ajustes → Seguridad.",
       "privateOnlyNoTarget": "Tienes activado «Solo saludo privado»: solo se puede llamar a tus contactos, desde la lista de contactos.",
-      "privateOnlyPlainHello": "Se rechazó una llamada con saludo en claro (tienes activado «Solo saludo privado»)."
+      "privateOnlyPlainHello": "Se rechazó una llamada con saludo en claro (tienes activado «Solo saludo privado»).",
+      "identityKeyLost": "Falta la clave de identidad de este NIDO en este equipo, así que Mensajes está en pausa. Puedes empezar de nuevo con una identidad nueva desde la sección NIDO."
     },
     "back": "‹ Atrás",
     "online": "al alcance",
@@ -1890,7 +1891,15 @@
     "delete": "Eliminar",
     "notifyTitle": "NIDO",
     "notifyBody": "Tienes un mensaje NIDO nuevo.",
-    "fingerprintLabel": "Tu huella:"
+    "fingerprintLabel": "Tu huella:",
+    "keyLostTitle": "Este NIDO perdió su clave de identidad",
+    "keyLostBody": "La identidad guardada en este equipo ya no tiene aquí su clave secreta (por ejemplo, tras restaurar un respaldo de otro aparato). NIDO nunca crea un reemplazo en silencio. Si empiezas de nuevo, la identidad vieja queda archivada en este equipo, se crea una nueva y tus contactos no reconocerán este NIDO: tendrás que emparejarte otra vez con cada uno.",
+    "keyLostStart": "Empezar de nuevo con una identidad nueva",
+    "keyLostConfirmTitle": "¿Crear una identidad nueva?",
+    "keyLostConfirmBody": "Tus contactos verán un NIDO distinto y el emparejamiento empieza de cero. Esto no se puede deshacer.",
+    "keyLostConfirm": "Sí, crear la identidad nueva",
+    "keyLostDone": "Identidad nueva creada. Vuelve a emparejarte con tus contactos para que reconozcan este NIDO.",
+    "keyLostFailed": "No se pudo crear la identidad nueva: {{error}}"
   },
   "reportMail": {
     "answer": {

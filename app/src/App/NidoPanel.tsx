@@ -55,6 +55,8 @@ export interface NidoPanelState {
   linking?: boolean;
   linkError?: string | null;
   notice?: string | null;
+  /** S3: la identidad durable perdió su clave; el panel enseña la recuperación. */
+  identityKeyLost?: boolean;
   identity?: { fingerprint: string; code: string } | null;
   contacts?: NidoContactRow[];
   nearby?: string[];
@@ -95,6 +97,7 @@ export interface NidoPanelBridge {
   p2pBlock(pkHex: string, blocked: boolean): Promise<Reply>;
   p2pDelete(pkHex: string): Promise<Reply>;
   p2pReport(pkHex: string): Promise<Reply & { already?: boolean }>;
+  p2pRecoverIdentity(confirmed: boolean): Promise<NidoPanelState | Reply>;
   onP2PEvent(cb: (payload: unknown) => void): () => void;
   copyText(text: string): Promise<unknown>;
 }
@@ -162,6 +165,8 @@ export function NidoPanel({ strings, bridge }: { strings: Strings; bridge: NidoP
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [newName, setNewName] = useState("");
   const [pending, setPending] = useState<Pending>(null);
+  /** S3: la tarjeta de recuperación pide su confirmación en dos pasos. */
+  const [confirmingKeyLost, setConfirmingKeyLost] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [messages, setMessages] = useState<NidoChatRow[]>([]);
   const [draft, setDraft] = useState("");
@@ -300,6 +305,49 @@ export function NidoPanel({ strings, bridge }: { strings: Strings; bridge: NidoP
               })
             }
           />
+          {notice ? (
+            <p role="status" className="notice-row">
+              {notice.icon ? <Icon name={notice.icon} size={16} /> : null}
+              <span>{notice.text}</span>
+            </p>
+          ) : null}
+        </div>
+      </Shell>
+    );
+  }
+
+  if (st && st.identityKeyLost) {
+    return (
+      <Shell title={P("title")}>
+        <div className="card">
+          <h3>{P("keyLostTitle")}</h3>
+          <p>{P("keyLostBody")}</p>
+          {confirmingKeyLost ? (
+            <>
+              <h4>{P("keyLostConfirmTitle")}</h4>
+              <p>{P("keyLostConfirmBody")}</p>
+              <Button
+                label={P("keyLostConfirm")}
+                icon="warning"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const r = await bridge.p2pRecoverIdentity(true).catch(() => null);
+                    if (r && (r as NidoPanelState).ok && !(r as NidoPanelState).identityKeyLost) {
+                      setConfirmingKeyLost(false);
+                      adopt(r);
+                      setNotice(P("keyLostDone"), "check");
+                    } else {
+                      setNotice(fill(P("keyLostFailed"), { error: (r as Reply | null)?.error ?? "?" }));
+                    }
+                  })
+                }
+              />
+              <Button label={C("cancel")} variant="secondary" disabled={busy} onClick={() => setConfirmingKeyLost(false)} />
+            </>
+          ) : (
+            <Button label={P("keyLostStart")} icon="warning" disabled={busy} onClick={() => setConfirmingKeyLost(true)} />
+          )}
           {notice ? (
             <p role="status" className="notice-row">
               {notice.icon ? <Icon name={notice.icon} size={16} /> : null}

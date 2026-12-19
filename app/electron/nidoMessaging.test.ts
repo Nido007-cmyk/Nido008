@@ -5,6 +5,7 @@
  * de lo que llega del renderizador.
  */
 import { describe, it, expect, vi } from "vitest";
+import { P2PIdentityKeyLossError } from "../../src/p2p/store.ts";
 import {
   createNidoMessaging,
   NIDO_P2P_CHANNELS,
@@ -41,6 +42,7 @@ function fakeMessenger() {
     ensureIdentity: vi.fn(async () => ({ fingerprint: "MIA-HUELLA" })),
     myPairingCode: vi.fn(async () => "NIDO1:codigo"),
     pairWith: vi.fn(async (): Promise<unknown> => ({ pkHex: PK_B, name: "Beto" })),
+    recoverP2PIdentityAfterKeyLoss: vi.fn(async () => ({ oldPkHex: PK_A, newPkHex: PK_B, failedOutbox: 0 })),
     setContactVerified: vi.fn(async () => true),
     markConversationSeen: vi.fn(async () => 1),
     sendChat: vi.fn(async () => ({ id: "m1", queued: true })),
@@ -112,11 +114,65 @@ function harness(opts: { unlocked?: boolean; terms?: boolean } = {}) {
   };
 }
 
+describe("nidoMessaging · S3: la foto y la recuperación tras perder la clave", () => {
+  function keyLossError(): Error {
+    return new P2PIdentityKeyLossError("nido_p2p_sk", PK_A, "P2P identity key lost: durable identity exists but the secret is missing.");
+  }
+
+  it("state() no rechaza: sirve identityKeyLost y el panel puede ofrecer la salida", async () => {
+    const h = harness();
+    h.m.ensureIdentity.mockRejectedValue(keyLossError());
+    const st = (await h.call("nido:p2p-state")) as { identityKeyLost: boolean; identity: unknown; contacts: unknown[] };
+    expect(st.identityKeyLost).toBe(true);
+    expect(st.identity).toBeNull();
+    expect(st.contacts).toEqual([]);
+    expect(h.m.contacts).not.toHaveBeenCalled();
+  });
+
+  it("sin pérdida, la foto sigue trayendo identidad y contactos (identityKeyLost en falso)", async () => {
+    const h = harness();
+    const st = (await h.call("nido:p2p-state")) as { identityKeyLost: boolean; identity: unknown };
+    expect(st.identityKeyLost).toBe(false);
+    expect(st.identity).not.toBeNull();
+  });
+
+  it("un error que no es pérdida de clave sigue propagándose desde state()", async () => {
+    const h = harness();
+    h.m.ensureIdentity.mockRejectedValue(new Error("otra cosa"));
+    await expect(h.call("nido:p2p-state")).rejects.toThrow("otra cosa");
+  });
+
+  it("el canal de recuperación sin confirmación no llama al núcleo", async () => {
+    const h = harness();
+    expect(await h.call("nido:p2p-recover-identity", {})).toMatchObject({ ok: false, reason: "confirmation-required" });
+    expect(await h.call("nido:p2p-recover-identity", { confirmed: false })).toMatchObject({ ok: false, reason: "confirmation-required" });
+    expect(h.m.recoverP2PIdentityAfterKeyLoss).not.toHaveBeenCalled();
+  });
+
+  it("confirmada, la recuperación llama al núcleo con true y devuelve la foto nueva", async () => {
+    const h = harness();
+    const st = (await h.call("nido:p2p-recover-identity", { confirmed: true })) as { identityKeyLost: boolean; identity: unknown };
+    expect(h.m.recoverP2PIdentityAfterKeyLoss).toHaveBeenCalledWith(true);
+    expect(st.identityKeyLost).toBe(false);
+    expect(st.identity).not.toBeNull();
+    expect(h.events).toContainEqual({ kind: "changed" });
+  });
+
+  it("si el núcleo falla, el canal devuelve el error con la letra de la casa", async () => {
+    const h = harness();
+    h.m.recoverP2PIdentityAfterKeyLoss.mockRejectedValue(keyLossError());
+    const r = (await h.call("nido:p2p-recover-identity", { confirmed: true })) as { ok: boolean; reason: string; error: string };
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe("error");
+    expect(r.error).toContain("nido.errors.identityKeyLost");
+  });
+});
+
 describe("nidoMessaging · canales", () => {
-  it("registra los doce canales y solo dos son de silencio", () => {
+  it("registra los trece canales y solo dos son de silencio", () => {
     const h = harness();
     expect([...h.handlers.keys()].sort()).toEqual([...NIDO_P2P_CHANNELS].sort());
-    expect(NIDO_P2P_CHANNELS).toHaveLength(12);
+    expect(NIDO_P2P_CHANNELS).toHaveLength(13);
     expect([...NIDO_P2P_QUIET_CHANNELS].sort()).toEqual(["nido:p2p-conversation", "nido:p2p-state"]);
     // services.ts envía el evento con este literal (lo lee el censo de canales).
     expect(NIDO_P2P_EVENT).toBe("nido:p2p-event");
@@ -128,7 +184,7 @@ describe("nidoMessaging · canales", () => {
     expect(st.unlocked).toBe(false);
     expect(st.identity).toBeNull();
     expect(h.m.ensureIdentity).not.toHaveBeenCalled();
-    for (const ch of ["nido:p2p-pair", "nido:p2p-send", "nido:p2p-connect", "nido:p2p-block", "nido:p2p-delete", "nido:p2p-report"]) {
+    for (const ch of ["nido:p2p-pair", "nido:p2p-send", "nido:p2p-connect", "nido:p2p-block", "nido:p2p-delete", "nido:p2p-report", "nido:p2p-recover-identity"]) {
       expect(await h.call(ch, { code: "x", pkHex: PK_A, alias: "LAN:10.0.0.2:4242" })).toMatchObject({
         ok: false,
         reason: "locked",

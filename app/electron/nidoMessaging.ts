@@ -26,6 +26,7 @@
  */
 
 import type { P2PContact, P2PStoredMessage } from "../../src/p2p/store.js";
+import { P2PIdentityKeyLossError } from "../../src/p2p/store.js";
 import type { NidoMessenger } from "../../src/p2p/messenger.js";
 import { describeP2PError } from "../../src/p2p/p2pErrorText.js";
 import { buildPeerReportMailto } from "../../src/p2p/reportPeer.js";
@@ -43,6 +44,7 @@ export const NIDO_P2P_CHANNELS = [
   "nido:p2p-block",
   "nido:p2p-delete",
   "nido:p2p-report",
+  "nido:p2p-recover-identity",
 ] as const;
 
 /** Lecturas sin gesto detrás: no rearman el bloqueo por inactividad. */
@@ -126,6 +128,14 @@ export interface NidoStateDto {
   linking: boolean;
   linkError: string | null;
   notice: string | null;
+  /**
+   * S3 en la capa de la app: la identidad durable existe pero su clave
+   * se perdió (o la pareja no casa tras restaurar un respaldo de otro
+   * aparato). El panel enseña la tarjeta de recuperación en vez de la
+   * sección muerta; sin esto, state() rechazaba y el panel tragaba el
+   * rechazo para siempre.
+   */
+  identityKeyLost: boolean;
   identity: { fingerprint: string; code: string } | null;
   contacts: NidoContactDto[];
   nearby: string[];
@@ -274,6 +284,7 @@ export function createNidoMessaging(deps: NidoMessagingDeps) {
       linking,
       linkError,
       notice,
+      identityKeyLost: false,
       identity: null,
       contacts: [],
       nearby: [...nearby],
@@ -282,8 +293,20 @@ export function createNidoMessaging(deps: NidoMessagingDeps) {
     base.termsAccepted = await deps.termsAccepted();
     if (!base.termsAccepted) return base;
     const m = deps.messenger();
-    const { fingerprint } = await m.ensureIdentity();
-    base.identity = { fingerprint, code: await m.myPairingCode() };
+    try {
+      const { fingerprint } = await m.ensureIdentity();
+      base.identity = { fingerprint, code: await m.myPairingCode() };
+    } catch (e) {
+      if (e instanceof P2PIdentityKeyLossError) {
+        // La ruta de recuperación que el error promete: el panel la
+        // ofrece por nido:p2p-recover-identity. Los contactos se quedan
+        // fuera de la foto: sin identidad no hay nada que hacer con
+        // ellos hasta recuperar.
+        base.identityKeyLost = true;
+        return base;
+      }
+      throw e;
+    }
     base.contacts = await contactsDto(m);
     return base;
   }
@@ -301,6 +324,22 @@ export function createNidoMessaging(deps: NidoMessagingDeps) {
       if (!deps.unlocked()) return { ok: false, reason: "locked" };
       await deps.acceptTerms();
       await startLink();
+      return state();
+    });
+
+    // Canal y manejador en la misma línea: así lo lee el censo de canales.
+    deps.handle("nido:p2p-recover-identity", async (_e, args: { confirmed?: unknown }) => {
+      if (!deps.unlocked()) return { ok: false, reason: "locked" };
+      // La doble confirmación vive en la tarjeta del panel; el núcleo la
+      // exige otra vez (recoverP2PIdentityAfterKeyLoss lanza sin ella).
+      // Sin confirmed === true aquí no se llama a nada.
+      if (args?.confirmed !== true) return { ok: false, reason: "confirmation-required" };
+      try {
+        await deps.messenger().recoverP2PIdentityAfterKeyLoss(true);
+      } catch (e) {
+        return { ok: false, reason: "error", error: userError(e) };
+      }
+      deps.emit({ kind: "changed" });
       return state();
     });
 
