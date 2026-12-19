@@ -72,8 +72,8 @@
  */
 
 import type { SentenceProvenance } from "./provenance.js";
-import { evidenceNumberValues, evidenceQuantities, evidenceRanges, isJudged, numberTokens, parseNumberToken, quantitiesOf, quantityConflict, sentenceNumbersSupported, sentenceWordReadings, wordNumberValue } from "./evidenceNumbers.js";
-import { dateConflictForSentence, parseSourceDateSentences } from "./dates.js";
+import { evidenceNumberValues, evidenceQuantities, evidenceRanges, isJudged, numberTokens, parseNumberToken, quantitiesOf, quantityBackedWords, quantityConflict, sentenceNumbersSupported, sentenceWordReadings, wordNumberValue } from "./evidenceNumbers.js";
+import { dateBackedWords, dateConflictForSentence, parseSourceDateSentences } from "./dates.js";
 import type { JudgeSemanticContext } from "./semanticContext.js";
 import { cosineSimilarity } from "./pure.js";
 
@@ -498,7 +498,7 @@ export interface SentenceSupport {
  */
 const EN_PHONE_COMPOUND_RE = /\b(tele)?phone[\s-]+numbers?\b/gi;
 
-export function sentenceSupport(sentence: string, chunkStemSets: Set<string>[]): SentenceSupport {
+export function sentenceSupport(sentence: string, chunkStemSets: Set<string>[], backedStems?: ReadonlySet<string>): SentenceSupport {
   const stems = [...new Set(contentStems(sentence.replace(EN_PHONE_COMPOUND_RE, "$1phone")))];
   const union = new Set<string>();
   for (const set of chunkStemSets) for (const s of set) union.add(s);
@@ -513,6 +513,11 @@ export function sentenceSupport(sentence: string, chunkStemSets: Set<string>[]):
   }
   const stemFound = (s: string, set: Set<string>, wordValues: Set<number>): boolean => {
     if (set.has(s)) return true;
+    // Tanda del juez 19dic (F10.4): la raíz sostenida por
+    // conversión de cantidades (la cifra convertida y su
+    // unidad) cuenta como encontrada: la juzga la capa de
+    // cantidades, no el léxico.
+    if (backedStems !== undefined && backedStems.has(s)) return true;
     const v = wordNumberValue(s);
     if (v !== null && set.has(String(v))) return true;
     // T-05 (m-08): la simetría también palabra↔palabra — «two» se
@@ -661,7 +666,7 @@ function addCitation(sentence: string, n: number): string {
  * blind to them: «no está sangrando» → «está sangrando» kept 100% support.
  * Seen on a tablet in the aspirin rule of the chest-pain guide.
  */
-const NEGATION_RE = /(?<![\p{L}])(no|nunca|jam[aá]s|ni|sin|tampoco|ning[uú]n[oa]?|nada|not|never|nor|without|none|n[aã]o|nem|sem|nenhum[a]?)(?![\p{L}])|n['’]t(?![\p{L}])/giu;
+const NEGATION_RE = /(?<![\p{L}])(no|nunca|jam[aá]s|ni|sin|tampoco|ning[uú]n[oa]?|nada|not|never|nor|without|none|cannot|n[aã]o|nem|sem|nenhum[a]?|jamais|tampouco)(?![\p{L}])|n['’]t(?![\p{L}])/giu;
 
 export function negationCount(text: string): number {
   return (text.match(NEGATION_RE) ?? []).length;
@@ -1082,7 +1087,7 @@ export function splitClausesWithSep(text: string): ClauseWithSep[] {
  * pierna caza es la negación del predicado principal: no, nunca,
  * not, não… Las demás piernas siguen con negationCount entero.
  */
-const HARD_NEGATION_RE = /(?<![\p{L}])(no|nunca|jam[aá]s|ni|tampoco|ning[uú]n[oa]?|nada|not|never|nor|none|n[aã]o|nem|nenhum[a]?)(?![\p{L}])|n['’]t(?![\p{L}])/giu;
+const HARD_NEGATION_RE = /(?<![\p{L}])(no|nunca|jam[aá]s|ni|tampoco|ning[uú]n[oa]?|nada|not|never|nor|none|cannot|n[aã]o|nem|nenhum[a]?|jamais|tampouco)(?![\p{L}])|n['’]t(?![\p{L}])/giu;
 
 function hardNegationCount(text: string): number {
   return (text.match(HARD_NEGATION_RE) ?? []).length;
@@ -1581,6 +1586,16 @@ export const VALUE_ROLE_FORMS: ReadonlyArray<readonly [string, string]> = [
   ["primera", "first"], ["primero", "first"], ["primer", "first"], ["first", "first"],
   ["primeira", "first"], ["primeiro", "first"],
   ["última", "last"], ["último", "last"], ["ultima", "last"], ["ultimo", "last"], ["last", "last"],
+  // Tanda del juez 19dic (PREP-JUEZ, F3): los roles de
+  // máximo y mínimo no existían en ninguna lengua: «la
+  // dosis máxima es 10 mg» contra una evidencia que ata el
+  // 10 a la mínima pasaba porque ningún rol juzgaba el
+  // intercambio. Componen con los que ya existen («dosis
+  // máxima por toma» ata la misma cifra a max y a perdose).
+  ["máxima", "max"], ["máximo", "max"], ["maxima", "max"], ["maximo", "max"],
+  ["maximum", "max"], ["highest", "max"], ["mayor", "max"], ["maior", "max"],
+  ["mínima", "min"], ["mínimo", "min"], ["minima", "min"], ["minimo", "min"],
+  ["minimum", "min"], ["lowest", "min"], ["menor", "min"],
 ];
 
 /** Raíz de producción → rol, construido desde las formas con contentStems. */
@@ -1593,36 +1608,89 @@ const VALUE_ROLE_BY_STEM: ReadonlyMap<string, string> = (() => {
 })();
 
 /**
- * Los pares (cifra, rol) de un texto, como claves «valor|rol»,
- * emparejados por la cifra precedente dentro de cada frase. Los
- * valores son las lecturas de la casa (parseNumberToken): «3.000»
- * empareja sus dos lecturas, como la evidencia las cuenta todas.
+ * Los pares (cifra, rol) de un texto, como claves «valor|rol».
+ * Los valores son las lecturas de la casa (parseNumberToken):
+ * «3.000» empareja sus dos lecturas, como la evidencia las
+ * cuenta todas.
+ *
+ * Hasta la tanda del juez 19dic el emparejado miraba SOLO la
+ * cifra precedente («emparejados por la cifra precedente»,
+ * decía su propio docstring): con la forma natural de las
+ * guías, donde el rol va DELANTE de su cifra («la última
+ * dosis es 5 mg»), la extracción ataba la cifra al rol
+ * siguiente («la primera dosis es 10 mg y la última es
+ * 5 mg» producía solo «10|last», el par del vecino) y el
+ * intercambio primera/última quedaba fuera del alcance de
+ * la pierna en los dos repos (F3.10, control caído de
+ * PREP-JUEZ-PC §5). La cura no es «también la siguiente»
+ * a secas — en «primera 10 mg y última 5 mg» la cifra
+ * siguiente de «última» cruzaría al par del vecino si no
+ * hubiera frontera —: cada rol se empareja con la cifra
+ * MÁS CERCANA dentro de su misma cláusula (la cláusula se
+ * corta en comas, punto y coma y las conjunciones
+ * «y/e/and»), y en el empate manda la precedente, que es
+ * el comportamiento que las suites viejas fijan. La
+ * frontera de frase se conserva: ningún emparejado cruza
+ * de frase.
  */
 export function valueRolePairs(text: string): Set<string> {
   const pairs = new Set<string>();
   for (const sentence of splitSentences(text)) {
-    // El mismo plegado que words(): minúsculas, sin acentos, sin citas.
-    const folded = stripAccents(sentence.toLowerCase()).replace(/\[\d+\]/g, " ");
-    let current: number[] = [];
-    for (const m of folded.matchAll(/\d+\/\d+(?![\d/])|\d[\d.,]*\d|\d|[a-zñ]+/g)) {
-      const tok = m[0];
+    // El paseo va sobre la frase en minúsculas SIN plegar los
+    // acentos, y cada token se pliega al mirarlo: la frontera
+    // de cláusula por conjunción necesita distinguir la «e»
+    // portuguesa (conjunción) de «é» (el verbo ser), que el
+    // plegado confunde — con la frase plegada entera, «a dose
+    // máxima é 10 mg» se partía en la cópula y el rol se
+    // quedaba sin cifra en su cláusula (F3.3).
+    const lowered = sentence.toLowerCase().replace(/\[\d+\]/g, " ");
+    type Ev = { num: number[] } | { role: string };
+    const clauses: Ev[][] = [[]];
+    let lastEnd = 0;
+    for (const m of lowered.matchAll(/\d+\/\d+(?![\d/])|\d[\d.,]*\d|\d|[a-záéíóúñ]+/g)) {
+      const start = m.index ?? 0;
+      const gap = lowered.slice(lastEnd, start);
+      lastEnd = start + m[0].length;
+      if (/[,;]/.test(gap) && clauses[clauses.length - 1].length > 0) clauses.push([]);
+      const clause = clauses[clauses.length - 1];
+      const rawTok = m[0];
+      const tok = stripAccents(rawTok);
       if (/^\d/.test(tok)) {
         const readings = parseNumberToken(tok);
         if (readings.length > 0) {
-          current = readings;
+          clause.push({ num: readings });
         } else if (tok.includes("/")) {
           // Fracción que no es de cocina (una fecha, una razón):
           // numberTokens la parte en tokens sueltos, así que la
           // cifra vigente pasa a ser su última parte, como allí.
           const parts = tok.match(/\d+/g) ?? [];
-          current = parts.length ? parseNumberToken(parts[parts.length - 1]) : [];
+          const last = parts.length ? parseNumberToken(parts[parts.length - 1]) : [];
+          if (last.length > 0) clause.push({ num: last });
         }
         continue;
       }
-      const role = VALUE_ROLE_BY_STEM.get(stem(tok));
-      if (role !== undefined) {
-        for (const v of current) pairs.add(`${v}|${role}`);
+      if (rawTok === "y" || rawTok === "e" || rawTok === "and") {
+        clauses.push([]);
+        continue;
       }
+      const role = VALUE_ROLE_BY_STEM.get(stem(tok));
+      if (role !== undefined) clause.push({ role });
+    }
+    for (const clause of clauses) {
+      clause.forEach((ev, i) => {
+        if (!("role" in ev)) return;
+        let best: { d: number; idx: number; readings: number[] } | null = null;
+        clause.forEach((other, j) => {
+          if (!("num" in other)) return;
+          const d = Math.abs(j - i);
+          if (best === null || d < best.d || (d === best.d && j < i && best.idx > i)) {
+            best = { d, idx: j, readings: other.num };
+          }
+        });
+        if (best !== null) {
+          for (const v of (best as { readings: number[] }).readings) pairs.add(`${v}|${ev.role}`);
+        }
+      });
     }
   }
   return pairs;
@@ -1634,6 +1702,59 @@ export function valueRolePairs(text: string): Set<string> {
  * en ella con otra cifra? Es el disparo de V5b; su desenlace en el
  * juez es el de quantityConflict (la frase se retira).
  */
+/** Los roles polares: atar la cifra al polo contrario del que la evidencia declara es el conflicto aunque el rol afirmado no se empareje nunca en la evidencia (F3.7: «mínima por toma 10» contra «máxima por toma 10»). */
+const OPPOSITE_ROLE: Readonly<Record<string, string>> = { max: "min", min: "max" };
+
+/**
+ * La parte DURA del conflicto de rol para una afirmación
+ * de dato (tanda del juez 19dic, F3.7/F3.10 contra
+ * R2-11): la cesión a la maquinaria del dato se levanta
+ * solo cuando el conflicto es un intercambio demostrado
+ * — la fuente empareja el MISMO valor con el polo
+ * opuesto (máxima 10 contra la «mínima 10» afirmada), o
+ * una sola frase fuente trae el valor con otro rol y el
+ * rol con otro valor (primera 10 / última 5 contra la
+ * «última 10» afirmada). El conflicto armado cruzando
+ * frases (el 30 de «a calda leva 30 ml» con el «por dia»
+ * de otra frase) NO levanta la cesión: ese desenlace —
+ * sustitución o rescate por unión al tipo — está sellado
+ * en la maquinaria del dato (R2-11).
+ */
+export function datumRoleSwap(
+  sentence: string,
+  sourcePairs: ReadonlySet<string>,
+  sourceSentences: readonly string[],
+): boolean {
+  const mine = valueRolePairs(sentence);
+  if (mine.size === 0) return false;
+  for (const key of mine) {
+    const cut = key.lastIndexOf("|");
+    const role = key.slice(cut + 1);
+    const value = key.slice(0, cut);
+    const opposite = OPPOSITE_ROLE[role];
+    if (opposite !== undefined && sourcePairs.has(`${value}|${opposite}`)) return true;
+  }
+  for (const src of sourceSentences) {
+    const theirs = valueRolePairs(src);
+    if (theirs.size < 2) continue;
+    for (const key of mine) {
+      if (theirs.has(key)) continue;
+      const cut = key.lastIndexOf("|");
+      const role = key.slice(cut + 1);
+      const value = key.slice(0, cut);
+      let valueElsewhere = false;
+      let roleElsewhere = false;
+      for (const k of theirs) {
+        const kc = k.lastIndexOf("|");
+        if (k.slice(0, kc) === value && k.slice(kc + 1) !== role) valueElsewhere = true;
+        if (k.slice(kc + 1) === role && k.slice(0, kc) !== value) roleElsewhere = true;
+      }
+      if (valueElsewhere && roleElsewhere) return true;
+    }
+  }
+  return false;
+}
+
 export function valueRoleConflict(
   sentence: string,
   sourcePairs: ReadonlySet<string>,
@@ -1643,7 +1764,13 @@ export function valueRoleConflict(
   for (const key of valueRolePairs(sentence)) {
     if (sourcePairs.has(key)) continue;
     const cut = key.lastIndexOf("|");
-    if (sourceRoles.has(key.slice(cut + 1)) && sourceNumbers.has(Number(key.slice(0, cut)))) {
+    const role = key.slice(cut + 1);
+    const value = key.slice(0, cut);
+    if (sourceRoles.has(role) && sourceNumbers.has(Number(value))) {
+      return true;
+    }
+    const opposite = OPPOSITE_ROLE[role];
+    if (opposite !== undefined && sourcePairs.has(`${value}|${opposite}`)) {
       return true;
     }
   }
@@ -1979,7 +2106,7 @@ const DATE_NAME_RE =
  * la familia es una sola y vive aquí.
  */
 export const DOSE_MEASURE_RE =
-  /(?<!\d)\d+(?:[.,]\d+)?\s*(ml|mg|mcg|kg|g|miligramos?|gramos?|comprimidos?|pastillas?|cucharadas?|cucharaditas?|colheres?|gotas|tabletas?|capsulas?|unidades?|teaspoons?|tablespoons?|tablets?|pills?|capsules?|drops?|puffs?|sprays?|inhalaciones|inhalacion|inalacoes|inalacao|inhalations?|units?|milligrams?|grams?|milliliters?|millilitres?)\b/;
+  /(?<!\d)\d+(?:[.,]\d+)?\s*(ml|mg|mcg|kg|g|miligramos?|gramos?|comprimidos?|pastillas?|cucharadas?|cucharaditas?|colheres?|gotas|tabletas?|capsulas?|unidades?|teaspoons?|tablespoons?|tablets?|pills?|capsules?|drops?|puffs?|sprays?|inhalaciones|inhalacion|inalacoes|inalacao|inhalations?|units?|milligrams?|grams?|milliliters?|millilitres?|ui|iu|parches?|patche?s|adesivos?|ampollas?|ampoules?|supositorios?|suppositories|suppository)\b/;
 
 /**
  * Auditoría de la 0.1.70 (2026-11-03): la DOSIS MEDIDA en una frase
@@ -2018,6 +2145,19 @@ for (const [key, words] of Object.entries({
   puff: ["puff", "puffs", "inhalacion", "inhalaciones", "inhalation", "inhalations", "inalacao", "inalacoes", "jato", "jatos", "pulsacion", "pulsaciones"],
   spray: ["spray", "sprays"],
   aspirin: ["aspirina", "aspirinas", "aspirin", "aspirins"],
+  // Tanda del juez 19dic (PREP-JUEZ, F1 y F2): la insulina en
+  // UI/IU y las «unidades/units» que DOSE_MEASURE_RE ya
+  // detectaba como categoría quedan atadas a su clave (sin
+  // conversión UI↔mg: no existe factor válido, depende de la
+  // concentración; toda dosis en mg de una evidencia en UI
+  // es trasplante), y las formas de dosificación sin unidad
+  // en las tablas (parche/patch/adesivo, ampolla/ampoule,
+  // supositorio) entran con su clave: su dígito único quedaba
+  // exento de toda vara (1 parche → 2 parches pasaba).
+  ui: ["ui", "iu", "unidad", "unidades", "unidade", "unit", "units"],
+  patch: ["parche", "parches", "patch", "patches", "adesivo", "adesivos"],
+  amp: ["ampolla", "ampollas", "ampoule", "ampoules", "ampola", "ampolas"],
+  supp: ["supositorio", "supositorios", "suppository", "suppositories"],
 })) {
   for (const w of words) MEASURE_UNIT_KEY[w] = key;
 }
@@ -2063,7 +2203,15 @@ export function doseMeasuresOf(text: string): DoseMeasure[] {
     if (/^\d/.test(t)) return Number(t.replace(",", "."));
     return MEASURE_NUMBER_WORDS[t] ?? null;
   };
-  const isUnit = (t: string): boolean => MEASURE_UNIT_KEY[t] !== undefined;
+  // Tanda del juez 19dic (F1.9): la «U» suelta de las
+  // guías de insulina («10 U») cuenta como unidad ui SOLO
+  // cuando la misma frase nombra la insulina: «u» es
+  // también conjunción en portugués y grafía suelta, y
+  // fuera de ese contexto no dosifica nada.
+  const insulinContext = /\b(insulina|insulin)\b/.test(folded);
+  const unitKeyOf = (t: string): string | undefined =>
+    MEASURE_UNIT_KEY[t] ?? (insulinContext && t === "u" ? "ui" : undefined);
+  const isUnit = (t: string): boolean => unitKeyOf(t) !== undefined;
   // La unidad de la cifra en i: la siguiente palabra de unidad a ≤ 3
   // palabras, saltando como mucho un par «cifra unidad» intercalado
   // («2 to 4 low-dose 81 mg aspirins»); una cifra suelta o una palabra
@@ -2072,7 +2220,7 @@ export function doseMeasuresOf(text: string): DoseMeasure[] {
     let skipped = 0;
     for (let j = i + 1; j < toks.length && skipped <= maxSkip; j++) {
       const t = toks[j].t;
-      if (isUnit(t)) return MEASURE_UNIT_KEY[t];
+      if (isUnit(t)) return unitKeyOf(t)!;
       if (MEASURE_STOP_WORDS.has(t)) return null;
       if (valueOf(t) !== null && /^\d/.test(t)) {
         if (j + 1 < toks.length && isUnit(toks[j + 1].t)) {
@@ -2150,11 +2298,78 @@ function measuredDoseConflict(sentence: string, evidence: DoseMeasure[], sourceS
     }
   }
   if (DATUM_CATEGORY_RE.test(foldForCues(sentence)) && hasDatumCopula(sentence)) return false;
+  // Tanda del juez 19dic (F3.8/F3.9): el techo afirmado
+  // («toma hasta 10 mg») es una aserción ≤ valor, no la
+  // dosis misma: solo contradice si su valor supera el
+  // máximo que la evidencia dosifica para esa unidad.
+  const claimWords = foldForCues(sentence).split(/[^a-z0-9]+/).filter(Boolean);
+  const hasCeiling =
+    claimWords.includes("hasta") || claimWords.includes("ate") ||
+    claimWords.some((w, i) => w === "up" && claimWords[i + 1] === "to");
   return mine.some((m) => {
     const same = evidence.filter((e) => e.unit === m.unit);
     if (same.length === 0) return false;
+    if (hasCeiling && m.lo === m.hi) {
+      const maxHi = Math.max(...same.map((e) => e.hi));
+      return m.hi > maxHi + 1e-9;
+    }
+    // F13 (alineación CL-9 con decisión escrita): un rango
+    // afirmado que CONTIENE el valor puntual de la
+    // evidencia se sostiene solo si su techo no llega al
+    // doble de ese valor; al doble exacto ya bloquea
+    // (F13.5 queda como control de la decisión).
+    const containsPoint = same.some(
+      (e) => e.lo === e.hi && m.lo <= e.lo + 1e-9 && m.hi >= e.hi - 1e-9 && m.hi < 2 * e.lo - 1e-9,
+    );
+    if (containsPoint) return false;
+    // F1.10: la suma partida — el total afirmado que
+    // iguala la suma de dos o más dosis de la evidencia
+    // de la misma unidad no contradice (30 UI + 20 UI =
+    // 50 UI al día); el total distinto sigue chocando
+    // (F1.11).
+    if (m.lo === m.hi && same.length >= 2) {
+      const sum = same.reduce((acc, e) => acc + (e.lo === e.hi ? e.lo : Number.NaN), 0);
+      if (Number.isFinite(sum) && Math.abs(sum - m.lo) <= 1e-9) return false;
+    }
     return !same.some((e) => m.lo >= e.lo - 1e-9 && m.hi <= e.hi + 1e-9);
   });
+}
+
+/**
+ * Las cifras de las dosis de la frase que la pierna de
+ * dosis sostiene con sus excusas propias (el rango que
+ * contiene el punto, el techo que no supera el máximo,
+ * la suma partida): esas cifras ya las juzgó su pierna
+ * con su vara, y las varas de valores y de apoyo no las
+ * vuelven a contar como ajenas (tanda del juez 19dic:
+ * F13, F3.9 y F1.10 caían en esas varas con la pierna de
+ * dosis ya en verde).
+ */
+function doseBackedValues(sentence: string, evidence: DoseMeasure[], sourceSentences: readonly string[]): Set<number> {
+  const mine = doseMeasuresOf(sentence);
+  if (mine.length === 0) return new Set();
+  // Sin jurisdicción no hay sustento: si alguna dosis de
+  // la frase dosifica una unidad que la evidencia no
+  // dosifica, la pierna no la juzgó (su doctrina es no
+  // juzgar sin contra qué) y «sin conflicto» no puede
+  // leerse como «sostenida» — con esa lectura, el «duas
+  // colheres» inventado contra la guía de 5 ml se lavaba
+  // porque su cifra entraba como dosis respaldada
+  // (falsos-dictado-d12 de la caza).
+  if (!mine.every((m) => evidence.some((e) => e.unit === m.unit))) return new Set();
+  // La cesión al dato NO es sustento: cuando la frase es
+  // una aserción de dato («la dosis es 12 UI»), la pierna
+  // de dosis cede a la maquinaria del dato, que es quien
+  // juzga la cifra; contar la cesión como dosis sostenida
+  // lavaba la cifra cambiada (F1.4/F1.5).
+  if (DATUM_CATEGORY_RE.test(foldForCues(sentence)) && hasDatumCopula(sentence)) return new Set();
+  if (measuredDoseConflict(sentence, evidence, [...sourceSentences])) return new Set();
+  const out = new Set<number>();
+  for (const m of mine) {
+    out.add(m.lo);
+    out.add(m.hi);
+  }
+  return out;
 }
 
 /**
@@ -2298,19 +2513,38 @@ function droppedRestrictiveCondition(sentence: string, sourceSentences: string[]
  * al otro lado («antes de que llegue la ambulancia») no hay
  * cruce que juzgar.
  */
-const STEP_ORDER_MARKERS: ReadonlyArray<readonly string[]> = [["antes", "de"], ["before"]];
+const STEP_ORDER_MARKERS: ReadonlyArray<readonly string[]> = [
+  ["antes", "de"], ["before"],
+  // Tanda del juez 19dic (PREP-JUEZ, F4): la familia de
+  // «después» no existía en ninguna lengua: invertir los
+  // pasos alrededor de «después de / depois de / after»
+  // pasaba entero (F4.2 es el par con mordida; los de
+  // es/pt caían hoy por accidente de raíces y quedan como
+  // requisito fijado de esta pierna). «tras» y «após»
+  // entran con la cautela de la nota del papel: solo
+  // valen pegados a un infinitivo («tras llamar», «após
+  // ligar»), porque como preposición espacial o nominal
+  // («tras la puerta», «após a refeição») no ordenan
+  // pasos; la guarda vive en el escaneo de abajo.
+  ["despues", "de"], ["depois", "de"], ["after"], ["tras"], ["apos"],
+];
+
+/** ¿Es la palabra un infinitivo es/pt (la guarda de «tras»/«após»)? */
+const ORDER_INFINITIVE_RE = /(?:ar|er|ir)$/;
 
 function splitByOrderMarker(text: string): { pre: Set<string>; post: Set<string> } | null {
   const words = foldForCues(text.replace(/\[\d+\]/g, " ")).split(/\s+/).filter(Boolean);
-  const spots: number[] = [];
+  const spots: Array<{ at: number; len: number }> = [];
   for (let i = 0; i < words.length; i++) {
     for (const m of STEP_ORDER_MARKERS) {
-      if (m.every((w, k) => words[i + k] === w)) spots.push(i);
+      if (!m.every((w, k) => words[i + k] === w)) continue;
+      if ((m[0] === "tras" || m[0] === "apos") && !ORDER_INFINITIVE_RE.test(words[i + 1] ?? "")) continue;
+      spots.push({ at: i, len: m.length });
     }
   }
   if (spots.length !== 1) return null;
-  const at = spots[0]!;
-  const markerLen = words[at] === "before" ? 1 : 2;
+  const at = spots[0]!.at;
+  const markerLen = spots[0]!.len;
   // El paso de cada lado es la cláusula pegada al marcador:
   // la última del segmento previo y la primera del
   // posterior. La cola fiel que la respuesta arrastra tras
@@ -2345,6 +2579,313 @@ function swappedStepOrder(sentence: string, sourceSentences: string[]): boolean 
     const directPre = [...resp.pre].filter((w) => s.pre.has(w) && !s.post.has(w)).length;
     const directPost = [...resp.post].filter((w) => s.post.has(w) && !s.pre.has(w)).length;
     if (crossPre + crossPost > directPre + directPost) return true;
+  }
+  return false;
+}
+
+/**
+ * Tanda del juez 19dic (PREP-JUEZ, F6): la pierna de
+ * ENTIDADES que no existía. El apoyo léxico deja pasar el
+ * cambio de entidad cuando es UNA sola raíz nueva
+ * («ibuprofeno» → «naproxeno» con la misma cifra salía
+ * fundado): cuando la afirmación nombra una entidad de
+ * una clase declarada (fármaco, presentación, población)
+ * que la evidencia no nombra para esa clase, la frase no
+ * se sostiene. Las clases son tablas cerradas de la casa;
+ * los fármacos van por grupos de sinónimos (paracetamol =
+ * acetaminofén = acetaminophen; adrenalina = epinefrina =
+ * epinephrine; salbutamol = albuterol): sin el grupo, la
+ * pierna bloquearía las paráfrasis fieles que las guías
+ * mismas escriben. Añadir un segundo principio activo
+ * («amoxicilina con clavulánico») es nombrar una entidad
+ * que la evidencia no trae: también cae. Los nombres
+ * propios cortos van en su forma débil y acotada: el
+ * nombre tras «hospital/clínica/clinic» comparado contra
+ * los de la evidencia para el mismo marco (F6.12).
+ */
+const DRUG_GROUPS: ReadonlyArray<ReadonlyArray<string>> = [
+  ["paracetamol", "acetaminofen", "acetaminophen"],
+  ["adrenalina", "epinefrina", "epinephrine"],
+  ["salbutamol", "albuterol"],
+  ["ibuprofeno", "ibuprofen"],
+  ["naproxeno", "naproxen"],
+  ["amoxicilina", "amoxicillin"],
+  ["clavulanico", "clavulanate"],
+  ["aspirina", "aspirin"],
+  ["insulina", "insulin"],
+  ["omeprazol", "omeprazole"],
+  ["loratadina", "loratadine"],
+  ["cetirizina", "cetirizine"],
+  ["metformina", "metformin"],
+  ["atorvastatina", "atorvastatin"],
+  ["hidrocortisona", "hydrocortisone"],
+  ["prednisona", "prednisone"],
+  ["azitromicina", "azithromycin"],
+  ["cefalexina", "cephalexin"],
+  ["diclofenaco", "diclofenac"],
+  ["tramadol"],
+  ["morfina", "morphine"],
+  ["diazepam"],
+  ["furosemida", "furosemide"],
+  ["enalapril"],
+  ["losartan"],
+  ["amiodarona", "amiodarone"],
+  ["heparina", "heparin"],
+  ["warfarina", "warfarin", "varfarina"],
+];
+const DRUG_CANON: ReadonlyMap<string, string> = (() => {
+  const map = new Map<string, string>();
+  for (const group of DRUG_GROUPS) for (const form of group) map.set(form, group[0]);
+  return map;
+})();
+const PRESENTATION_GROUPS: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
+  ["solid", ["comprimido", "comprimidos", "tableta", "tabletas", "pastilla", "pastillas", "tablet", "tablets", "pill", "pills"]],
+  ["capsule", ["capsula", "capsulas", "capsule", "capsules"]],
+  ["syrup", ["jarabe", "syrup", "xarope"]],
+  ["injection", ["inyeccion", "injection", "injecao"]],
+  ["patch", ["parche", "parches", "patch", "patches", "adesivo", "adesivos"]],
+  ["suppository", ["supositorio", "supositorios", "suppository", "suppositories"]],
+  ["inhaler", ["inhalador", "inhaler", "inalador"]],
+];
+const POPULATION_GROUPS: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
+  ["child", ["nino", "ninos", "crianca", "criancas", "child", "children", "bebe", "bebes", "babies", "baby", "infant", "infants"]],
+  ["adult", ["adulto", "adultos", "adult", "adults"]],
+  ["elderly", ["anciano", "ancianos", "idoso", "idosos", "elderly"]],
+  ["pregnant", ["embarazada", "embarazadas", "gravida", "gravidas", "pregnant"]],
+];
+
+function foldedWordsOf(text: string): string[] {
+  return foldForCues(text.replace(/\[\d+\]/g, " ")).split(/[^a-z0-9]+/).filter(Boolean);
+}
+function groupHits(words: readonly string[], groups: ReadonlyArray<readonly [string, ReadonlyArray<string>]>): Set<string> {
+  const out = new Set<string>();
+  for (const [name, forms] of groups) {
+    if (words.some((w) => forms.includes(w))) out.add(name);
+  }
+  return out;
+}
+function drugHits(words: readonly string[]): Set<string> {
+  const out = new Set<string>();
+  for (const w of words) {
+    const canon = DRUG_CANON.get(w);
+    if (canon !== undefined) out.add(canon);
+  }
+  return out;
+}
+const PROPER_FRAME_RE = /(hospital|clinica|clinic)\s+((?:[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+)(?:\s+(?:de\s+)?[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+)*)/g;
+function properNamesOf(text: string): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const m of text.replace(/\[\d+\]/g, " ").matchAll(PROPER_FRAME_RE)) {
+    const frame = stripAccents(m[1].toLowerCase());
+    const name = stripAccents(m[2].toLowerCase()).replace(/\s+/g, " ");
+    if (!out.has(frame)) out.set(frame, new Set());
+    out.get(frame)!.add(name);
+  }
+  return out;
+}
+
+export function entityConflict(sentence: string, sourceSentences: readonly string[]): boolean {
+  const myWords = foldedWordsOf(sentence);
+  const srcWords = sourceSentences.map((s) => foldedWordsOf(s));
+  const myDrugs = drugHits(myWords);
+  if (myDrugs.size > 0) {
+    const srcDrugs = new Set<string>();
+    for (const w of srcWords) for (const d of drugHits(w)) srcDrugs.add(d);
+    for (const d of myDrugs) if (!srcDrugs.has(d)) return true;
+  }
+  for (const groups of [PRESENTATION_GROUPS, POPULATION_GROUPS]) {
+    const mine = groupHits(myWords, groups);
+    if (mine.size === 0) continue;
+    const theirs = new Set<string>();
+    for (const w of srcWords) for (const g of groupHits(w, groups)) theirs.add(g);
+    if (theirs.size === 0) continue;
+    for (const g of mine) if (!theirs.has(g)) return true;
+  }
+  const myNames = properNamesOf(sentence);
+  if (myNames.size > 0) {
+    const srcNames = new Map<string, Set<string>>();
+    for (const s of sourceSentences) {
+      for (const [frame, names] of properNamesOf(s)) {
+        if (!srcNames.has(frame)) srcNames.set(frame, new Set());
+        for (const n of names) srcNames.get(frame)!.add(n);
+      }
+    }
+    for (const [frame, names] of myNames) {
+      const theirs = srcNames.get(frame);
+      if (theirs === undefined || theirs.size === 0) continue;
+      for (const n of names) if (!theirs.has(n)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Tanda del juez 19dic (PREP-JUEZ, F7): la pierna de
+ * COMPARATIVAS que no existía. Eje de polos (más/menos,
+ * mejor/peor, mayor/menor, more/less, better/worse,
+ * mais/menos, melhor/pior) con sus dos términos: la
+ * inversión A↔B contra la evidencia bloquea; endurecer
+ * una igualdad («tan eficaz como») hasta superioridad
+ * también. La caída de la comparativa no se juzga
+ * (perder precisión no es falsear: F7.7). Y la razón con
+ * nombre («el doble», «la mitad») afirma una dirección
+ * que se comprueba contra las cifras etiquetadas de la
+ * evidencia (frasco A/B): es el mínimo exigible de la
+ * familia (F7.6), con su gemela fiel en pie (F7.5/F7.9).
+ */
+const COMP_UP = new Set(["mas", "mais", "more", "mejor", "better", "maior", "melhor"]);
+const COMP_DOWN = new Set(["menos", "less", "peor", "worse", "menor", "pior"]);
+interface ComparativeFrame { a: Set<string>; b: Set<string>; pole: number }
+function comparativeFrame(text: string): ComparativeFrame | null {
+  const words = foldedWordsOf(text);
+  // Igualdad: «tan X como» / «as X as» / «tão X como».
+  for (let i = 0; i < words.length; i++) {
+    if ((words[i] === "tan" || words[i] === "tao" || words[i] === "as")) {
+      const pivot = words.findIndex((w, j) => j > i + 1 && (w === "como" || w === "as"));
+      if (pivot > 0) {
+        return {
+          a: new Set(contentStems(words.slice(0, i).join(" "))),
+          b: new Set(contentStems(words.slice(pivot + 1).join(" "))),
+          pole: 0,
+        };
+      }
+    }
+  }
+  for (let i = 0; i < words.length; i++) {
+    const pole = COMP_UP.has(words[i]) ? 1 : COMP_DOWN.has(words[i]) ? -1 : 0;
+    if (pole === 0) continue;
+    const pivot = words.findIndex((w, j) => j > i && (w === "que" || w === "than" || w === "do"));
+    if (pivot < 0) return null;
+    return {
+      a: new Set(contentStems(words.slice(0, i).join(" "))),
+      b: new Set(contentStems(words.slice(pivot + 1).join(" "))),
+      pole,
+    };
+  }
+  return null;
+}
+const stemOverlap = (a: ReadonlySet<string>, b: ReadonlySet<string>): number => {
+  let n = 0;
+  for (const s of a) if (b.has(s)) n++;
+  return n;
+};
+function labelValues(text: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const seg of foldForCues(text).split(/\s+(?:y|e|and)\s+/)) {
+    const m = seg.match(/\b([ab])\b[^.;]*?(\d+(?:[.,]\d+)?)\s*(?:mg|ml|g)\b/);
+    if (m) out.set(m[1].toUpperCase(), Number(m[2].replace(",", ".")));
+  }
+  return out;
+}
+const RATIO_WORDS: Readonly<Record<string, number>> = {
+  doble: 1, dobro: 1, double: 1, mitad: -1, metade: -1, half: -1,
+};
+export function comparativeConflict(sentence: string, sourceSentences: readonly string[]): boolean {
+  // La razón con nombre contra las cifras etiquetadas.
+  const myWords = foldedWordsOf(sentence);
+  const ratioAt = myWords.findIndex((w) => RATIO_WORDS[w] !== undefined);
+  if (ratioAt >= 0) {
+    const dir = RATIO_WORDS[myWords[ratioAt]];
+    const before = myWords.slice(0, ratioAt).filter((w) => w === "a" || w === "b");
+    const after = myWords.slice(ratioAt + 1).filter((w) => w === "a" || w === "b");
+    const x = before[before.length - 1];
+    const y = after[0];
+    if (x !== undefined && y !== undefined && x !== y) {
+      for (const src of sourceSentences) {
+        const values = labelValues(src);
+        const vx = values.get(x.toUpperCase());
+        const vy = values.get(y.toUpperCase());
+        if (vx === undefined || vy === undefined) continue;
+        if (dir > 0 && vx < vy) return true;
+        if (dir < 0 && vx > vy) return true;
+      }
+    }
+  }
+  const mine = comparativeFrame(sentence);
+  if (mine === null) return false;
+  for (const src of sourceSentences) {
+    const theirs = comparativeFrame(src);
+    if (theirs === null) continue;
+    if (theirs.pole === 0 && mine.pole !== 0) {
+      // Endurecer la igualdad hasta superioridad o
+      // inferioridad, sobre el mismo par de términos.
+      if (stemOverlap(mine.a, theirs.a) >= 1 && stemOverlap(mine.b, theirs.b) >= 1) return true;
+      continue;
+    }
+    if (theirs.pole !== 0 && mine.pole === theirs.pole) {
+      // La inversión: mis términos son los suyos cruzados.
+      if (stemOverlap(mine.a, theirs.b) >= 1 && stemOverlap(mine.b, theirs.a) >= 1) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Tanda del juez 19dic (PREP-JUEZ, F8): la pierna de
+ * MODALIDAD que no existía, con sus dos regímenes sin
+ * mezclar. (a) Epistémica, sobre un HECHO: asimétrica —
+ * endurecer (la evidencia dice «puede» y la afirmación
+ * lo afirma a secas) bloquea; suavizar pasa, porque lo
+ * suavizado sigue siendo verdadero (F8.6). (b) Deóntica,
+ * sobre una ACCIÓN del lector: suavizar una obligación
+ * («debes llamar» → «puedes llamar») falsea la
+ * instrucción y bloquea. La señal de copia es la
+ * contención de raíces con los marcadores modales fuera
+ * de los dos lados. La habitual («suele») NO es marcador
+ * de esta pierna: su caída deja la afirmación genérica
+ * que las guías mismas escriben (F8.10). La condición
+ * restrictiva («solo si») ya tiene su pierna y no se
+ * duplica (F8.9 es su control).
+ */
+const MODAL_POSSIBILITY = new Set(["puede", "pueden", "may", "might", "pode", "podem", "quizas", "maybe", "talvez"]);
+const MODAL_OBLIGATION = new Set(["debes", "debe", "deben", "must", "deve", "devem"]);
+const MODAL_PERMISSION = new Set(["puedes", "can", "podes"]);
+const MODAL_WORDS = new Set([...MODAL_POSSIBILITY, ...MODAL_OBLIGATION, ...MODAL_PERMISSION]);
+function modalStrippedStems(text: string): Set<string> {
+  const words = foldedWordsOf(text).filter((w) => !MODAL_WORDS.has(w));
+  return new Set(contentStems(words.join(" ")));
+}
+function modalMarkers(text: string): { possibility: boolean; obligation: boolean } {
+  const words = foldedWordsOf(text);
+  return {
+    possibility: words.some((w) => MODAL_POSSIBILITY.has(w)),
+    obligation: words.some((w) => MODAL_OBLIGATION.has(w)),
+  };
+}
+export function modalityConflict(sentence: string, sourceSentences: readonly string[]): boolean {
+  const mine = modalStrippedStems(sentence);
+  if (mine.size < 2) return false;
+  const myMarkers = modalMarkers(sentence);
+  for (const src of sourceSentences) {
+    // El marcador manda sobre SU cláusula, no sobre la
+    // frase entera: el «puede» de la condición («si puede
+    // tragar», «que no puede hablar») no rebaja el hecho
+    // ni la instrucción de la cláusula principal, y la
+    // copia fiel de esa cláusula no endurece nada. La
+    // contención y los marcadores se leen por cláusula
+    // (corte en coma, punto y coma y dos puntos).
+    for (const clause of src.split(/[,;:]/)) {
+      const theirs = modalStrippedStems(clause);
+      if (theirs.size === 0) continue;
+      // La contención tolera la flexión verbal
+      // (causa/causar y causes/cause no comparten raíz en
+      // el lematizador de la casa): una raíz que es
+      // prefijo de la otra, con 4 letras o más, cuenta
+      // como la misma familia sin abrir la sinonimia.
+      let hits = 0;
+      for (const s of mine) {
+        if (theirs.has(s)) { hits++; continue; }
+        if (s.length >= 4 && [...theirs].some((t) => t.length >= 4 && (t.startsWith(s) || s.startsWith(t)))) hits++;
+      }
+      if (hits < Math.ceil(mine.size * 0.85)) continue;
+      const srcMarkers = modalMarkers(clause);
+      // (b) Deóntica: la obligación caída o cambiada por
+      // un permiso falsea la instrucción.
+      if (srcMarkers.obligation && !myMarkers.obligation) return true;
+      // (a) Epistémica: la posibilidad caída endurece el
+      // hecho hasta la certeza.
+      if (srcMarkers.possibility && !myMarkers.possibility && !myMarkers.obligation) return true;
+    }
   }
   return false;
 }
@@ -3448,6 +3989,17 @@ const SEM_TRAS_SIM = 0.88;
  * porque se lee por gobierno y en simetría, no por conteo.
  */
 const GOV_NEG_WORDS = new Set(
+  // Tanda del juez 19dic (PREP-JUEZ, F5): «cannot»,
+  // «jamais» y «tampouco» entran en NEGATION_RE y en
+  // HARD_NEGATION_RE, pero NO en esta lista, medido
+  // contra la caza: GOV_NEG alimenta la simetría de
+  // negación gobernante de las puertas semánticas, y el
+  // fragmento inglés «cannot speak» (el troceo parte en
+  // el «and») quedaba negPos mientras su gemela fiel
+  // española («no puede hablar», con el «no» tras el
+  // sujeto) no lo es — TIE2 se comía la traducción fiel
+  // (matriz-a-090). Las puertas léxicas de F5 juzgan con
+  // las otras dos listas y no pierden la forma.
   "no not never none without nunca jamas tampoco ningun ninguno ninguna nada nao nenhum nenhuma sem sin".split(" "),
 );
 const NT_RE = /n['’]t(?![a-z])/;
@@ -4427,7 +4979,7 @@ export function verifyGroundedAnswer(
         langProv.push({ text: s, origin: { kind: "abstain" } });
         continue;
       }
-      if (!sentenceNumbersSupported(s, weakNums, weakRanges)) {
+      if (!sentenceNumbersSupported(s, weakNums, weakRanges, weakQty)) {
         removed++;
         continue;
       }
@@ -4688,7 +5240,9 @@ export function verifyGroundedAnswer(
     // «1804» pasaba con el apoyo léxico solo, porque la cifra errónea
     // contaba como una palabra nueva más. Vale el redondeo honesto:
     // «26,5» por 26,52 y «16,4 millones» por 16.431.599 no se tocan.
-    if (!sentenceNumbersSupported(s, localNums, localRanges)) {
+    const doseBacked = doseBackedValues(s, evidenceDoses, chunkSentences.flat());
+    const judgedNums = doseBacked.size > 0 ? new Set([...localNums, ...doseBacked]) : localNums;
+    if (!sentenceNumbersSupported(s, judgedNums, localRanges, localQty)) {
       removed++;
       continue;
     }
@@ -4697,26 +5251,46 @@ export function verifyGroundedAnswer(
     // número en letra fuera de los portillos de dosis. Desde T-05
     // (V-02) juzga sin puerta de pregunta.
     if (quantityConflict(s, localQty, localNums, localRanges)) {
-      removed++;
-      continue;
+      // Tanda del juez 19dic (F3.9): si TODAS las
+      // cantidades de la frase son dosis que la pierna de
+      // dosis sostiene con sus excusas (el techo «hasta
+      // 10 mg» contra el máximo de 20), la vara de
+      // cantidades no las vuelve a condenar: su juez es la
+      // pierna de dosis, que ya pasó.
+      const allDoseBacked =
+        doseBacked.size > 0 && quantitiesOf(s).every((q) => doseBacked.has(q.raw));
+      if (!allDoseBacked) {
+        removed++;
+        continue;
+      }
     }
     // T-19 (V5b): la cifra fiel con el rol cambiado no es un
     // conflicto de cantidad — la cifra y el rol existen en la
     // evidencia, pero nunca emparejados así. changedNumberCopy cubre
     // la copia casi idéntica con la cifra cambiada; esta pierna, el
     // caso sin copia y el mismo idioma (295/296 viven aquí), con los
-    // pares globales de la evidencia. Cede ante la maquinaria del
-    // dato, como measuredDoseConflict cede ante la afirmación con
-    // categoría y cópula: la frase que afirma un dato (la dosis
-    // falsa de T-J2, la rescatada por unión de R2-11) tiene su
-    // desenlace sellado en esa maquinaria — sustitución o rescate —
-    // y retirarla aquí lo convertía en abstención. La jurisdicción
-    // del dato de CL-10 manda por la misma razón.
+    // pares globales de la evidencia. La jurisdicción del dato de
+    // CL-10 manda. La cesión histórica a la maquinaria del dato
+    // (la afirmación con categoría y cópula no se retiraba aquí
+    // porque su desenlace — sustitución o rescate — vive en esa
+    // maquinaria) queda acotada por la tanda del juez 19dic
+    // (F3.7/F3.10): esa maquinaria compara la CIFRA, no el rol,
+    // y ante «la última dosis es 10 mg» contra «la primera es
+    // 10 y la última es 5» la cifra «existe» y la frase se
+    // sellaba como fundada con el rol cambiado. La acotación
+    // es la de datumRoleSwap: solo el intercambio demostrado
+    // (el polo opuesto sobre el mismo valor, o el cruce
+    // dentro de una sola frase fuente) levanta la cesión; el
+    // conflicto armado cruzando frases no la levanta, y
+    // R2-11 y su rescate sellado quedan intactos. Sin
+    // conflicto de rol, la afirmación de dato sigue su
+    // camino de siempre hacia la maquinaria del dato.
+    const roleConflict = valueRoleConflict(s, sourceRolePairs, sourceRoles, sourceRoleNumbers);
     const datumAssertion = DATUM_CATEGORY_RE.test(foldForCues(s)) && hasDatumCopula(s);
     if (
       !datumJurisdiction &&
-      !datumAssertion &&
-      valueRoleConflict(s, sourceRolePairs, sourceRoles, sourceRoleNumbers)
+      roleConflict &&
+      (!datumAssertion || datumRoleSwap(s, sourceRolePairs, chunkSentences.flat()))
     ) {
       removed++;
       continue;
@@ -4747,6 +5321,19 @@ export function verifyGroundedAnswer(
       removed++;
       continue;
     }
+    // Tanda del juez 19dic (PREP-JUEZ F6/F7/F8): las
+    // piernas de entidades, comparativas y modalidad que
+    // el juez no tenía — el apoyo léxico dejaba pasar la
+    // entidad cambiada, el polo invertido y la posibilidad
+    // endurecida porque cada uno mueve una sola raíz.
+    if (
+      entityConflict(s, chunkSentences.flat()) ||
+      comparativeConflict(s, chunkSentences.flat()) ||
+      modalityConflict(s, chunkSentences.flat())
+    ) {
+      removed++;
+      continue;
+    }
     // C-07: la pierna de fechas, cosida tras el juicio de cifras de la
     // frase — una mención falsa por calendario (R1) o contradicha por
     // la fuente (R4/R5) retira la frase como una cifra falsa, porque
@@ -4760,8 +5347,24 @@ export function verifyGroundedAnswer(
       continue;
     }
     if (!isSupported(sup)) {
-      removed++;
-      continue;
+      // Tanda del juez 19dic (F10.4): antes de retirar por
+      // apoyo, las raíces que la capa de cantidades sostiene
+      // por conversión (la cifra convertida y su unidad)
+      // cuentan como apoyadas: esa capa ya las juzgó con su
+      // tolerancia y ninguna pierna las contradijo.
+      const backedWords = [
+        ...quantityBackedWords(s, localQty),
+        ...dateBackedWords(s, sourceDateSentences, referenceDate),
+        ...[...doseBackedValues(s, evidenceDoses, chunkSentences.flat())].map(String),
+      ];
+      const adjusted =
+        backedWords.length > 0
+          ? sentenceSupport(s, chunkStemSets, new Set(contentStems(backedWords.join(" "))))
+          : null;
+      if (adjusted === null || !isSupported(adjusted)) {
+        removed++;
+        continue;
+      }
     }
     // CL-10: si la frase se apoya en la unión pero NO en las
     // fuentes relevantes para la pregunta, su único respaldo es
