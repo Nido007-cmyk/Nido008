@@ -223,6 +223,13 @@ export const DOSE_UNIT_WORDS = new Set([
   "gota", "gotas", "drops",
   "comprimido", "comprimidos", "tableta", "tabletas",
   "pastilla", "pastillas", "tablet", "tablets", "pill", "pills",
+  // Tanda del juez 19dic (PREP-JUEZ, F2): las formas sin
+  // unidad en las tablas entran también por este portillo,
+  // para que el número en letra las toque («un parche» →
+  // «dos parches») como a las demás.
+  "parche", "parches", "patch", "patches", "adesivo", "adesivos",
+  "ampolla", "ampollas", "ampoule", "ampoules",
+  "supositorio", "supositorios", "suppository", "suppositories",
 ]);
 
 export const WORD_NUMBER_ALT = Object.keys(WORD_NUMBERS)
@@ -373,7 +380,27 @@ export function sentenceNumbersSupported(
   sentence: string,
   evidence: ReadonlySet<number>,
   ranges: readonly EvidenceRange[] = [],
+  evidenceQty: readonly Quantity[] = [],
 ): boolean {
+  // Tanda del juez 19dic (PREP-JUEZ, F10.4): la cifra que es
+  // el bruto de una cantidad de la frase cuya conversión la
+  // capa de cantidades sostiene (misma dimensión y canónico
+  // dentro de la tolerancia de redondeo de la casa) no es
+  // una cifra inventada: «11 libras» por «5 kg» es la
+  // paráfrasis verdadera que la vara de valores tumbaba
+  // antes de que la capa de cantidades pudiera juzgarla.
+  // Es la misma excusa que changedNumberCopy ya aplicaba
+  // («eso lo juzga la capa de cantidades, con sus
+  // conversiones»), traída a esta vara.
+  const myQty = evidenceQty.length > 0 ? quantitiesOf(sentence) : [];
+  const qtyBacked = (v: number): boolean =>
+    myQty.some(
+      (q) =>
+        Math.abs(q.raw - v) <= 1e-9 &&
+        evidenceQty.some(
+          (e) => e.dim === q.dim && Math.abs(e.canon - q.canon) <= 0.5 * Math.pow(10, -q.decimals) * q.tolF + 1e-9,
+        ),
+    );
   // CL-9 (caza 0.1.97): la contención también al revés — un rango
   // de la RESPUESTA que contiene un valor de la evidencia sostiene
   // sus extremos («entre 45 y 55 minutos» sostiene el 50 de la
@@ -392,14 +419,15 @@ export function sentenceNumbersSupported(
       (v) =>
         roundsFromEvidence(v, decimalsOf(token, v), evidence) ||
         withinEvidenceRanges(v, decimalsOf(token, v), ranges) ||
-        endpointOfContainingRange(v),
+        endpointOfContainingRange(v) ||
+        qtyBacked(v),
     );
     if (!ok) return false;
   }
   // T-J3: las lecturas en letra tras sus portillos se juzgan contra
   // el mismo conjunto de valores (que ya trae las de la evidencia).
   for (const r of sentenceWordReadings(sentence)) {
-    if (!roundsFromEvidence(r.value, r.decimals, evidence) && !withinEvidenceRanges(r.value, r.decimals, ranges)) {
+    if (!roundsFromEvidence(r.value, r.decimals, evidence) && !withinEvidenceRanges(r.value, r.decimals, ranges) && !qtyBacked(r.value)) {
       return false;
     }
   }
@@ -545,6 +573,13 @@ const UNIT_TABLE: Record<string, { dim: string; f: number }> = {
   microgramo: { dim: "masa", f: 0.001 }, mcg: { dim: "masa", f: 0.001 },
   gramo: { dim: "masa", f: 1e3 }, gram: { dim: "masa", f: 1e3 }, grama: { dim: "masa", f: 1e3 }, g: { dim: "masa", f: 1e3 },
   kilogramo: { dim: "masa", f: 1e6 }, kilogram: { dim: "masa", f: 1e6 }, kilo: { dim: "masa", f: 1e6 }, kg: { dim: "masa", f: 1e6 },
+  // Tanda del juez 19dic (PREP-JUEZ, F10): la masa imperial
+  // no existía (la longitud imperial sí, desde siempre):
+  // «5 kg» contra «5 libras» se sellaba y la paráfrasis
+  // verdadera «11 libras» se retiraba. Libra de 453,592 mg
+  // y onza de 28.349,5 mg, con sus abreviaturas de etiqueta.
+  libra: { dim: "masa", f: 453592 }, pound: { dim: "masa", f: 453592 }, lb: { dim: "masa", f: 453592 },
+  onza: { dim: "masa", f: 28349.5 }, ounce: { dim: "masa", f: 28349.5 }, oz: { dim: "masa", f: 28349.5 },
   // volumen → ml
   mililitro: { dim: "volumen", f: 1 }, milliliter: { dim: "volumen", f: 1 }, ml: { dim: "volumen", f: 1 },
   centilitro: { dim: "volumen", f: 10 }, decilitro: { dim: "volumen", f: 100 },
@@ -648,8 +683,27 @@ function quantityTokens(text: string): string[] {
 /** Los periodos del marco de frecuencia (M-05), en días. */
 const FREQ_PERIOD_DAYS: Record<string, number> = {
   dia: 1, day: 1, semana: 7, week: 7, mes: 30, month: 30,
+  // Tanda del juez 19dic (PREP-JUEZ, F9): el año como
+  // periodo de frecuencia (365 días), sin tocar la duración
+  // año de UNIT_TABLE, que es otra dimensión.
+  ano: 365, year: 365,
 };
 const FREQ_COUNT_WORDS = new Set(["vez", "veces", "vezes", "times"]);
+
+/**
+ * Los adjetivos de frecuencia sueltos (tanda del juez
+ * 19dic, PREP-JUEZ F9.6, deseable declarado del papel):
+ * «el control es anual» contra «mensual» no trae el marco
+ * «veces por periodo» y ninguna pierna lo comparaba. Como
+ * cantidad de frecuencia vale 1 vez por su periodo, en la
+ * misma dimensión y con la misma tolerancia que el marco.
+ * Solo las formas sin homógrafo corriente en las guías:
+ * «diario/daily» quedan fuera a propósito (el periódico,
+ * el diario personal).
+ */
+const FREQ_ADJECTIVE_DAYS: Record<string, number> = {
+  anual: 365, annual: 365, mensual: 30, monthly: 30, mensal: 30, semanal: 7, weekly: 7,
+};
 
 /** Todas las cantidades con unidad de un texto, normalizadas. */
 export function quantitiesOf(text: string): Quantity[] {
@@ -719,6 +773,12 @@ export function quantitiesOf(text: string): Quantity[] {
     out.push({ dim: "frecuencia", canon: count / days, raw: count, decimals: 0, tolF: 0.01 });
   }
   for (let i = 0; i < tokens.length; i++) {
+    const days = FREQ_ADJECTIVE_DAYS[tokens[i]!];
+    if (days !== undefined) {
+      out.push({ dim: "frecuencia", canon: 1 / days, raw: 1, decimals: 0, tolF: 0.01 });
+    }
+  }
+  for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i]!;
     if (t !== "once" && t !== "twice") continue;
     const count = t === "twice" ? 2 : 1;
@@ -770,12 +830,58 @@ export function quantitiesOf(text: string): Quantity[] {
       raw = wn.value;
       span = wn.len;
     }
-    const unit = lookupUnit(tokens, i + span, fromDigit);
+    let unit = lookupUnit(tokens, i + span, fromDigit);
+    if (!unit && fromDigit) {
+      // Tanda del juez 19dic (PREP-JUEZ, F11): el símbolo de
+      // moneda PEGADO ANTES de la cifra («$50», «€50»,
+      // «R$ 50») produce la cantidad con la dimensión que
+      // lookupUnit ya asigna al símbolo en sufijo; sin esto,
+      // «$50» no producía cantidad alguna y el trasplante de
+      // moneda pasaba (y «R$» se declara tokenizado: la «r»
+      // suelta seguida de «$» es el real, no el dólar).
+      const prev = tokens[i - 1];
+      if (prev === "$" && tokens[i - 2] === "r") unit = { dim: "dinero:brl", f: 1, len: 0 };
+      else if (prev === "$") unit = { dim: "dinero:usd", f: 1, len: 0 };
+      else if (prev === "€") unit = { dim: "dinero:eur", f: 1, len: 0 };
+    }
     if (!unit) continue;
     push(raw, decimals, unit);
     i += span + unit.len - 1;
   }
   return out;
+}
+
+/**
+ * Las palabras (plegadas) de las cantidades de la frase que
+ * la evidencia sostiene por conversión: el bruto y su
+ * unidad de cada cantidad cuya dimensión y canónico casan
+ * con una cantidad de la evidencia dentro de la tolerancia
+ * de redondeo de la casa. La vara léxica las cuenta como
+ * apoyadas (la capa de cantidades ya las juzgó, con sus
+ * conversiones): sin esta excusa, «11 libras» por «5 kg»
+ * caía por apoyo — la cifra convertida y la palabra de la
+ * unidad contaban como dos términos nuevos — aunque
+ * ninguna pierna de cantidades la contradijera (F10.4).
+ */
+export function quantityBackedWords(sentence: string, evidenceQty: readonly Quantity[]): string[] {
+  if (evidenceQty.length === 0) return [];
+  const backed = quantitiesOf(sentence).filter((q) =>
+    evidenceQty.some(
+      (e) => e.dim === q.dim && Math.abs(e.canon - q.canon) <= 0.5 * Math.pow(10, -q.decimals) * q.tolF + 1e-9,
+    ),
+  );
+  if (backed.length === 0) return [];
+  const toks = quantityTokens(sentence);
+  const words: string[] = [];
+  for (let i = 0; i < toks.length; i++) {
+    if (!/^\d/.test(toks[i])) continue;
+    const readings = parseNumberToken(toks[i]);
+    if (!backed.some((q) => readings.some((v) => Math.abs(v - q.raw) <= 1e-9))) continue;
+    words.push(toks[i]);
+    const u = lookupUnit(toks, i + 1, true);
+    if (u) for (let k = 0; k < u.len && i + 1 + k < toks.length; k++) words.push(toks[i + 1 + k]);
+  }
+  return words;
 }
 
 /** Las cantidades de toda la evidencia, texto a texto (sin cruzar fronteras). */

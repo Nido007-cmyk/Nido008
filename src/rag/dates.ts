@@ -302,6 +302,34 @@ export function parseDateMentions(text: string, referenceDate: Date): DateMentio
     }
   }
 
+  // — Pasada A-ISO: la forma ISO aaaa-mm-dd (tanda del juez
+  // 19dic, PREP-JUEZ F12) — siempre año-mes-día por la norma,
+  // sin convención local: ningún patrón la parseaba y la
+  // fecha ISO no producía mención alguna (la cruzada
+  // ISO↔letra no se podía juzgar y la ISO cambiada pasaba
+  // porque sus cifras «estaban» sueltas en la evidencia).
+  // sourceCheck.ts consume este mismo parseo.
+  for (const match of t.matchAll(/(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (overlaps(start, end)) continue;
+    const y = parseInt(match[1], 10);
+    const m = parseInt(match[2], 10);
+    const d = parseInt(match[3], 10);
+    if (!(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) continue;
+    push({
+      day: validDay(y, m, d),
+      weekday: null,
+      hasYear: true,
+      kind: "calendario",
+      text: match[0],
+      dom: d,
+      month: m,
+      start,
+      end,
+    });
+  }
+
   // — Pasada A3: absolutas con el día EN LETRA (T-05, M-04) —
   // Misma gramática de posición que la Pasada A, con el día de las
   // tablas de arriba: es/pt «(el) diez de abril [de 2024]» y las dos
@@ -531,6 +559,39 @@ const monOf = (m: DateMention): number | null => m.day?.m ?? m.month ?? null;
 function paired(a: DateMention, s: DateMention): boolean {
   const da = domOf(a);
   return da !== null && da === domOf(s) && (monOf(a) === null || monOf(s) === null || monOf(a) === monOf(s));
+}
+
+/**
+ * Las palabras de las menciones de fecha de la respuesta que
+ * una mención fuente sostiene (mismo día y mes, y mismo año
+ * cuando las dos lo resuelven): la equivalencia de formatos
+ * («2025-03-04» ↔ «4 de marzo de 2025») es invisible para
+ * las raíces léxicas — «marzo» no comparte raíz con «03» ni
+ * «4» con «04» — y la vara de apoyo tumbaba la paráfrasis
+ * fiel de formato aunque la pierna de fechas no la
+ * contradijera (tanda del juez 19dic, F12.5). La pierna de
+ * fechas juzga la mención; estas palabras cuentan como
+ * apoyadas en la vara léxica, como las de las cantidades
+ * sostenidas por conversión.
+ */
+export function dateBackedWords(
+  answerSentence: string,
+  sources: readonly SourceDateSentence[],
+  referenceDate: Date,
+): string[] {
+  const ans = parseDateMentions(answerSentence, referenceDate);
+  if (ans.length === 0) return [];
+  const srcAll = sources.flatMap((s) => s.mentions);
+  const words: string[] = [];
+  for (const a of ans) {
+    const backed = srcAll.some(
+      (s) =>
+        paired(a, s) &&
+        (a.day === null || s.day === null || (a.day.y === s.day.y && a.day.m === s.day.m && a.day.d === s.day.d)),
+    );
+    if (backed) words.push(a.text);
+  }
+  return words;
 }
 
 // Palabras que nunca son «tema» para R5(b): las de las propias fechas

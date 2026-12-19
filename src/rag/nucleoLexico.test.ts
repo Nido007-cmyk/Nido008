@@ -74,6 +74,21 @@ const STEM_FIJADO: Record<string, string> = {
   ultima: "ultima",
   ultimo: "ultimo",
   last: "last",
+  "máxima": "maxima",
+  "máximo": "maximo",
+  maxima: "maxima",
+  maximo: "maximo",
+  maximum: "maximum",
+  highest: "highest",
+  mayor: "mayor",
+  maior: "maior",
+  "mínima": "minima",
+  "mínimo": "minimo",
+  minima: "minima",
+  minimo: "minimo",
+  minimum: "minimum",
+  lowest: "lowest",
+  menor: "menor",
 };
 
 describe("T-19 V5b · tabla de roles contra el stemmer de producción", () => {
@@ -94,7 +109,7 @@ describe("T-19 V5b · tabla de roles contra el stemmer de producción", () => {
 
 // ------------------------------------------------------------ valueRolePairs
 
-describe("T-19 V5b · valueRolePairs (emparejado por la cifra precedente)", () => {
+describe("T-19 V5b · valueRolePairs (emparejado por la cifra más cercana en su cláusula)", () => {
   it("la cifra manda sobre los roles que la siguen, y una segunda cifra reparte los suyos", () => {
     const pairs = valueRolePairs(
       "La dosis es de 500 mg por toma y el tope es de 3000 mg al día.",
@@ -102,12 +117,46 @@ describe("T-19 V5b · valueRolePairs (emparejado por la cifra precedente)", () =
     expect(pairs).toEqual(new Set(["500|perdose", "3000|perday"]));
   });
 
-  it("un rol sin cifra precedente en su frase no empareja", () => {
-    expect(valueRolePairs("La toma es de 500 mg.")).toEqual(new Set());
+  // Defecto asentado de la tanda del juez 19dic (F3.10 de
+  // PREP-JUEZ-PC §5): la extracción vieja miraba solo la
+  // cifra PRECEDENTE, así que el rol delante de su cifra
+  // («la toma es de 500 mg», «la última dosis es 5 mg»)
+  // no emparejaba nunca o emparejaba con la cifra del
+  // vecino, y el intercambio primera/última quedaba fuera
+  // de la pierna. El caso de abajo fijaba ese hueco como
+  // bueno («un rol sin cifra precedente no empareja»); se
+  // reescribe con la cura: el rol se empareja con la cifra
+  // más cercana de su cláusula, delante o detrás.
+  it("el rol delante de su cifra empareja con ella (la forma natural de las guías)", () => {
+    expect(valueRolePairs("La toma es de 500 mg.")).toEqual(new Set(["500|perdose"]));
+    expect(valueRolePairs("La última dosis es 5 mg.")).toEqual(new Set(["5|last"]));
+  });
+
+  it("F3.10: la evidencia ata cada rol a su cifra, no a la del vecino", () => {
+    const pairs = valueRolePairs("La primera dosis es 10 mg y la última es 5 mg.");
+    expect(pairs).toEqual(new Set(["10|first", "5|last"]));
   });
 
   it("el emparejado no cruza de frase: la cifra de la anterior no ata el rol de la siguiente", () => {
     expect(valueRolePairs("Son 500 mg. La toma es diaria.")).toEqual(new Set());
+  });
+
+  // La aceptación discriminante de F3.10 (los cuatro
+  // controles): con la evidencia «la primera dosis es
+  // 10 mg y la última es 5 mg», afirmar la última en 10
+  // choca y afirmarla en 5 no; y con la evidencia de
+  // mínima/máxima, la máxima en su cifra no choca y en la
+  // de la mínima sí. La cura ingenua (emparejar también
+  // con la cifra siguiente, sin cláusula ni cercanía)
+  // daría 10|last como respaldo en la propia evidencia y
+  // el primer control no podría disparar.
+  it("F3.10 y F3.1: los cuatro controles del intercambio de roles", () => {
+    const f1 = conjuntosFuente(["La primera dosis es 10 mg y la última es 5 mg."]);
+    expect(valueRoleConflict("La última dosis es 10 mg.", f1.pairs, f1.roles, f1.numbers)).toBe(true);
+    expect(valueRoleConflict("La última dosis es 5 mg.", f1.pairs, f1.roles, f1.numbers)).toBe(false);
+    const f2 = conjuntosFuente(["La dosis mínima es 10 mg y la máxima es 20 mg."]);
+    expect(valueRoleConflict("La dosis máxima es 20 mg.", f2.pairs, f2.roles, f2.numbers)).toBe(false);
+    expect(valueRoleConflict("La dosis máxima es 10 mg.", f2.pairs, f2.roles, f2.numbers)).toBe(true);
   });
 
   it("la guía de presión empareja la cifra de la delantera con su lado", () => {
