@@ -429,7 +429,12 @@ describe("R6: invalidación del messenger en Clear All Data", () => {
     // forzar la lectura del Keystore (sin fila, getIdentity retorna null sin
     // tocar el backend). F-2: una fila SIN sk en ningún lado ya no puede
     // usarse como puerta: lanza P2PIdentityKeyLossError en vez de pausar.
-    mem.identity = [{ pk_hex: "aa".repeat(32), sk_hex: "bb".repeat(32), name: "Test", sign_pk_hex: null }];
+    // S3: la fila legada siembra una pareja REAL (pk y sk del mismo par):
+    // con bytes sueltos, la pública derivada de la sk no coincidiría con
+    // pk_hex y getIdentity lanzaría el error de pareja mezclada antes de
+    // llegar a la invalidación que este test ejercita.
+    const legacy = generateIdentity();
+    mem.identity = [{ pk_hex: toHex(legacy.publicKey), sk_hex: toHex(legacy.secretKey), name: "Test", sign_pk_hex: null }];
     let releaseRead!: () => void;
     let enteredRead!: () => void;
     const readStarted = new Promise<void>((r) => {

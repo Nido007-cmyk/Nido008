@@ -22,7 +22,7 @@ import {
   storeP2PPrivateKey,
   storeP2PSigningKey,
 } from "../privacy/keyManager.js";
-import { fromHex, randomNonce, signingKeypairFromSeed, generateSigningKeypair, toHex, type KeyPair } from "./crypto.js";
+import { boxKeypairFromSecretKey, fromHex, randomNonce, signingKeypairFromSeed, generateSigningKeypair, toHex, type KeyPair } from "./crypto.js";
 import { normalizeContactName } from "./contactName.js";
 
 /**
@@ -60,6 +60,25 @@ function p2pIdentityKeyLost(alias: string, pkHex: string): P2PIdentityKeyLossErr
     `P2P identity key lost: durable identity ${pkHex.slice(0, 16)}… exists ` +
       `but Keystore secret "${alias}" is missing. This is key loss, not a ` +
       `first run — refusing to silently generate a new identity.`,
+  );
+}
+
+/**
+ * S3 — Variante de la pérdida de clave: el secreto SÍ está en el Keystore,
+ * pero no es la pareja de la pública durable. Es lo que queda tras
+ * «Restaurar con clave» con un respaldo de OTRO aparato: la base trae la
+ * pública vieja y el Keystore guarda la privada de este. Devolver ese par
+ * mezclado hacía fallar todos los saludos sin aviso; se trata como
+ * pérdida de clave (mismo error tipado, misma ruta de recuperación).
+ */
+function p2pIdentityKeyMismatch(alias: string, pkHex: string): P2PIdentityKeyLossError {
+  return new P2PIdentityKeyLossError(
+    alias,
+    pkHex,
+    `P2P identity key mismatch: durable identity ${pkHex.slice(0, 16)}… does ` +
+      `not match the Keystore secret "${alias}" (for example, a database ` +
+      `restored from another device). Refusing to use a mixed key pair — ` +
+      `this is key loss, not a first run.`,
   );
 }
 
@@ -362,7 +381,21 @@ export interface P2PIdentity {
 export async function getSigningKeypair(): Promise<KeyPair> {
   const skHex = await loadP2PSigningKey();
   if (skHex) {
-    return signingKeypairFromSeed(fromHex(skHex));
+    const kp = signingKeypairFromSeed(fromHex(skHex));
+    // S3: si la fila durable registró una spk, la semilla del Keystore
+    // tiene que derivar ESA spk. Tras restaurar la base de otro aparato,
+    // la fila trae la spk vieja y el Keystore la semilla de este: sin la
+    // comparación se firmaba con una clave cuya pública registrada es
+    // otra, y los peers rechazaban los handshakes sin aviso.
+    await migrate();
+    const db = await getMemoryDb();
+    const row = await db.getFirstAsync<{ pk_hex: string; sign_pk_hex: string | null }>(
+      "SELECT pk_hex, sign_pk_hex FROM p2p_identity LIMIT 1",
+    );
+    if (row?.sign_pk_hex && toHex(kp.publicKey) !== row.sign_pk_hex.toLowerCase()) {
+      throw p2pIdentityKeyMismatch(P2P_SIGN_SK_ALIAS, row.pk_hex);
+    }
+    return kp;
   }
   await migrate();
   const db = await getMemoryDb();
@@ -405,6 +438,11 @@ export async function getSigningKeypair(): Promise<KeyPair> {
  * pares conservan las claves viejas, los handshakes fallan y el usuario
  * jamás se entera de que su identidad cambió). null solo significa
  * "nunca se creó ninguna identidad".
+ *
+ * S3 (fail-closed, pareja coherente): si el secreto existe pero NO es la
+ * pareja de la pública durable (base restaurada de otro aparato), también
+ * se lanza P2PIdentityKeyLossError: la pública que se anuncia es siempre
+ * la que deriva de la privada que se devuelve, o no se devuelve nada.
  */
 export async function getIdentity(): Promise<P2PIdentity | null> {
   await migrate();
@@ -432,7 +470,19 @@ export async function getIdentity(): Promise<P2PIdentity | null> {
     // F-2: fila durable sin secreto = pérdida de clave, no first-run.
     throw p2pIdentityKeyLost(P2P_SK_ALIAS, row.pk_hex);
   }
-  return { publicKey: fromHex(row.pk_hex), secretKey: fromHex(skHex), name: row.name };
+  // S3: la pública durable y la privada del Keystore deben ser la misma
+  // pareja. Tras «Restaurar con clave» con un respaldo de OTRO aparato,
+  // la fila trae la pública vieja y el Keystore guarda la privada de
+  // este: devolver ese par mezclado anunciaba una pública cuyo secreto
+  // no tenemos, y todos los saludos fallaban en silencio. Se deriva la
+  // pública desde la privada y, si no coincide con la durable, es
+  // pérdida de clave (P2PIdentityKeyLossError, la ruta de recuperación
+  // ya existente) — nunca un par mezclado.
+  const secretKey = fromHex(skHex);
+  if (toHex(boxKeypairFromSecretKey(secretKey).publicKey) !== row.pk_hex.toLowerCase()) {
+    throw p2pIdentityKeyMismatch(P2P_SK_ALIAS, row.pk_hex);
+  }
+  return { publicKey: fromHex(row.pk_hex), secretKey, name: row.name };
 }
 
 /**
