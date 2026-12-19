@@ -1770,7 +1770,8 @@
       "privateCheckFailed": "Não consegui verificar se este contato aceita a saudação privada, então não chamei e sua identidade não saiu deste computador. Tente de novo.",
       "privateOnlyOldContact": "«Só saudação privada» está ativada e este contato usa um NIDO antigo que não a aceita, então não chamei. Peça para ele atualizar ou desative a opção em Ajustes → Segurança.",
       "privateOnlyNoTarget": "«Só saudação privada» está ativada: só é possível chamar seus contatos, pela lista de contatos.",
-      "privateOnlyPlainHello": "Uma chamada com saudação às claras foi recusada («Só saudação privada» está ativada)."
+      "privateOnlyPlainHello": "Uma chamada com saudação às claras foi recusada («Só saudação privada» está ativada).",
+      "identityKeyLost": "Falta a chave de identidade deste NIDO neste computador, por isso as Mensagens estão em pausa. Pode começar de novo com uma identidade nova na secção NIDO."
     },
     "back": "‹ Voltar",
     "online": "ao alcance",
@@ -1890,7 +1891,15 @@
     "delete": "Excluir",
     "notifyTitle": "NIDO",
     "notifyBody": "Você tem uma nova mensagem NIDO.",
-    "fingerprintLabel": "Sua impressão digital:"
+    "fingerprintLabel": "Sua impressão digital:",
+    "keyLostTitle": "Este NIDO perdeu a sua chave de identidade",
+    "keyLostBody": "A identidade guardada neste computador já não tem aqui a sua chave secreta (por exemplo, depois de restaurar uma cópia de outro aparelho). O NIDO nunca cria uma substituição em silêncio. Se começar de novo, a identidade antiga fica arquivada neste computador, é criada uma nova e os seus contactos não reconhecerão este NIDO: terá de emparelhar outra vez com cada um deles.",
+    "keyLostStart": "Começar de novo com uma identidade nova",
+    "keyLostConfirmTitle": "Criar uma identidade nova?",
+    "keyLostConfirmBody": "Os seus contactos verão um NIDO diferente e o emparelhamento começa do zero. Isto não pode ser anulado.",
+    "keyLostConfirm": "Sim, criar a identidade nova",
+    "keyLostDone": "Identidade nova criada. Emparelhe outra vez com os seus contactos para que reconheçam este NIDO.",
+    "keyLostFailed": "Não foi possível criar a identidade nova: {{error}}"
   },
   "reportMail": {
     "answer": {

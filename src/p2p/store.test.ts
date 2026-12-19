@@ -9,6 +9,7 @@ import {
   createMemorySecureBackend,
   setTestSecureBackend,
   loadP2PPrivateKey,
+  loadP2PSigningKey,
   storeP2PSigningKey,
   SecureStoreReadError,
   type SecureBackend,
@@ -52,7 +53,7 @@ vi.mock("../agent/memory/memoryStore.js", async () => {
   return p2pMemoryStoreModule(mem);
 });
 
-import { deleteIdentity, getIdentity, getSigningKeypair, saveIdentity, P2PIdentityKeyLossError, saveMessage, getConversation, saveContact, claimHelloNonce, pruneHelloNonceCache, clearHelloNonceCache, deleteHelloNoncesForPeer, saveInboundMessageWithAckLog, getDeliveryAckLogEntry, hasDeliveryAckLogEntry, pruneDeliveryAckLog, messageExists, getOutboundMessage, getSentOutbox, markOutboundDelivered, markOutboundFailed, incrementAckAttempts, resetOutboundForRetry, failPeerOutbox, recoverSentOutboxToQueued, recordLateAck, getLateAckRecord, applyVerifiedAtMigration } from "./store.js";
+import { archiveAndClearP2PIdentity, deleteIdentity, getIdentity, getSigningKeypair, saveIdentity, P2PIdentityKeyLossError, saveMessage, getConversation, saveContact, claimHelloNonce, pruneHelloNonceCache, clearHelloNonceCache, deleteHelloNoncesForPeer, saveInboundMessageWithAckLog, getDeliveryAckLogEntry, hasDeliveryAckLogEntry, pruneDeliveryAckLog, messageExists, getOutboundMessage, getSentOutbox, markOutboundDelivered, markOutboundFailed, incrementAckAttempts, resetOutboundForRetry, failPeerOutbox, recoverSentOutboxToQueued, recordLateAck, getLateAckRecord, applyVerifiedAtMigration } from "./store.js";
 
 beforeEach(() => {
   resetP2PMem(mem);
@@ -143,6 +144,43 @@ describe("p2p/store: la privada nunca vive en la base", () => {
     // Tras recuperarse: el MISMO par, no uno regenerado.
     const kp2 = await getSigningKeypair();
     expect(toHex(kp2.publicKey)).toBe(pub1);
+  });
+});
+
+describe("p2p/store: archiveAndClearP2PIdentity — el archivo que la recuperación deja", () => {
+  it("archiva la identidad con su traza, borra la fila y las dos claves, y limpia la caché de saludos", async () => {
+    const kp = generateIdentity();
+    await saveIdentity(kp.publicKey, kp.secretKey, "Yo");
+    await getSigningKeypair(); // registra sign_pk_hex y guarda la semilla
+    const rec = await archiveAndClearP2PIdentity("p2p-identity-keystore-key-loss");
+    expect(rec).not.toBeNull();
+    expect(rec!.oldPkHex).toBe(toHex(kp.publicKey));
+    expect(rec!.oldName).toBe("Yo");
+    expect(rec!.oldSignPkHex).not.toBeNull();
+    expect(mem.identityArchive).toHaveLength(1);
+    expect(mem.identityArchive[0]).toMatchObject({
+      pk_hex: toHex(kp.publicKey),
+      name: "Yo",
+      reason: "p2p-identity-keystore-key-loss",
+    });
+    expect(mem.identity).toHaveLength(0);
+    expect(await getIdentity()).toBeNull();
+    expect(await loadP2PPrivateKey()).toBeNull();
+    expect(await loadP2PSigningKey()).toBeNull();
+  });
+
+  it("sin identidad durable no archiva nada y devuelve null", async () => {
+    expect(await archiveAndClearP2PIdentity("p2p-identity-keystore-key-loss")).toBeNull();
+    expect(mem.identityArchive).toHaveLength(0);
+  });
+
+  it("archivar dos veces la misma identidad no duplica el asiento (INSERT OR IGNORE)", async () => {
+    const kp = generateIdentity();
+    await saveIdentity(kp.publicKey, kp.secretKey, "Yo");
+    await archiveAndClearP2PIdentity("uno");
+    await saveIdentity(kp.publicKey, kp.secretKey, "Yo");
+    await archiveAndClearP2PIdentity("dos");
+    expect(mem.identityArchive).toHaveLength(1);
   });
 });
 

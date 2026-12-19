@@ -106,6 +106,8 @@ contextBridge.exposeInMainWorld("nido", {
         ipcRenderer.invoke("nido:p2p-block", {pkHex, blocked}),
     p2pDelete: (pkHex: string) => ipcRenderer.invoke("nido:p2p-delete", {pkHex}),
     p2pReport: (pkHex: string) => ipcRenderer.invoke("nido:p2p-report", {pkHex}),
+    p2pRecoverIdentity: (confirmed: boolean) =>
+        ipcRenderer.invoke("nido:p2p-recover-identity", {confirmed}),
     onP2PEvent: (cb: (payload: unknown) => void) => {
         const listener = (_event: unknown, payload: unknown) => cb(payload);
         ipcRenderer.on("nido:p2p-event", listener as never);

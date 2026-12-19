@@ -156,6 +156,9 @@ const REARM_CHANNELS = [
   "nido:p2p-pair",
   // PA20: denunciar a un contacto es gesto de la persona.
   "nido:p2p-report",
+  // S3: recuperar la identidad tras perder la clave es gesto
+  // de la persona (doble confirmación en la tarjeta).
+  "nido:p2p-recover-identity",
   "nido:p2p-send",
   "nido:p2p-verify",
   // API local: encenderla, apagarla, cambiar el puerto o la clave

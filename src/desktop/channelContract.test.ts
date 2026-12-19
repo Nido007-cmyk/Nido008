@@ -224,7 +224,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // de Ajustes añade nido:mcp-state, nido:mcp-save,
     // nido:mcp-remove, nido:mcp-set-enabled y
     // nido:mcp-reconnect (108/108).
-    expect(invoked.size).toBe(108);
+    // Re-firmado en la recuperación de S3 (segunda pasada
+    // 2026-12-19): la tarjeta de pérdida de identidad del
+    // panel NIDO añade nido:p2p-recover-identity (109/109).
+    expect(invoked.size).toBe(109);
     expect(sent).toEqual(new Set(["nido:confirm-response", "nido:voice-dictation-audio"]));
     // Re-firmado en E8 (paso 6): el clic de la notificación
     // del sistema y las acciones de la bandeja emiten
@@ -399,7 +402,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // mcpReconnect. 122 → 123 en la pasada como usuario
     // (2026-12-16): onConfirmCancelled, el cierre en la
     // ventana de las tarjetas que la carcasa drena.
-    expect(exposed.size).toBe(123);
+    // 123 → 124 en la recuperación de S3 (segunda pasada
+    // 2026-12-19): p2pRecoverIdentity, el gesto de la
+    // tarjeta de pérdida de identidad del panel NIDO.
+    expect(exposed.size).toBe(124);
     expect([...typed].sort()).toEqual([...exposed].sort());
   });
 
@@ -455,8 +461,10 @@ describe("IPC channel contract census (tanda 14)", () => {
     // nido:local-api-set y nido:local-api-rotate-key) y la
     // pieza 7 (herramientas MCP) en 108: los cinco canales
     // nido:mcp-* de la tarjeta de Ajustes.
-    expect(invoked.size).toBe(108);
-    expect(handled.size).toBe(108);
+    // La recuperación de S3 lo deja en 109:
+    // nido:p2p-recover-identity, invocado y manejado.
+    expect(invoked.size).toBe(109);
+    expect(handled.size).toBe(109);
   });
 
   it("services install before the shell boots (R-2)", () => {
