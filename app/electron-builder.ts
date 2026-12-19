@@ -27,59 +27,58 @@ const buildFlavor = process.env["NIDO_BUILD_FLAVOR"] === "bench" ? "bench" : "pr
  */
 export default {
     appId: appId,
-    // Esquema de electron-builder v27: el desempaquetado del asar se
-    // declara en asar.unpack (antes asarUnpack) y los ficheros en
-    // fileOptions.files (antes files a nivel raíz).
-    asar: {
-        unpack: [
-            "node_modules/node-llama-cpp/bins",
-            "node_modules/node-llama-cpp/llama/localBuilds",
-            "node_modules/@node-llama-cpp/*",
-            // E2-11 (tanda 14): el .node de la base cifrada no puede
-            // cargarse desde dentro del asar; viaja desempaquetado.
-            "node_modules/better-sqlite3-multiple-ciphers",
-            // E6 paso 6, por la cura F-E6-BUILD: el motor de OCR
-            // carga en tiempo de ejecución piezas que no pueden
-            // abrirse desde dentro del asar: el binario nativo de
-            // Skia (dlopen exige una ruta real), el worker de
-            // tesseract.js con su núcleo WASM y su detector (un
-            // worker thread resuelve sus módulos en disco, sin la
-            // resolución consciente del asar del proceso
-            // principal), y el worker, los cmaps y las fuentes de
-            // pdfjs-dist, que el motor abre por ruta de fichero.
-            // Los dos patrones de tesseract van en forma de globo
-            // entera a propósito: el empaquetador solo expande a
-            // `/**/*` los patrones sin punto, y «tesseract.js»
-            // lleva punto en el nombre, así que la forma de
-            // directorio a secas no desempaquetaba nada (medido
-            // en la cura: el paquete salía con el motor dentro
-            // del asar).
-            "node_modules/@napi-rs/canvas",
-            "node_modules/@napi-rs/canvas-*",
-            "node_modules/tesseract.js/**/*",
-            "node_modules/tesseract.js-core/**/*",
-            "node_modules/wasm-feature-detect",
-            "node_modules/pdfjs-dist",
-            // E9 paso 1: el runtime de voz (sherpa-onnx-node y su
-            // paquete de plataforma) carga su .node y sus
-            // bibliotecas ONNX por dlopen desde el proceso de
-            // utilidad: no pueden abrirse desde dentro del asar.
-            // El filtrado de binarios de otras plataformas de
-            // estos paquetes es la pierna P-7 de E12, no de esta
-            // etapa.
-            "node_modules/sherpa-onnx-node",
-            "node_modules/sherpa-onnx-*",
-            // Visión (preguntar sobre fotos): el proceso de visión
-            // carga el .node del paquete de plataforma de
-            // @fugood/llama.node por require; un .node no se abre
-            // desde dentro del asar. El JavaScript del paquete
-            // principal se queda dentro: Electron lo lee del asar
-            // y resuelve el .node desempaquetado (medido con el
-            // paquete de Linux: el proceso de visión carga el motor
-            // desde resources/app.asar).
-            "node_modules/@fugood/node-llama-*"
-        ]
-    },
+    // Esquema de electron-builder v26 (la serie estable, DEP-01):
+    // el desempaquetado del asar se declara en asarUnpack y los
+    // ficheros en files a nivel raíz. La forma v27 (asar.unpack y
+    // fileOptions.files) vuelve cuando la serie 27 sea estable.
+    asarUnpack: [
+        "node_modules/node-llama-cpp/bins",
+        "node_modules/node-llama-cpp/llama/localBuilds",
+        "node_modules/@node-llama-cpp/*",
+        // E2-11 (tanda 14): el .node de la base cifrada no puede
+        // cargarse desde dentro del asar; viaja desempaquetado.
+        "node_modules/better-sqlite3-multiple-ciphers",
+        // E6 paso 6, por la cura F-E6-BUILD: el motor de OCR
+        // carga en tiempo de ejecución piezas que no pueden
+        // abrirse desde dentro del asar: el binario nativo de
+        // Skia (dlopen exige una ruta real), el worker de
+        // tesseract.js con su núcleo WASM y su detector (un
+        // worker thread resuelve sus módulos en disco, sin la
+        // resolución consciente del asar del proceso
+        // principal), y el worker, los cmaps y las fuentes de
+        // pdfjs-dist, que el motor abre por ruta de fichero.
+        // Los dos patrones de tesseract van en forma de globo
+        // entera a propósito: el empaquetador solo expande a
+        // `/**/*` los patrones sin punto, y «tesseract.js»
+        // lleva punto en el nombre, así que la forma de
+        // directorio a secas no desempaquetaba nada (medido
+        // en la cura: el paquete salía con el motor dentro
+        // del asar).
+        "node_modules/@napi-rs/canvas",
+        "node_modules/@napi-rs/canvas-*",
+        "node_modules/tesseract.js/**/*",
+        "node_modules/tesseract.js-core/**/*",
+        "node_modules/wasm-feature-detect",
+        "node_modules/pdfjs-dist",
+        // E9 paso 1: el runtime de voz (sherpa-onnx-node y su
+        // paquete de plataforma) carga su .node y sus
+        // bibliotecas ONNX por dlopen desde el proceso de
+        // utilidad: no pueden abrirse desde dentro del asar.
+        // El filtrado de binarios de otras plataformas de
+        // estos paquetes es la pierna P-7 de E12, no de esta
+        // etapa.
+        "node_modules/sherpa-onnx-node",
+        "node_modules/sherpa-onnx-*",
+        // Visión (preguntar sobre fotos): el proceso de visión
+        // carga el .node del paquete de plataforma de
+        // @fugood/llama.node por require; un .node no se abre
+        // desde dentro del asar. El JavaScript del paquete
+        // principal se queda dentro: Electron lo lee del asar
+        // y resuelve el .node desempaquetado (medido con el
+        // paquete de Linux: el proceso de visión carga el motor
+        // desde resources/app.asar).
+        "node_modules/@fugood/node-llama-*"
+    ],
     productName: productName,
     // Auditoría 2026-12-15 (PS5): sin «publish» explícito,
     // electron-builder deduce GitHub del remoto de git y deja un
@@ -189,83 +188,81 @@ export default {
         }
         await writeFile(path.join(context.appOutDir, "build-seal.json"), JSON.stringify(seal, null, 2) + "\n");
     },
-    fileOptions: {
-        files: [
-            "dist",
-            "dist-electron",
-            // El build-info.json de la foto de construcción
-            // (pasada del banco, R-1): lo captura el primer paso
-            // de la cadena (scripts/buildPhoto.mjs) y lo lee la
-            // app para su Acerca de; viaja en la raíz del asar.
-            "build-info.json",
-            // En producción la entrada del banco no viaja
-            // (CARCASA-BANCO-FUERA); en sabor banco viaja entera.
-            ...(buildFlavor === "bench" ? [] : ["!dist-electron/bench.js"]),
-            "!node_modules/node-llama-cpp/bins/**/*",
-            // El dirimen de la GPU de E12 (c1): a cada familia
-            // viajan solo dos formas exactas, la base y la de
-            // Vulkan. La familia CUDA (el paquete -cuda y su
-            // copia -cuda-ext) queda fuera, nombrada: con el
-            // globo anterior entraban 624.888.906 B de más en
-            // el paquete desempaquetado.
-            "node_modules/node-llama-cpp/bins/${os}-${arch}/**/*",
-            "node_modules/node-llama-cpp/bins/${os}-${arch}-vulkan/**/*",
-            "!node_modules/node-llama-cpp/llama/localBuilds/**/*",
-            "node_modules/node-llama-cpp/llama/localBuilds/${os}-${arch}/**/*",
-            "node_modules/node-llama-cpp/llama/localBuilds/${os}-${arch}-vulkan/**/*",
-            "!node_modules/@node-llama-cpp/*/bins/**/*",
-            "node_modules/@node-llama-cpp/${os}-${arch}/bins/**/*",
-            "node_modules/@node-llama-cpp/${os}-${arch}-vulkan/bins/**/*",
-            // La misma forma para los prebuilds de la base cifrada
-            // (cura F-E6-BUILD, segundo filo): el paquete npm trae
-            // los .node de todas las plataformas y la verificación
-            // de binarios nativos de electron-builder v27 rechaza
-            // el paquete entero por los ajenos al destino, aunque
-            // nunca se carguen. Al paquete viaja solo el prebuild
-            // de la plataforma y arquitectura del destino (y su
-            // variante musl, que es ELF de la misma arquitectura).
-            "!node_modules/better-sqlite3-multiple-ciphers/prebuilds/**/*",
-            "node_modules/better-sqlite3-multiple-ciphers/prebuilds/${os}-${arch}.node",
-            "node_modules/better-sqlite3-multiple-ciphers/prebuilds/${os}musl-${arch}.node",
-            // Línea expresa para Windows: la macro ${os} se
-            // expande a «win» para ese destino, pero el prebuild
-            // del paquete se llama win32-x64.node; sin esta línea
-            // el paquete de Windows salía sin el .node de la base
-            // cifrada (cazado en la primera build del instalador,
-            // 2026-11-21). En Linux la línea de la macro basta
-            // porque allí ${os} y el nombre del fichero coinciden.
-            // La línea va CONDICIONADA al destino Windows
-            // (cura E9, 2026-11-22): sin condicionar, re-incluía
-            // el prebuild win32 en las builds de Linux y la
-            // verificación de binarios nativos rechazaba el
-            // paquete entero del banco (medido en la puerta de
-            // la escucha: win32-x64.node PE en el paquete linux).
-            ...(process.argv.includes("--win")
-                ? ["node_modules/better-sqlite3-multiple-ciphers/prebuilds/win32-${arch}.node"]
-                : []),
-            // Visión (preguntar sobre fotos): @fugood/llama.node
-            // trae el código fuente de llama.cpp (unos 28 MB que la
-            // app nunca compila) y npm instala además sus variantes
-            // CUDA, Vulkan y WASM. Al paquete viajan solo su
-            // JavaScript y el binario por defecto (CPU) de la
-            // plataforma y arquitectura del destino, el único que
-            // el proceso de visión carga. El paquete de plataforma
-            // se llama por process.platform (linux, win32, darwin):
-            // en Linux la macro ${os} coincide; para Windows y Mac
-            // va su línea expresa, condicionada al destino como la
-            // de la base cifrada.
-            "!node_modules/@fugood/llama.node/src/**/*",
-            "!node_modules/@fugood/llama.node/CMakeLists.txt",
-            "!node_modules/@fugood/node-llama-*/**/*",
-            "node_modules/@fugood/node-llama-${os}-${arch}/**/*",
-            ...(process.argv.includes("--win")
-                ? ["node_modules/@fugood/node-llama-win32-${arch}/**/*"]
-                : []),
-            ...(process.argv.includes("--mac")
-                ? ["node_modules/@fugood/node-llama-darwin-${arch}/**/*"]
-                : [])
-        ]
-    },
+    files: [
+        "dist",
+        "dist-electron",
+        // El build-info.json de la foto de construcción
+        // (pasada del banco, R-1): lo captura el primer paso
+        // de la cadena (scripts/buildPhoto.mjs) y lo lee la
+        // app para su Acerca de; viaja en la raíz del asar.
+        "build-info.json",
+        // En producción la entrada del banco no viaja
+        // (CARCASA-BANCO-FUERA); en sabor banco viaja entera.
+        ...(buildFlavor === "bench" ? [] : ["!dist-electron/bench.js"]),
+        "!node_modules/node-llama-cpp/bins/**/*",
+        // El dirimen de la GPU de E12 (c1): a cada familia
+        // viajan solo dos formas exactas, la base y la de
+        // Vulkan. La familia CUDA (el paquete -cuda y su
+        // copia -cuda-ext) queda fuera, nombrada: con el
+        // globo anterior entraban 624.888.906 B de más en
+        // el paquete desempaquetado.
+        "node_modules/node-llama-cpp/bins/${os}-${arch}/**/*",
+        "node_modules/node-llama-cpp/bins/${os}-${arch}-vulkan/**/*",
+        "!node_modules/node-llama-cpp/llama/localBuilds/**/*",
+        "node_modules/node-llama-cpp/llama/localBuilds/${os}-${arch}/**/*",
+        "node_modules/node-llama-cpp/llama/localBuilds/${os}-${arch}-vulkan/**/*",
+        "!node_modules/@node-llama-cpp/*/bins/**/*",
+        "node_modules/@node-llama-cpp/${os}-${arch}/bins/**/*",
+        "node_modules/@node-llama-cpp/${os}-${arch}-vulkan/bins/**/*",
+        // La misma forma para los prebuilds de la base cifrada
+        // (cura F-E6-BUILD, segundo filo): el paquete npm trae
+        // los .node de todas las plataformas y la verificación
+        // de binarios nativos de electron-builder v27 rechaza
+        // el paquete entero por los ajenos al destino, aunque
+        // nunca se carguen. Al paquete viaja solo el prebuild
+        // de la plataforma y arquitectura del destino (y su
+        // variante musl, que es ELF de la misma arquitectura).
+        "!node_modules/better-sqlite3-multiple-ciphers/prebuilds/**/*",
+        "node_modules/better-sqlite3-multiple-ciphers/prebuilds/${os}-${arch}.node",
+        "node_modules/better-sqlite3-multiple-ciphers/prebuilds/${os}musl-${arch}.node",
+        // Línea expresa para Windows: la macro ${os} se
+        // expande a «win» para ese destino, pero el prebuild
+        // del paquete se llama win32-x64.node; sin esta línea
+        // el paquete de Windows salía sin el .node de la base
+        // cifrada (cazado en la primera build del instalador,
+        // 2026-11-21). En Linux la línea de la macro basta
+        // porque allí ${os} y el nombre del fichero coinciden.
+        // La línea va CONDICIONADA al destino Windows
+        // (cura E9, 2026-11-22): sin condicionar, re-incluía
+        // el prebuild win32 en las builds de Linux y la
+        // verificación de binarios nativos rechazaba el
+        // paquete entero del banco (medido en la puerta de
+        // la escucha: win32-x64.node PE en el paquete linux).
+        ...(process.argv.includes("--win")
+            ? ["node_modules/better-sqlite3-multiple-ciphers/prebuilds/win32-${arch}.node"]
+            : []),
+        // Visión (preguntar sobre fotos): @fugood/llama.node
+        // trae el código fuente de llama.cpp (unos 28 MB que la
+        // app nunca compila) y npm instala además sus variantes
+        // CUDA, Vulkan y WASM. Al paquete viajan solo su
+        // JavaScript y el binario por defecto (CPU) de la
+        // plataforma y arquitectura del destino, el único que
+        // el proceso de visión carga. El paquete de plataforma
+        // se llama por process.platform (linux, win32, darwin):
+        // en Linux la macro ${os} coincide; para Windows y Mac
+        // va su línea expresa, condicionada al destino como la
+        // de la base cifrada.
+        "!node_modules/@fugood/llama.node/src/**/*",
+        "!node_modules/@fugood/llama.node/CMakeLists.txt",
+        "!node_modules/@fugood/node-llama-*/**/*",
+        "node_modules/@fugood/node-llama-${os}-${arch}/**/*",
+        ...(process.argv.includes("--win")
+            ? ["node_modules/@fugood/node-llama-win32-${arch}/**/*"]
+            : []),
+        ...(process.argv.includes("--mac")
+            ? ["node_modules/@fugood/node-llama-darwin-${arch}/**/*"]
+            : [])
+    ],
     mac: {
         target: [{
             target: "dmg",

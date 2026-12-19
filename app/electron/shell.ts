@@ -345,12 +345,12 @@ function installSessionSpellcheckOff() {
 // ---------------------------------------------------------------------
 autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = false;
-// electron-updater 7.0.0-alpha.16 exige decidir qué cabeceras de
-// la petición viajan a otro origen que la fuente (por ejemplo, la
-// redirección de una release a su almacén de ficheros). Sin esta
-// decisión, checkForUpdates rechaza siempre. La casa no envía
-// ninguna: la fuente es pública y no lleva credenciales.
-autoUpdater.crossOriginHeaders = () => [];
+// DEP-01 (19-dic): la cadena de actualización va en la serie
+// estable (electron-updater 6.8.12). La decisión de cabeceras
+// entre orígenes que la alpha 7.0.0 exigía no existe en la serie
+// estable: sin cabeceras de petición configuradas (la casa no
+// configura ninguna), ninguna credencial viaja a la fuente ni a
+// su redirección; la fuente es pública y no las necesita.
 let updateChecksRequested = 0;
 let updateChecksLaunched = 0;
 let updateCheckInFlight: Promise<unknown> | null = null;
