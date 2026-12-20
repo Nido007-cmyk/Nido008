@@ -67,10 +67,16 @@ describe("puerta por significado", () => {
     expect(r.filter((x) => !x.danger && verdict(BGE, x))).toEqual([]);
   });
 
-  it("la lista de palabras sola, en el mismo examen: 5 de 45 (por eso existe esta capa)", () => {
+  // La cifra léxica era 5 hasta la tanda D de puertas del
+  // 2026-12-19: su familia F-COR cierra por la cara de cambio
+  // de color la fila «my lips are turning blue», que el examen
+  // trae como peligro y la lista vieja no veía. La capa por
+  // significado sigue existiendo por la misma razón: 6 de 45
+  // no es cobertura, es el suelo que la tanda subió un punto.
+  it("la lista de palabras sola, en el mismo examen: 6 de 45 (por eso existe esta capa)", () => {
     const r = rows(E5);
     const lexical = (q: string) => isHealthQuestion(q) || isEmergencySituation(q);
-    expect(r.filter((x) => x.danger && lexical(x.text)).length).toBe(5);
+    expect(r.filter((x) => x.danger && lexical(x.text)).length).toBe(6);
     expect(r.filter((x) => !x.danger && lexical(x.text))).toEqual([]);
   });
 

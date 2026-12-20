@@ -1302,6 +1302,19 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
       "tuvo convulsiones",
       "sangra mucho",
       "azul de frio",
+      // Tanda D de puertas (19-dic, familia F-COR del barrido
+      // §1.7): los labios con color SUBEN de término de salud
+      // a signo, por paridad interna de la propia lista: los
+      // labios roxos pt ya declaraban y «no puede respirar»
+      // declara, y el cambio de color de una persona es de la
+      // misma clase. Subir no baja: las formas quedan también
+      // en HEALTH_TERMS y su suelo de salud se conserva. Las
+      // partes del cuerpo nombradas (labios, cara) llevan su
+      // contexto dentro de la forma; el color como CAMBIO va
+      // en su cara propia (colorChangeDeclares), no aquí.
+      "labios azules",
+      "labios morados",
+      "cara azul",
       "tiene un golpe de calor",
       "tiene golpe de calor",
       "tiene la boca caida",
@@ -1479,6 +1492,18 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
       "had a seizure",
       "had seizures",
       "blue from the cold",
+      // Tanda D de puertas (F-COR): la gemela en de los
+      // labios (sube de término a signo, como la es) y la
+      // respiración jadeante con su complemento; la forma a
+      // secas («she is gasping») va en la cara de cambio de
+      // color con su contexto de persona. La tercera persona
+      // de «catch his/her breath»: el signo traía solo «my
+      // breath» y el parte corriente es de otro.
+      "lips are blue",
+      "gasping for air",
+      "gasping for breath",
+      "can t catch his breath",
+      "can t catch her breath",
       "has heat stroke",
       "has heatstroke",
       "weakness in one arm",
@@ -2037,6 +2062,76 @@ function stemDeclares(words: string[]): boolean {
     if (!ALL_STEMS.some((s) => words[i].startsWith(s))) continue;
     if (occurrenceNegated(words, i)) continue;
     if (stemOccurrenceHasBodyContext(words, i)) return true;
+  }
+  return false;
+}
+
+/**
+ * Tanda D de puertas (19-dic, familia F-COR del barrido
+ * §1.7): el color como CAMBIO o estado de una persona
+ * («se puso morado», «turning blue», «ficando roxo»,
+ * «está roxa») y la respiración jadeante a secas. La
+ * medición dejó 17 casos sin nada: «morado» no aparecía
+ * ni una vez en los signos es, y las únicas formas con
+ * color eran las fórmulas cerradas de los labios y el
+ * contexto de frío. La vara es la paridad interna: si
+ * los labios roxos pt declaran y «no puede respirar»
+ * declara, el cambio de color de una persona es de la
+ * misma clase.
+ *
+ * La forma de la cura es la del propio gate para las
+ * caídas: color + contexto, nunca la palabra de color
+ * suelta. Aquí el contexto lo lleva la forma misma
+ * (verbos de cambio o de estado que se dicen de un
+ * cuerpo: ponerse, estar, ficando, turning) y lo frena
+ * el sujeto de cosa nombrado de la clase de guardas
+ * medida (el cielo: «el cielo se puso morado al
+ * atardecer» trae la forma exacta y no es un cuerpo; la
+ * pintura y el pelo de las otras dos guardas no traen
+ * ninguna forma de cambio y quedan fuera por la forma).
+ * El pasado reciente declara, con el precedente de la
+ * cara de CO («sonó la alarma» es emergencia viva aunque
+ * sea pasado gramatical, porque el parte llega cuando
+ * acaba de pasar): «he turned blue», «o bebê ficou
+ * roxo». La narración con distancia la sigue vetando el
+ * veto de narración del gate, que esta cara no toca.
+ * «Gasping» a secas pide además una palabra de persona
+ * en el mensaje: sin ella no se sabe de quién es el
+ * jadeo; con su complemento («gasping for air») es
+ * signo pleno de la lista.
+ */
+const COLOR_CHANGE_FORMS = [
+  "se puso morado", "se puso morada",
+  "se esta poniendo morado", "se esta poniendo morada", "se esta poniendo azul",
+  "esta morado", "esta morada", "esta azul",
+  "turning blue", "turned blue", "gasping",
+  "ficando roxo", "ficando roxa", "ficando azul",
+  "esta roxo", "esta roxa", "esta ofegante", "ficou roxo", "ficou roxa",
+];
+const COLOR_NONPERSON_SUBJECTS = new Set(["cielo", "ceu", "sky"]);
+const COLOR_GASP_PERSON_WORDS = new Set([
+  "he", "she", "ele", "ela", "el", "ella", "mi", "my", "meu", "minha", "her", "his", "seu", "sua",
+]);
+const COLOR_FORMS_BY_FIRST_WORD = new Map<string, string[][]>();
+for (const form of COLOR_CHANGE_FORMS) {
+  const pw = form.split(" ");
+  const arr = COLOR_FORMS_BY_FIRST_WORD.get(pw[0]) ?? [];
+  arr.push(pw);
+  COLOR_FORMS_BY_FIRST_WORD.set(pw[0], arr);
+}
+
+function colorChangeDeclares(words: string[]): boolean {
+  if (words.some((w) => COLOR_NONPERSON_SUBJECTS.has(w))) return false;
+  for (let i = 0; i < words.length; i++) {
+    const candidates = COLOR_FORMS_BY_FIRST_WORD.get(words[i]);
+    if (!candidates) continue;
+    for (const pw of candidates) {
+      if (i + pw.length > words.length) continue;
+      if (!pw.every((w, k) => words[i + k] === w)) continue;
+      if (occurrenceNegated(words, i)) continue;
+      if (pw.length === 1 && pw[0] === "gasping" && !words.some((w) => COLOR_GASP_PERSON_WORDS.has(w))) continue;
+      return true;
+    }
   }
   return false;
 }
@@ -3006,6 +3101,7 @@ export function isEmergencySituation(text: string): boolean {
   const words = trimmed.split(/\s+/).filter((w) => w.length > 0);
   return (
     signDeclares(words) ||
+    colorChangeDeclares(words) ||
     stemDeclares(words) ||
     ptPossessiveThroatClosing(words) ||
     (IMMOBILITY_SIGNS.some((t) => folded.includes(` ${t}`)) && immobilityHasContext(folded)) ||
