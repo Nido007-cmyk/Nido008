@@ -19,10 +19,11 @@
  * muerto en silencio.
  */
 import { pushCapped } from "./shellLog.ts";
+import { appendRecycleLogLine } from "./recycleLog.ts";
 import { clearSavePaths } from "./savePathGrant.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { appendFile, copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
@@ -2731,7 +2732,10 @@ export async function manager(): Promise<ModelManager> {
       // apéndice no toca la activación que lo disparó.
       onRecycle: (info) => {
         const line = JSON.stringify({ at: new Date().toISOString(), ...info }) + "\n";
-        void appendFile(path.join(dirs().base, "m02-registro.jsonl"), line, "utf8").catch(() => undefined);
+        // P-07: el apéndice y su poda (tope de 1.000 líneas,
+        // conserva las 500 últimas) van serializados en
+        // recycleLog; su fallo no se propaga, como aquí.
+        void appendRecycleLogLine(path.join(dirs().base, "m02-registro.jsonl"), line);
       },
       // G-1: la medición de cada carga se asienta en la
       // telemetría local (la base cifrada: vive y muere con
