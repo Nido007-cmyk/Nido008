@@ -20,6 +20,7 @@
  */
 import { pushCapped } from "./shellLog.ts";
 import { appendRecycleLogLine } from "./recycleLog.ts";
+import { loadResidentLocalesFor } from "./localeBundles.ts";
 import { clearSavePaths } from "./savePathGrant.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -111,9 +112,6 @@ import { DEFAULT_MEMORY_SETTINGS, getCustomSystemPrompt, getDisabledToolNames, g
 import { markToolPermissionsPending, markToolPermissionsUnreadable, setDisabledTools } from "../../src/agent/tools/toolPermissions.js";
 import { loadDisabledToolsWithDiagnostic } from "../../src/services/toolPermissionsLoad.js";
 import { PERSONALITIES } from "../../src/constants/personalities.js";
-import en from "../../src/i18n/locales/en.json";
-import es from "../../src/i18n/locales/es.json";
-import pt from "../../src/i18n/locales/pt.json";
 import { defaultLangForLocale } from "../../src/i18n/defaultLang.js";
 import { PACK_CATALOG } from "../../src/models/packCatalog.js";
 import { PACK_ORIGIN_LABEL } from "../../src/models/packImport.js";
@@ -270,7 +268,13 @@ export function validNumberConflicts(
   return out.length > 0 ? out : null;
 }
 
-export const LOCALES = { es, en, pt } as const;
+/**
+ * ARR-P4: los paquetes de idioma del principal ya no se
+ * importan enteros al cargar el módulo; viven en el
+ * registro perezoso de localeBundles.ts (residentes: el de
+ * las prefs y el inglés; el tercero, al primer cambio a
+ * él). `installServices` espera su carga tras `loadPrefs`.
+ */
 
 export let session: VaultSession | null = null;
 /**
@@ -1168,6 +1172,11 @@ export async function onLocked(): Promise<void> {
   if (tornDown) return;
   tornDown = true;
   loadEpoch += 1;
+  // ARR-P1: la construcción a fondo del índice muere con
+  // la sesión (su guarda por rodaja lo cobraría igual;
+  // cancelarla aquí la para en el acto).
+  searchIndexBuild = null;
+  searchIndexReplanPending = false;
   drainPendingConfirms();
   // PS3: las rutas concedidas por el diálogo de guardar no
   // sobreviven al bloqueo.
@@ -1254,6 +1263,9 @@ export async function onLocked(): Promise<void> {
   runInBackground("API local al bloquear", localApi.onLocked());
   session = null;
   conversations = [];
+  // EV-P3: la marca de datos ilegibles muere con la sesión,
+  // con la lista: sin bóveda no hay aviso que servir.
+  conversationsDataNotice = null;
   // #116: el seguimiento pendiente del enrutador muere
   // con la sesión, como las conversaciones: una pregunta
   // abierta antes del bloqueo no se entrega tras el
@@ -1613,27 +1625,190 @@ export async function settlePendingRotation(
   }
 }
 
+/**
+ * ARR-P1 · El umbral del mantenimiento del índice: hasta
+ * 200 escrituras pendientes, la deuda es corta y se paga
+ * en línea, como siempre; por encima, la deuda es fría y
+ * se construye a fondo en rodajas de este mismo tamaño,
+ * con cesión entre rodajas, para que el desbloqueo no
+ * pague el historial entero antes de pintar la puerta.
+ */
+export const SEARCH_INDEX_SYNC_BUDGET = 200;
+
+export interface SearchIndexTask {
+  id: string;
+  turns: StoredTurn[];
+  /** Mensajes ya indexados de esta conversación. */
+  from: number;
+  /** La conversación encogió: su pieza se suelta y se rehace. */
+  rebuild: boolean;
+}
+
+interface SearchIndexBuild {
+  session: VaultSession | null;
+  db: SecureDb;
+  tasks: SearchIndexTask[];
+}
+
+let searchIndexBuild: SearchIndexBuild | null = null;
+let searchIndexReplanPending = false;
+
+/** ARR-P1: si la construcción a fondo del índice corre ahora (lo sirve el canal de búsqueda). */
+export function searchIndexBuilding(): boolean {
+  return searchIndexBuild != null;
+}
+
+/**
+ * Una rodaja del trabajo de una conversación: como mucho
+ * `budget` escrituras. Devuelve las escrituras hechas y
+ * deja la tarea avanzada en su `from` (y el conteo del
+ * mantenimiento al día). Parametrizada por base y conteos
+ * para su batería; el mantenimiento la llama con el
+ * estado del módulo.
+ */
+export function runSearchIndexSlice(
+  db: SecureDb,
+  counts: Map<string, number>,
+  task: SearchIndexTask,
+  budget: number,
+): number {
+  if (task.rebuild) {
+    dropConversationFromIndex(db, task.id);
+    counts.set(task.id, 0);
+    task.rebuild = false;
+    task.from = 0;
+  }
+  const end = Math.min(task.turns.length, task.from + budget);
+  if (end <= task.from) return 0;
+  const writes = indexConversationMessages(
+    db,
+    task.id,
+    task.turns.slice(0, end),
+    task.from,
+  );
+  task.from = end;
+  counts.set(task.id, end);
+  return writes;
+}
+
+/**
+ * ARR-P1 · El plan del mantenimiento, puro sobre los
+ * conteos y la lista viva: qué piezas salen (las
+ * conversaciones desaparecidas), qué tareas quedan (las
+ * nuevas y las que encogieron, estas con rebuild) y el
+ * total de escrituras que la deuda suma.
+ */
+export function planSearchIndexWork(
+  counts: Map<string, number>,
+  alive: { id: string; turns: StoredTurn[] }[],
+): { drops: string[]; tasks: SearchIndexTask[]; totalWrites: number } {
+  const aliveIds = new Set(alive.map((c) => c.id));
+  const drops: string[] = [];
+  for (const id of counts.keys()) {
+    if (!aliveIds.has(id)) drops.push(id);
+  }
+  const tasks: SearchIndexTask[] = [];
+  let totalWrites = 0;
+  for (const c of alive) {
+    const count = counts.get(c.id) ?? 0;
+    if (count > c.turns.length) {
+      tasks.push({ id: c.id, turns: c.turns, from: count, rebuild: true });
+      totalWrites += c.turns.length;
+    } else if (count < c.turns.length) {
+      tasks.push({ id: c.id, turns: c.turns, from: count, rebuild: false });
+      totalWrites += c.turns.length - count;
+    }
+  }
+  return { drops, tasks, totalWrites };
+}
+
+/**
+ * ARR-P1 · La construcción a fondo de la deuda fría:
+ * rodajas de SEARCH_INDEX_SYNC_BUDGET escrituras con
+ * cesión (setImmediate) entre ellas, vuelo único (un
+ * segundo mantenimiento durante la construcción no
+ * replantea: deja su marca y el plan se rehace al
+ * terminar, con los conteos ya avanzados) y guarda de
+ * sesión por rodaja (si la sesión o la base cambiaron,
+ * la construcción muere sin escribir más: el siguiente
+ * desbloqueo reconstruye el plan desde los conteos).
+ */
+function startSearchIndexBuild(tasks: SearchIndexTask[]): void {
+  if (!searchDb || tasks.length === 0) return;
+  const build: SearchIndexBuild = { session, db: searchDb, tasks: [...tasks] };
+  searchIndexBuild = build;
+  const step = (): void => {
+    if (searchIndexBuild !== build) return;
+    if (session !== build.session || searchDb !== build.db) {
+      searchIndexBuild = null;
+      searchIndexReplanPending = false;
+      return;
+    }
+    try {
+      let budget = SEARCH_INDEX_SYNC_BUDGET;
+      while (budget > 0 && build.tasks.length > 0) {
+        const head = build.tasks[0];
+        const used = runSearchIndexSlice(build.db, searchCounts, head, budget);
+        budget -= used;
+        if (head.from >= head.turns.length) build.tasks.shift();
+        else if (used === 0) break;
+      }
+    } catch (err) {
+      console.error(
+        `NIDO-BUSCADOR: la construcción del índice a fondo falló: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      searchIndexBuild = null;
+      return;
+    }
+    if (build.tasks.length > 0) {
+      setImmediate(step);
+      return;
+    }
+    searchIndexBuild = null;
+    if (searchIndexReplanPending) {
+      searchIndexReplanPending = false;
+      maintainSearchIndex();
+    }
+  };
+  setImmediate(step);
+}
+
 function maintainSearchIndex(): void {
   if (!searchDb) return;
+  // ARR-P1: con una construcción a fondo en vuelo, este
+  // mantenimiento no replantea sobre sus tareas (dos planes
+  // sobre la misma conversación duplicarían escrituras):
+  // deja la marca y el plan se rehace al terminar.
+  if (searchIndexBuild) {
+    searchIndexReplanPending = true;
+    return;
+  }
   try {
-    const alive = new Set(conversations.map((c) => c.id));
-    for (const id of [...searchCounts.keys()]) {
-      if (!alive.has(id)) {
-        dropConversationFromIndex(searchDb, id);
-        searchCounts.delete(id);
+    const { drops, tasks, totalWrites } = planSearchIndexWork(searchCounts, conversations);
+    for (const id of drops) {
+      dropConversationFromIndex(searchDb, id);
+      searchCounts.delete(id);
+    }
+    if (tasks.length === 0) return;
+    // La deuda corta se paga en línea, entera, como antes
+    // de la partición; la fría paga su primera rodaja en
+    // línea y sigue a fondo.
+    if (totalWrites <= SEARCH_INDEX_SYNC_BUDGET) {
+      for (const t of tasks) runSearchIndexSlice(searchDb, searchCounts, t, Number.POSITIVE_INFINITY);
+      return;
+    }
+    let budget = SEARCH_INDEX_SYNC_BUDGET;
+    const rest: SearchIndexTask[] = [];
+    for (const t of tasks) {
+      if (budget > 0) {
+        const used = runSearchIndexSlice(searchDb, searchCounts, t, budget);
+        budget -= used;
+        if (t.from < t.turns.length) rest.push(t);
+      } else {
+        rest.push(t);
       }
     }
-    for (const c of conversations) {
-      const writes = indexConversationMessages(
-        searchDb,
-        c.id,
-        c.turns,
-        searchCounts.get(c.id) ?? 0,
-      );
-      if (writes > 0 || (searchCounts.get(c.id) ?? 0) > c.turns.length) {
-        searchCounts.set(c.id, c.turns.length);
-      }
-    }
+    if (rest.length > 0) startSearchIndexBuild(rest);
   } catch (err) {
     console.error(
       `NIDO-BUSCADOR: el mantenimiento del índice falló: ${err instanceof Error ? err.message : String(err)}`,
@@ -1641,15 +1816,37 @@ function maintainSearchIndex(): void {
   }
 }
 
+/**
+ * EV-P3 · La marca de los datos que no se pudieron leer:
+ * «unreadable» (el fichero existe y la lectura falló) o
+ * «corrupt» (el blob no abrió y quedó en cuarentena). Sin
+ * marca (null), la lista vacía es la verdad: primera
+ * apertura o historial vacío. La sirve el bootstrap como
+ * `dataNotice` y la carcasa la enseña en contexto, para
+ * que un historial ilegible no se disfrace de instalación
+ * nueva. onLocked la limpia con la lista.
+ */
+export let conversationsDataNotice: "unreadable" | "corrupt" | null = null;
+
 async function loadConversations(): Promise<void> {
   if (!session) return;
+  conversationsDataNotice = null;
   const file = path.join(dirs().store, "conversations.sealed");
   let raw: Buffer;
   try {
     raw = await readFile(file);
-  } catch {
-    // No existe: primera apertura, lista vacía sin más.
+  } catch (err) {
     conversations = [];
+    // EV-P3: el catch discrimina por el código. ENOENT es
+    // ausencia de verdad (primera apertura: lista vacía,
+    // silencio correcto). Cualquier otro error (EACCES,
+    // EIO…) es un fichero que SÍ existe y no se pudo leer:
+    // lista vacía, sí, pero con su registro y su marca, y
+    // el fichero intacto donde está para el siguiente
+    // arranque: «no se pudo medir» no es «medido: 0».
+    if ((err as NodeJS.ErrnoException | null)?.code === "ENOENT") return;
+    conversationsDataNotice = "unreadable";
+    lastError = { reason: "conversations-read-failed", at: new Date().toISOString() };
     return;
   }
   try {
@@ -1690,6 +1887,11 @@ async function loadConversations(): Promise<void> {
     // guardado posterior escribe un blob nuevo y la pérdida no
     // se sella.
     conversations = [];
+    // EV-P3: la rama de corrupto asienta también su marca:
+    // el registro ya llegaba al informe de problema, pero la
+    // persona aterrizaba en unos Recientes vacíos sin que
+    // nadie se lo dijera en contexto.
+    conversationsDataNotice = "corrupt";
     lastError = { reason: "conversations-corrupt-quarantined", at: new Date().toISOString() };
     try {
       renameDurable(file, `${file}.corrupt-${Date.now()}`);
@@ -2818,7 +3020,14 @@ async function mirrorEmergencyRegion(code: string): Promise<void> {
   await savePrefs().catch(() => undefined);
 }
 
-export async function installServices(): Promise<void> {
+// ARR-P3: el estado de la partición de la instalación. Sin
+// guardas de «una sola vez»: installServices se puede llamar
+// más de una vez en un proceso (el banco y las escenas lo
+// hacen) y cada llamada reinstala entera, como la forma
+// monolítica; la entrada de producción llama una sola vez.
+let tailPromise: Promise<void> | null = null;
+
+export async function installServicesHead(): Promise<void> {
   // El cierre de la ventana drena las confirmaciones pendientes
   // (H-1): ninguna promesa del loop queda colgada sin proceso.
   app.on("before-quit", () => {
@@ -2857,6 +3066,11 @@ export async function installServices(): Promise<void> {
   await mkdir(dirs().knowledge, { recursive: true });
   await mkdir(dirs().models, { recursive: true });
   await loadPrefs();
+  // ARR-P4: el conjunto residente de paquetes de idioma (el
+  // de las prefs y el inglés) se carga aquí, tras conocer el
+  // idioma de la persona y antes de que ningún consumidor
+  // sirva textos; el tercer paquete llega al primer cambio.
+  await loadResidentLocalesFor(prefs.lang);
   // Cargo 4 · P-B2: si este arranque completó un borrado
   // marcado, un desenlace de borrado asentado no se sirve
   // a la bóveda nueva que nazca tras él: se descarta en
@@ -2895,6 +3109,46 @@ export async function installServices(): Promise<void> {
   } catch {
     /* el diario queda en su sitio: lo cobra el asiento del desbloqueo */
   }
+  // El directorio de modelos se registra ya: el censo de presencia
+  // y la recomendación de S-8 se miden antes de desbloquear.
+  setLlamaModelsDir(dirs().models);
+  // Decodificación especulativa: la fachada lee el ajuste en cada
+  // carga. Sin sesión (bóveda cerrada) cuenta como apagado.
+  setSpeculativeSettingReader(async () => (session ? await getSpeculativeEnabled() : false));
+  // H-3: el directorio de paquetes se registra también ya, y
+  // no se desregistra al bloquear (abajo): los paquetes son
+  // contenido público, leído por su pin de integridad y no
+  // descifrado, la misma clase que los modelos; la foto de
+  // la Biblioteca del bootstrap ya los lee sin sesión, y la
+  // superficie de emergencias bloqueada compone su tarjeta
+  // con ellos. Sin este registro, la lectura sin sesión caía
+  // al directorio de trabajo del proceso y la tarjeta del
+  // pack no existía con la bóveda cerrada. Los directorios
+  // de datos cifrados (conocimiento y almacén) conservan su
+  // desregistro del §8.9 intacto.
+  setPacksDataDir(path.join(dirs().store, "packs"));
+  // A-1: aquí NO se lee el idioma sellado. Antes del registro
+  // §8.9 la lectura cae al directorio por defecto y degrada al
+  // idioma del dispositivo, que pisaba prefs.lang en cada
+  // arranque: la app abría en el idioma del dispositivo desde la
+  // puerta. El idioma se cobra al desbloquear (onUnlocked), con
+  // los proveedores ya registrados.
+
+  registerVaultIpc();
+}
+
+/**
+ * ARR-P3 · El bloque B de la instalación: todo lo que la
+ * puerta no necesita para pintarse (la persistencia del
+ * registro de acciones, los ejecutores de avisos y tareas,
+ * la carcasa de avisos, los servidores P2P/MCP/API local y
+ * el resto de canales). La entrada lo lanza tras
+ * bootShell() sin esperarlo; el cerrojo de
+ * `servicesTailSettled` protege el desbloqueo y la
+ * creación de bóveda.
+ */
+export function startServicesTail(): void {
+  tailPromise = (async () => {
   // O-12: el historial de acciones persiste desde el arranque
   // de los servicios: el sumidero del registro queda conectado
   // y cada entrada se guarda en la base cifrada cuando la
@@ -3000,37 +3254,12 @@ export async function installServices(): Promise<void> {
       residentOn,
     );
   }
-  // El directorio de modelos se registra ya: el censo de presencia
-  // y la recomendación de S-8 se miden antes de desbloquear.
-  setLlamaModelsDir(dirs().models);
-  // Decodificación especulativa: la fachada lee el ajuste en cada
-  // carga. Sin sesión (bóveda cerrada) cuenta como apagado.
-  setSpeculativeSettingReader(async () => (session ? await getSpeculativeEnabled() : false));
-  // H-3: el directorio de paquetes se registra también ya, y
-  // no se desregistra al bloquear (abajo): los paquetes son
-  // contenido público, leído por su pin de integridad y no
-  // descifrado, la misma clase que los modelos; la foto de
-  // la Biblioteca del bootstrap ya los lee sin sesión, y la
-  // superficie de emergencias bloqueada compone su tarjeta
-  // con ellos. Sin este registro, la lectura sin sesión caía
-  // al directorio de trabajo del proceso y la tarjeta del
-  // pack no existía con la bóveda cerrada. Los directorios
-  // de datos cifrados (conocimiento y almacén) conservan su
-  // desregistro del §8.9 intacto.
-  setPacksDataDir(path.join(dirs().store, "packs"));
-  // A-1: aquí NO se lee el idioma sellado. Antes del registro
-  // §8.9 la lectura cae al directorio por defecto y degrada al
-  // idioma del dispositivo, que pisaba prefs.lang en cada
-  // arranque: la app abría en el idioma del dispositivo desde la
-  // puerta. El idioma se cobra al desbloquear (onUnlocked), con
-  // los proveedores ya registrados.
-
   nidoMessaging.install();
   mcp.install();
 
   localApi.install();
 
-  registerVaultIpc();
+
 
   handle("nido:turn-send", async (event, args: never) => {
     // #118-B: con el banco de velocidad en curso, esta
@@ -3646,4 +3875,38 @@ export async function installServices(): Promise<void> {
   });
 
   registerVoiceIpc();
+  })();
+  tailPromise.catch(() => {
+    lastError = { reason: "services-tail-failed", at: new Date().toISOString() };
+  });
+}
+
+/**
+ * ARR-P3 · El cerrojo del bloque B: true cuando la cola de
+ * la instalación terminó bien. Si la cola nunca arrancó
+ * (los bancos y las baterías que instalan por su cuenta),
+ * no hay nada que esperar y el paso es libre: la forma
+ * monolítica de installServices() arranca la cola y la
+ * espera, así que su fin es el mismo estado de siempre.
+ */
+export async function servicesTailSettled(): Promise<boolean> {
+  if (!tailPromise) return true;
+  try {
+    await tailPromise;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * La instalación entera, en su forma monolítica de
+ * siempre (la entrada de producción usa la partición:
+ * cabeza, carcasa y cola sin esperar; el banco y las
+ * baterías llaman a esta y cobran el mismo estado final).
+ */
+export async function installServices(): Promise<void> {
+  await installServicesHead();
+  startServicesTail();
+  await tailPromise;
 }

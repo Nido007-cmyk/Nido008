@@ -21,7 +21,7 @@ import {app, dialog} from "electron";
 import os from "node:os";
 import path from "node:path";
 import {bootShell, claimSingleInstanceEarly} from "./shell.ts";
-import {chosenLangIfLoaded, installServices, noteExternalLink, noteLinkFromArgv} from "./services.ts";
+import {chosenLangIfLoaded, installServicesHead, noteExternalLink, noteLinkFromArgv, startServicesTail} from "./services.ts";
 import {residentEnabledSync} from "./noticeShell.ts";
 import {defaultLangForLocale} from "../../src/i18n/defaultLang.js";
 
@@ -114,7 +114,7 @@ void (async () => {
         return;
     }
     try {
-        await installServices();
+        await installServicesHead();
     } catch (err) {
         // El arranque no muere en silencio (auditoría del
         // arranque): si los servicios no se pueden instalar
@@ -144,4 +144,10 @@ void (async () => {
         onSecondInstanceArgv: (argv) => noteLinkFromArgv(argv),
         onOpenUrl: (url) => noteExternalLink(url),
     });
+    // ARR-P3: la puerta ya está en pie; el bloque B de los
+    // servicios (ejecutores, servidores y el resto de
+    // canales) se instala en paralelo, sin esperarlo. El
+    // desbloqueo y la creación de bóveda esperan su fin por
+    // el cerrojo de servicesTailSettled.
+    startServicesTail();
 })();

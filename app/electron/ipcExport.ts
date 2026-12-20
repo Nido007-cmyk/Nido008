@@ -8,7 +8,7 @@ import path from "node:path";
 import { app, BrowserWindow, dialog, nativeImage } from "electron";
 import { searchConversationIndex } from "../../src/services/conversationSearch.js";
 import { grantSavePath, takeSavePath } from "./savePathGrant.ts";
-import { handle, linkSeq, pendingDeletes, pendingLink, resolvePendingLink, searchDb, session } from "./services.ts";
+import { handle, linkSeq, pendingDeletes, pendingLink, resolvePendingLink, searchDb, searchIndexBuilding, session } from "./services.ts";
 
 /** Registra estos canales; installServices() la llama en su sitio de siempre. */
 export function registerExportIpc(): void {
@@ -18,7 +18,11 @@ export function registerExportIpc(): void {
       searchDb,
       typeof args?.query === "string" ? args.query : "",
     ).filter((h) => !pendingDeletes.has(h.conversationId));
-    return { ok: true, hits };
+    // ARR-P1: mientras la deuda fría del índice se
+    // construye a fondo, el canal lo dice: los resultados
+    // de hoy son los del índice parcial, no un silencio
+    // que se leería como «no hay nada».
+    return { ok: true, hits, indexBuilding: searchIndexBuilding() };
   });
 
   handle("nido:link-pending", async (_e, args: { afterSeq?: number }) => {

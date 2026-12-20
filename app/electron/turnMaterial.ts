@@ -9,14 +9,18 @@ import { app, BrowserWindow } from "electron";
 import { extractPdfPages } from "../../src/services/pdfText.js";
 import { isOcrAvailable, recognizeImageText, type OcrLang } from "../../src/services/ocr.js";
 import { MAX_IMPORT_PDF_PAGES } from "../../src/services/attachmentPolicy.js";
-import { LOCALES, type Lang } from "./services.ts";
+import { type Lang } from "./services.ts";
+import { residentLocale } from "./localeBundles.ts";
 
 // ---------------------------------------------------------------------
 // El turno
 // ---------------------------------------------------------------------
 
 export function stringsFor(lang: Lang): Record<string, unknown> {
-  return LOCALES[lang] as Record<string, unknown>;
+  // ARR-P4: el paquete sale del registro perezoso de
+  // localeBundles (residente, o el inglés como degradación
+  // declarada para un idioma aún no cargado).
+  return residentLocale(lang);
 }
 
 export function surfaceString(lang: Lang, key: string): string {
