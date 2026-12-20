@@ -474,6 +474,15 @@ export async function closeAllPacks(): Promise<void> {
  * keywords (0.2.0 — before, it was skipped entirely, which never happened
  * with the single catalog model).
  */
+/**
+ * La versión de formato de pack más nueva que este lector
+ * entiende (MIG-08). La v2 añade guías, regiones, hechos y
+ * chunks.keys (0.1.55). Subir esta cota exige enseñar al lector
+ * la semántica de la versión nueva en la misma PR: sin eso, un
+ * pack futuro se serviría con la semántica de otra versión.
+ */
+export const MAX_PACK_FORMAT_VERSION = 2;
+
 async function openPack(pack: CatalogModel): Promise<OpenPack | null> {
   // La contención de la resolución (J3S-2): un nombre que resuelve
   // fuera del directorio de datos no abre — degrada al null del
@@ -528,7 +537,32 @@ async function openPack(pack: CatalogModel): Promise<OpenPack | null> {
     await db.closeAsync().catch(() => {});
     return null;
   }
-  const formatVersion = Number(meta.formatVersion) > 0 ? Number(meta.formatVersion) : 1;
+  // MIG-08: la cota superior nombrada de la versión de formato.
+  // Sin ella, un hipotético v3 se servía por todas las ramas
+  // >= 2 con la semántica de v2, un "2.5" se servía como v2 y
+  // un "abc" o un "0" caían al defecto 1: una versión ilegible
+  // no es un pack legado, es un pack corrupto, y una versión
+  // futura no se sirve con la semántica de otra. Ausente = el
+  // legado sin el campo, que abre como 1. Subir la cota exige
+  // enseñar al lector la semántica nueva en la misma PR.
+  const rawFormatVersion = meta.formatVersion as string | undefined;
+  let formatVersion = 1;
+  if (rawFormatVersion !== undefined) {
+    const parsed = Number(rawFormatVersion);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      console.warn(`[packs] ${pack.filename} declares an unreadable formatVersion (${rawFormatVersion}); skipping it`);
+      await db.closeAsync().catch(() => {});
+      return null;
+    }
+    if (parsed > MAX_PACK_FORMAT_VERSION) {
+      console.warn(
+        `[packs] ${pack.filename} declares formatVersion ${parsed}, newer than this reader understands (max ${MAX_PACK_FORMAT_VERSION}); skipping`,
+      );
+      await db.closeAsync().catch(() => {});
+      return null;
+    }
+    formatVersion = parsed;
+  }
   // P-39 (auditoría 2026-11-13, carril 07 · B7): the byte size never
   // bounded the WORK of opening a pack — a signed file under the byte
   // cap can still declare millions of rows for the indexers and the
