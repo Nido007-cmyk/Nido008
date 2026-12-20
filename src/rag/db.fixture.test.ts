@@ -25,6 +25,12 @@
  * - v2 / v99 / corrupt → REJECT with KnowledgeDbVersionError (exact name).
  * - no meta row → ACCEPT + stamp v1 (first-open stamping, L1 semantics).
  *
+ * MIG-01 enmienda el contrato (declarada, no en silencio): v2
+ * gana su significado de era de vectores (la era int8 se cruzó
+ * en esta base) y ABRE; el rechazo de versión futura se mueve
+ * al fixture v3, construido igual y con sello '3'. v99 y la
+ * corrupta siguen REJECT.
+ *
  * Asiento de PC (E3, tanda 3½ · el esquema, decisión D-8 de su
  * orden): esta batería se recrea SOLO con el describe de longevidad
  * (5 casos). El describe del router (0.1.39) de la fuente (4 casos,
@@ -138,8 +144,13 @@ describe("knowledge DB fixture corpus — longevity contract", () => {
     expect((err as Error).message).toContain("nido_knowledge.db");
   });
 
-  it("v2 fixture (más nueva que este lector) → REJECT con KnowledgeDbVersionError", async () => {
+  it("v2 fixture (la era int8 de MIG-01) → ACCEPT: v2 es el estampado de era, no una versión futura", async () => {
     useFixture("knowledge.v2.db");
+    await expect(getDb()).resolves.toBeDefined();
+  });
+
+  it("v3 fixture (más nueva que este lector) → REJECT con KnowledgeDbVersionError", async () => {
+    useFixture("knowledge.v3.db");
     await expect(getDb()).rejects.toBeInstanceOf(KnowledgeDbVersionError);
   });
 

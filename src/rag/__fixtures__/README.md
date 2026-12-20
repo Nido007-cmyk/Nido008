@@ -41,7 +41,8 @@ byte-faithful. On device the same bytes live inside the SQLCipher container.
 | file | mutation |
 |---|---|
 | `knowledge.v99.db` | `meta.schema_version = '99'` → must REJECT `KnowledgeDbVersionError` |
-| `knowledge.v2.db` | `meta.schema_version = '2'` → must REJECT (newer than reader) |
+| `knowledge.v2.db` | `meta.schema_version = '2'` → must ACCEPT since MIG-01 (v2 is the int8 vector era stamp, `KNOWLEDGE_DB_VECTOR_ERA_VERSION`) |
+| `knowledge.v3.db` | `meta.schema_version = '3'` → must REJECT (newer than reader; the future-version rejection moved here from v2 with MIG-01) |
 | `knowledge.corrupt-version.db` | `meta.schema_version = 'banana'` → must REJECT |
 | `knowledge.no-meta.db` | meta row deleted → ACCEPT + stamp v1 (L1 first-open semantics) |
 

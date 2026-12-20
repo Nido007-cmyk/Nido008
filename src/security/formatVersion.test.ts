@@ -27,12 +27,14 @@
 import { describe, it, expect } from "vitest";
 import {
   checkFormatVersion,
+  checkKnowledgeDbVersion,
   FormatVersionError,
   KnowledgeDbVersionError,
   MemoryDbVersionError,
   SettingsVersionError,
   InstallJournalVersionError,
   KNOWLEDGE_DB_SCHEMA_VERSION,
+  KNOWLEDGE_DB_VECTOR_ERA_VERSION,
   MEMORY_DB_SCHEMA_VERSION,
   SETTINGS_FORMAT_VERSION,
   INSTALL_JOURNAL_VERSION,
@@ -123,5 +125,47 @@ describe("D-4 · la mitad de memoria del módulo", () => {
     expect(MEMORY_DB_SCHEMA_VERSION).toBe(2);
     expect(SETTINGS_FORMAT_VERSION).toBe(1);
     expect(INSTALL_JOURNAL_VERSION).toBe(1);
+  });
+});
+
+describe("MIG-01 · la puerta de era de la base de conocimiento", () => {
+  it("K8 · la unidad de la puerta nueva: acepta 1 y 2, rechaza el resto con su razón", () => {
+    expect(KNOWLEDGE_DB_VECTOR_ERA_VERSION).toBe(2);
+    expect(checkKnowledgeDbVersion("1")).toBe(1);
+    expect(checkKnowledgeDbVersion("2")).toBe(2);
+    expect(checkKnowledgeDbVersion(2)).toBe(2);
+    expect(checkKnowledgeDbVersion(1)).toBe(1);
+    const errNewer = (() => {
+      try {
+        checkKnowledgeDbVersion("3");
+      } catch (e) {
+        return e as Error;
+      }
+      throw new Error("no lanzó");
+    })();
+    expect(errNewer).toBeInstanceOf(KnowledgeDbVersionError);
+    expect(errNewer.message).toContain("data is newer than this reader supports");
+    expect(() => checkKnowledgeDbVersion("0")).toThrow(KnowledgeDbVersionError);
+    expect(() => checkKnowledgeDbVersion("0")).toThrow(/unsupported major version/);
+    expect(() => checkKnowledgeDbVersion("abc")).toThrow(/corrupt version value/);
+    expect(() => checkKnowledgeDbVersion("")).toThrow(/corrupt version value/);
+    expect(() => checkKnowledgeDbVersion(undefined)).toThrow(KnowledgeDbVersionError);
+  });
+
+  it("K6 · la puerta vieja contra la base nueva: el major exacto 1 rechaza el '2' como más nuevo", () => {
+    // La prueba de que el daño nombrado ya no puede ocurrir:
+    // un lector anterior, con su checkFormatVersion servido y
+    // sin código nuevo suyo, rechaza la base de la era en su
+    // propia puerta en vez de puntuar sus filas int8.
+    const err = (() => {
+      try {
+        check("2");
+      } catch (e) {
+        return e as Error;
+      }
+      throw new Error("no lanzó");
+    })();
+    expect(err).toBeInstanceOf(KnowledgeDbVersionError);
+    expect(err.message).toContain("data is newer than this reader supports");
   });
 });

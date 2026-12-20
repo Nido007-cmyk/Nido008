@@ -75,6 +75,7 @@ import {
   insertChunk,
   listFloat32VectorBatch,
   resetDatabase,
+  sealVectorStorageInt8,
   setKnowledgeDbDekProvider,
   setKnowledgeDbDir,
   setKnowledgeDbTestDriver,
@@ -301,5 +302,147 @@ describe("P-01 · retrieve() sobre la misma base en los tres estados", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe("MIG-01 · el estampado de era (schema_version 1 → 2 al cruzar la era int8)", () => {
+  const QUERY = "¿En qué sala es la cita del martes?";
+
+  function readStamp(dbPath: string): string | null {
+    const d = new DatabaseSync(dbPath);
+    try {
+      const row = d.prepare("SELECT value FROM meta WHERE key='schema_version'").get() as
+        | { value: string }
+        | undefined;
+      return row?.value ?? null;
+    } finally {
+      d.close();
+    }
+  }
+
+  function writeStamp(dbPath: string, value: string): void {
+    const d = new DatabaseSync(dbPath);
+    try {
+      d.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(value);
+    } finally {
+      d.close();
+    }
+  }
+
+  const dumpRows = (dbPath: string) =>
+    allVectorRows(dbPath).map((r) => `${r.chunk_id}:${r.dim}:${Buffer.from(r.embedding).toString("hex")}`);
+
+  async function seedCuatro(): Promise<void> {
+    await getDb();
+    await insertChunk(chunk("alfa", { title: "Alfa", body: "Contenido alfa de la base de era." }), vecAtCos(0.8));
+    await insertChunk(chunk("beta", { title: "Beta", body: "Contenido beta de la base de era." }), vecAtCos(0.78));
+    await insertChunk(chunk("gama", { title: "Gama", body: "Contenido gama de la base de era." }), vecAtCos(0.75));
+    await insertChunk(chunk("delta", { title: "Delta", body: "Contenido delta de la base de era." }), vecAtCos(0.62));
+  }
+
+  /** Drena a mano y voltea el sello, como hacía una build anterior a la cura (sin estampar era). */
+  async function drenarSinEstampar(): Promise<void> {
+    for (let i = 0; i < 10 && (await countFloat32VectorRows()) > 0; i++) {
+      await convertOneBatch(2);
+    }
+    expect(await countFloat32VectorRows()).toBe(0);
+    const stamp = await getEmbeddingStamp();
+    expect(await sealVectorStorageInt8(stamp)).toBe(true);
+  }
+
+  it("K1 · v1 con todo float32 y sin sello: abre, sigue en '1' y el formato es float32", async () => {
+    const dbPath = useFreshDb();
+    await seedCuatro();
+    await resetDatabase();
+    await getDb();
+    expect(readStamp(dbPath)).toBe("1");
+    expect(await getVectorStorageFormat()).toBe("float32");
+  });
+
+  it("K2 · v1 con filas mixtas: al reabrir estampa '2' sin tocar un byte y sirve lo mismo", async () => {
+    const dbPath = useFreshDb();
+    await seedCuatro();
+    const antes = await retrieve(QUERY);
+    await convertOneBatch(2);
+    expect(await getVectorStorageFormat()).toBe("float32");
+    const bytesAntes = dumpRows(dbPath);
+    await resetDatabase();
+    await getDb();
+    expect(readStamp(dbPath)).toBe("2");
+    expect(dumpRows(dbPath)).toEqual(bytesAntes);
+    const despues = await retrieve(QUERY);
+    expect(despues.map((c) => c.chunkId)).toEqual(antes.map((c) => c.chunkId));
+  });
+
+  it("K3 · v1 sellada int8 y drenada por una build anterior: al reabrir estampa '2' por el sello", async () => {
+    const dbPath = useFreshDb();
+    await seedCuatro();
+    await drenarSinEstampar();
+    expect(readStamp(dbPath)).toBe("1");
+    await resetDatabase();
+    await getDb();
+    expect(readStamp(dbPath)).toBe("2");
+    expect(await getVectorStorageFormat()).toBe("int8");
+  });
+
+  it("K4 · v2 con todo float32 (murió tras W2): abre, sirve y la migración reanuda y sella", async () => {
+    const dbPath = useFreshDb();
+    await seedCuatro();
+    writeStamp(dbPath, "2");
+    await resetDatabase();
+    await getDb();
+    const servido = await retrieve(QUERY);
+    expect(servido.map((c) => c.chunkId)).toContain("alfa");
+    await migrateVectorStorageFormat();
+    expect(await countFloat32VectorRows()).toBe(0);
+    expect(await getVectorStorageFormat()).toBe("int8");
+    expect(readStamp(dbPath)).toBe("2");
+  });
+
+  it("K5 · v2 drenada y sellada: la segunda apertura deja meta y filas byte a byte iguales", async () => {
+    const dbPath = useFreshDb();
+    await seedCuatro();
+    await migrateVectorStorageFormat();
+    expect(readStamp(dbPath)).toBe("2");
+    const metaAntes = (() => {
+      const d = new DatabaseSync(dbPath);
+      try {
+        return JSON.stringify(d.prepare("SELECT key, value FROM meta ORDER BY key").all());
+      } finally {
+        d.close();
+      }
+    })();
+    const filasAntes = dumpRows(dbPath);
+    await resetDatabase();
+    await getDb();
+    const metaDespues = (() => {
+      const d = new DatabaseSync(dbPath);
+      try {
+        return JSON.stringify(d.prepare("SELECT key, value FROM meta ORDER BY key").all());
+      } finally {
+        d.close();
+      }
+    })();
+    expect(metaDespues).toBe(metaAntes);
+    expect(dumpRows(dbPath)).toEqual(filasAntes);
+  });
+
+  it("K7 · muerte entre el estampado de W2 y el primer lote: el estado es K4 y la migración lo completa", async () => {
+    const dbPath = useFreshDb();
+    await seedCuatro();
+    // El estado resultante de morir tras W2: era estampada,
+    // ninguna fila convertida, sello aún en float32. Se
+    // construye por su estado, como el arnés construye la
+    // muerte a mitad de drenaje con convertOneBatch.
+    writeStamp(dbPath, "2");
+    expect(await countFloat32VectorRows()).toBe(4);
+    expect(await getVectorStorageFormat()).toBe("float32");
+    await resetDatabase();
+    await getDb();
+    await migrateVectorStorageFormat();
+    expect(await countFloat32VectorRows()).toBe(0);
+    expect(await getVectorStorageFormat()).toBe("int8");
+    const servido = await retrieve(QUERY);
+    expect(servido.map((c) => c.chunkId)).toContain("alfa");
   });
 });
