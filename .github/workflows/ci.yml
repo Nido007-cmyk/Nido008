@@ -48,6 +48,11 @@ jobs:
       # Cada regla firme de la constitución con sus pruebas y casos
       # reales (el mismo barrido que la CI del móvil).
       - run: node scripts/check-constitution.mjs --github
+      # 20-dic: las notas de release no llevan la frase prohibida y las
+      # de versiones ya publicadas no quedan con PENDING. Antes de
+      # publicar, la casa corre la misma puerta con --publish (también
+      # la nota en curso y los README, sin PENDING).
+      - run: node scripts/check-release-notes.mjs
       - run: npm test
         env:
           NIDO_TEST_ALLOW_MISSING_RESOURCES: "1"
