@@ -33,9 +33,9 @@
     "downloading": "Baixando",
     "stateLocal": "A voz que lê é a do NIDO: está neste PC e lê sem conexão.",
     "stateReserve": "Você está usando a voz do seu sistema operacional, não a do NIDO. Ela soa diferente e depende do seu sistema.",
-    "stateNone": "Falta a voz da leitura: o modelo de voz do NIDO ainda não está neste PC. O download está logo abaixo.",
+    "stateNone": "Falta a voz da leitura: o modelo de voz do NIDO ainda não está neste PC. Você pode baixá-lo logo abaixo.",
     "listenReady": "O modelo de escuta está neste PC: o ditado está pronto.",
-    "listenMissing": "Falta o modelo de escuta ao ditado: são os dois downloads de escuta logo abaixo.",
+    "listenMissing": "Falta o modelo de escuta ao ditado: são os dois arquivos de escuta para baixar, logo abaixo.",
     "dictateLabel": "Ditado por voz",
     "dictateBody": "Escreva falando, com o microfone do PC. O reconhecimento é local: sua voz não sai do computador.",
     "readAloudLabel": "Ler as respostas em voz alta",
@@ -45,7 +45,7 @@
     "assetsTitle": "Modelos de voz",
     "assetsLoading": "Carregando os modelos de voz…",
     "assetsLoadFailed": "Não foi possível carregar os modelos de voz.",
-    "assetsNote": "A escuta são dois downloads: o modelo de escuta (487 MB) e o detector de voz dele (nem 1 MB). A leitura é um só: o modelo de voz (350 MB). Você baixa uma única vez e eles funcionam sem conexão.",
+    "assetsNote": "A escuta são dois arquivos: o modelo de escuta (487 MB) e o detector de voz dele (nem 1 MB). A leitura é um só: o modelo de voz (350 MB). Você baixa uma única vez e eles funcionam sem conexão.",
     "installed": "Instalado",
     "installBusy": "Esse modelo de voz já está a ser transferido.",
     "installFailed": "Não foi possível transferir o modelo de voz. Verifique a conexão e o espaço livre, e tente outra vez.",
@@ -228,7 +228,7 @@
   },
   "networkLog": {
     "title": "REGISTRO DE REDE",
-    "body": "Aqui fica registrada a atividade de rede do próprio NIDO: downloads, conexões por Wi-Fi local, descoberta de outros NIDO na sua rede e quando a API local liga ou desliga. As entradas nunca contêm seu conteúdo: apenas o tipo de atividade, para onde foi, o tamanho, a hora e o resultado. O que o sistema ou outro app faz, como abrir um link ou o ditado por voz do sistema, não é uma requisição do NIDO e não aparece aqui.",
+    "body": "Aqui fica registrada a atividade de rede do próprio NIDO: transferências, conexões por Wi-Fi local, descoberta de outros NIDO na sua rede e quando a API local liga ou desliga. As entradas nunca contêm seu conteúdo: apenas o tipo de atividade, para onde foi, o tamanho, a hora e o resultado. O que o sistema ou outro app faz, como abrir um link ou o ditado por voz do sistema, não é uma requisição do NIDO e não aparece aqui.",
     "empty": "Nenhuma requisição de rede registrada.",
     "showing": "Mostrando as últimas {{shown}} de {{total}}.",
     "kind": {
@@ -505,7 +505,7 @@
               "Olhe o tamanho de cada modelo e a memória de que ele precisa, e qual é o recomendado para este computador.",
               "Se um modelo já rodou neste computador, a ficha dele mostra o que ele rendeu aqui de verdade: sua velocidade e a memória que ocupou ao carregar. Para escolher, isso vale mais do que qualquer número de catálogo.",
               "Baixe o que você escolher e carregue-o: o chat o usa a partir desse momento.",
-              "O primeiro download é especial: quando ele termina, a app carrega o modelo por você e deixa você no chat com um exemplo do guia já escrito, pronto para enviar."
+              "A primeira transferência é especial: quando ela termina, a app carrega o modelo por você e deixa você no chat com um exemplo do guia já escrito, pronto para enviar."
             ],
             "examples": [
               "que modelo convém ao meu computador?"
@@ -1381,7 +1381,7 @@
     "deleteDiskWarn": "Serão liberados {{gb}} GB deste computador. Você pode baixar o modelo de novo quando quiser.",
     "deleteDiskFreesResident": "É o modelo em uso: ele será descarregado antes de ser apagado.",
     "deleteDiskConfirm": "Sim, apagar",
-    "deleteDiskFailed": "Não foi possível apagar: o modelo está sendo baixado. Espere terminar ou pause o download.",
+    "deleteDiskFailed": "Não foi possível apagar: o modelo está sendo baixado. Espere terminar ou pause a transferência.",
     "downloadRate": "a {{rate}} MiB/s",
     "downloadEta": "faltam ~{{min}} min",
     "downloadEtaShort": "falta menos de 1 min",

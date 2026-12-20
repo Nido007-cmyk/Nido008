@@ -506,7 +506,17 @@ const THEFT_PT: [string, string, string][] = [
   ["curto", "about", "tone"],
   ["der", "voice", "security"],
   ["documento", "knowledge", "security"],
-  ["download", "voice", "security"],
+  // IDIOMA-05 (2026-12-19): el par «download» sale: la
+  // prosa pt de la voz y la del registro de red ya no lo
+  // dicen (dicen «baixar», «transferência»,
+  // «transferências») y sin portador el par no existe.
+  // Su sitio lo toma «soa», verificado por derivación
+  // mecánica sobre el índice curado con los predicados de
+  // esta misma batería: palabra completa de voice
+  // (voiceSettings.listenMissing, «ouça como ela soa») y
+  // en security solo subcadena (dentro de «pessoais»).
+  // El conteo de la tabla no cambia.
+  ["soa", "voice", "security"],
   ["entra", "notices", "security"],
   ["era", "notices", "security"],
   ["escreve", "voice", "models"],
