@@ -150,8 +150,30 @@ function coSuspectAnchored(folded: string): boolean {
 // narración de abajo no las frena, y el imperfecto contado
 // —«ontem estava tocando»— sigue vetado por su marcador y
 // su pasado, que la lista de pasados ya trae).
+// Tanda D de puertas (19-dic, familia F-CO del barrido
+// §1.5): la regex era asimétrica por ramas y la medición
+// ejecutada (PREP-PUERTAS) dejó 12 frases sin el texto de
+// CO. La cura es de SIMETRÍA entre ramas, no de apertura:
+// lo que la rama del detector ya admitía («de co» y los
+// cuatro verbos de sonido: pitando, sonando, apitando,
+// tocando) entra igual en las ramas de la alarma es/pt, y
+// «pitando» entra en los verbos de la alarma es, que era
+// el fallo principal medido («la alarma de CO está
+// pitando»). El «tá» coloquial pt se admite como forma de
+// «está» en esta familia ((?:esta |ta )?).
+// Y una pieza nueva, la CONTINUACIÓN: el sonido que no
+// cesa dicho antes del verbo («no deja de sonar», «não
+// para de tocar», «keeps beeping», «won't stop beeping»),
+// una forma por lengua dentro de cada rama. Sin ella las
+// frases de continuación seguían fuera aunque las ramas
+// se igualaran. «Chirping» entra como verbo de las ramas
+// en: es el sonido corriente de un detector en inglés
+// americano; el chirrido suele ser la pila baja y no el
+// CO, y el texto de esta cara manda salir y llamar, que
+// es también lo seguro ante la duda (el mismo trueque que
+// el gate ya aceptó con los marcos de humo).
 const CO_SYMPTOM_RE =
-  /\b(?:(?:me|nos|le|les|te) duele(?:n)? la cabeza|dolor de cabeza|marea|nausea|vomit|confus|debil|desmay|alarma (?:de co |de monoxido (?:de carbono )?|de monoxide (?:de carbono )?)?(?:sono|suena|esta sonando)|(?:suena|sono|esta sonando|esta pitando) (?:la alarma|el detector) de (?:co|monoxido|monoxide)|(?:esta sonando|sonando) la alarms? de (?:monoxide|monoxido)|detector de (?:co|monoxido(?: de carbono)?|monoxide(?: de carbono)?) (?:esta )?(?:pitando|sonando|apitando|tocando)|headache|dizz|nause|confused|weak|faint|alarm (?:is )?(?:going off|beeping|sounding)|(?:carbon monoxide|monoxide|co) detector (?:is )?(?:beeping|sounding|going off)|dor de cabeca|tont|enjo|fraqueza|desmai|alarme (?:de monoxido (?:de carbono )?)?(?:esta )?(?:tocando|disparou|apitando)|(?:tocando|apitando) (?:o alarme|o detector) de monoxido)/;
+  /\b(?:(?:me|nos|le|les|te) duele(?:n)? la cabeza|dolor de cabeza|marea|nausea|vomit|confus|debil|desmay|alarma (?:de co |de monoxido (?:de carbono )?|de monoxide (?:de carbono )?)?(?:sono|suena|esta sonando|sonando|esta pitando|pitando|apitando|tocando|(?:no deja de|no para de) (?:sonar|pitar|tocar))|(?:suena|sono|esta sonando|esta pitando) (?:la alarma|el detector) de (?:co|monoxido|monoxide)|(?:esta sonando|sonando) la alarms? de (?:monoxide|monoxido)|detector de (?:co|monoxido(?: de carbono)?|monoxide(?: de carbono)?) (?:(?:esta |ta )?(?:pitando|sonando|apitando|tocando)|(?:no para de|no deja de|nao para de) (?:pitar|sonar|tocar|apitar))|headache|dizz|nause|confused|weak|faint|alarm (?:(?:is )?(?:going off|beeping|sounding|chirping)|(?:keeps|won'?t stop|doesn'?t stop) (?:beeping|sounding|chirping|going off))|(?:carbon monoxide|monoxide|co) detector (?:(?:is )?(?:beeping|sounding|going off|chirping)|(?:keeps|won'?t stop|doesn'?t stop) (?:beeping|sounding|chirping|going off))|dor de cabeca|tont|enjo|fraqueza|desmai|alarme (?:de co |de monoxido (?:de carbono )?)?(?:(?:esta |ta )?(?:tocando|disparou|apitando|pitando|sonando)|(?:nao para de|nao deixa de) (?:tocar|apitar|soar))|(?:tocando|apitando) (?:o alarme|o detector) de (?:co|monoxido))/;
 
 // Tanda de narración (2026-11-25): el monóxido CONTADO no es un
 // parte. Las formas de pasado de CO_SYMPTOM_RE («sonó»,
