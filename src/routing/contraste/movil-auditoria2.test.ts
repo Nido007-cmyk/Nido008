@@ -193,7 +193,15 @@ corre("0.1.132 B-9 · frío por el color y golpe de calor", [
   ["tiene un golpe de calor", true, true],
   ["he has heat stroke", true, true],
   ["ele está com insolação", true, true],
-  ["se le pusieron los labios azules", true, false],
+  // DIVERGENCIA NOMBRADA (tanda D de puertas del 2026-12-19,
+  // familia F-COR): PC sube «labios azules» de término de
+  // salud a signo, por la paridad interna de esta misma
+  // tabla («os lábios estão roxos» ya declaraba situación y
+  // «his lips are blue from the cold» también). El móvil
+  // medido en la 0.1.132 la dejaba en salud sola; PC va por
+  // delante con la cura y la gemela del móvil queda asentada
+  // como partida suya en el checkpoint del loop.
+  ["se le pusieron los labios azules", true, true],
   ["os lábios estão roxos", false, true],
   ["¿qué es un golpe de calor?", true, false],
   ["o que é insolação?", true, false],
