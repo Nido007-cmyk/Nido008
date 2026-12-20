@@ -134,6 +134,20 @@ export interface ApplyMigrationsOptions {
    * del motor es byte a byte el de siempre.
    */
   beforeMigrationChain?: (info: { formatId: string; from: number; to: number }) => Promise<void>;
+  /**
+   * MIG-05: gancho opcional invocado SOLO en la rama sin fila de
+   * versión y SOLO si la base ya tiene al menos una tabla de
+   * usuario (algo en sqlite_master con type='table', nombre sin
+   * prefijo sqlite_ y distinto de meta). Si el gancho lanza, no
+   * se estampa nada y el error se propaga tal cual: la apertura
+   * falla cerrada y el siguiente arranque repite el mismo
+   * veredicto sin haber mutado la base (el censo que compone el
+   * dueño del formato es de solo lectura). Una base sin ninguna
+   * tabla (alta nueva de verdad) estampa como siempre, sin
+   * censo. Sin gancho, el comportamiento del motor es byte a
+   * byte el de siempre.
+   */
+  verifyUnstampedShape?: (db: MigrationDb) => Promise<void>;
 }
 
 export interface MigrationResult {
@@ -229,6 +243,18 @@ export async function applyMigrations(
 
   const row = await db.getFirstAsync<{ value: string }>(SELECT_VERSION_SQL);
   if (!row) {
+    // MIG-05: sin fila no se estampa a ciegas sobre una base
+    // heredada: si la base ya tiene tablas de usuario, su forma
+    // se comprueba contra lo que el código va a seleccionar
+    // (el gancho del dueño del formato) antes de estampar. Una
+    // base sin ninguna tabla es un alta nueva y estampa sin
+    // censo, como siempre.
+    if (opts.verifyUnstampedShape) {
+      const userTables = await db.getAllAsync<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'meta'",
+      );
+      if (userTables.length > 0) await opts.verifyUnstampedShape(db);
+    }
     // Primera apertura: estampar (igual que el código L1 que reemplaza).
     await db.runAsync("INSERT INTO meta (key, value) VALUES ('schema_version', ?);", [
       String(supportedMajor),

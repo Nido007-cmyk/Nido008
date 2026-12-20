@@ -45,6 +45,7 @@ byte-faithful. On device the same bytes live inside the SQLCipher container.
 | `knowledge.v3.db` | `meta.schema_version = '3'` → must REJECT (newer than reader; the future-version rejection moved here from v2 with MIG-01) |
 | `knowledge.corrupt-version.db` | `meta.schema_version = 'banana'` → must REJECT |
 | `knowledge.no-meta.db` | meta row deleted → ACCEPT + stamp v1 (L1 first-open semantics) |
+| `knowledge.no-meta-broken.db` | meta row deleted AND `chunks` rebuilt without `body` (a column no ALTER adds) → must REJECT `KnowledgeDbVersionError` since MIG-05 (unstamped legacy shape census), naming `chunks.body`, and stay unstamped |
 
 Regeneration: re-run the (deleted after use) generator
 `src/security/l2-fixture-gen.tmp.test.ts` procedure documented in the L2

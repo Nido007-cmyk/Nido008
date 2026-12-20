@@ -28,7 +28,10 @@ class TestVersionError extends FormatVersionError {
  * llamadas para que los tests verifiquen el orden de las migraciones.
  * withTransactionAsync hace snapshot/restore de `meta` para simular rollback.
  */
-function makeFakeDb(initialVersion?: string): MigrationDb & {
+function makeFakeDb(
+  initialVersion?: string,
+  opts?: { userTables?: string[] },
+): MigrationDb & {
   calls: string[];
   getVersion(): string | null;
 } {
@@ -45,7 +48,16 @@ function makeFakeDb(initialVersion?: string): MigrationDb & {
       calls.push(`exec:${sql.slice(0, 40)}`);
       // CREATE TABLE IF NOT EXISTS meta → no-op en el fake.
     },
-    getAllAsync: async () => [],
+    getAllAsync: async <T,>(sql: string): Promise<T[]> => {
+      // MIG-05: el censo de forma pregunta por las tablas de
+      // usuario en sqlite_master; el fake responde con las que
+      // el caso declare (sin declaración: ninguna, el alta nueva
+      // de siempre y los casos anteriores no cambian).
+      if (sql.includes("sqlite_master")) {
+        return (opts?.userTables ?? []).map((name) => ({ name })) as unknown as T[];
+      }
+      return [] as T[];
+    },
     getFirstAsync: async <T,>(sql: string): Promise<T | null> => {
       calls.push("getFirst:schema_version");
       if (!sql.includes("schema_version")) return null;
@@ -392,6 +404,69 @@ describe("MIG-02 · el gancho beforeMigrationChain del motor", () => {
     });
     expect(res).toEqual({ migrated: false, from: 2, to: 2 });
     expect(db.getVersion()).toBe("2");
+    expect(calls).toBe(0);
+  });
+});
+
+describe("MIG-05 · el gancho verifyUnstampedShape del motor", () => {
+  it("G1 · sin fila y con tablas: si el censo lanza, no se estampa nada y el error se propaga tal cual", async () => {
+    const db = makeFakeDb(undefined, { userTables: ["facts"] });
+    const fallo = new Error("forma inesperada de prueba");
+    let calls = 0;
+    const err = await applyMigrations(db, {
+      ...OPTS,
+      migrations: [],
+      verifyUnstampedShape: async () => {
+        calls++;
+        throw fallo;
+      },
+    }).catch((e) => e);
+    expect(err).toBe(fallo);
+    expect(calls).toBe(1);
+    expect(db.getVersion()).toBeNull();
+  });
+
+  it("G2 · sin fila y sin tablas (alta nueva): el censo no se invoca y se estampa como siempre", async () => {
+    const db = makeFakeDb(undefined, { userTables: [] });
+    let calls = 0;
+    const res = await applyMigrations(db, {
+      ...OPTS,
+      migrations: [],
+      verifyUnstampedShape: async () => {
+        calls++;
+        throw new Error("no debía llamarse");
+      },
+    });
+    expect(calls).toBe(0);
+    expect(res).toEqual({ migrated: false, from: 3, to: 3 });
+    expect(db.getVersion()).toBe("3");
+  });
+
+  it("G3 · sin fila y con tablas: con el censo en verde se estampa", async () => {
+    const db = makeFakeDb(undefined, { userTables: ["facts", "people"] });
+    let calls = 0;
+    const res = await applyMigrations(db, {
+      ...OPTS,
+      migrations: [],
+      verifyUnstampedShape: async () => {
+        calls++;
+      },
+    });
+    expect(calls).toBe(1);
+    expect(res).toEqual({ migrated: false, from: 3, to: 3 });
+    expect(db.getVersion()).toBe("3");
+  });
+
+  it("G4 · con fila vigente el censo nunca se invoca", async () => {
+    const db = makeFakeDb("3", { userTables: ["facts"] });
+    let calls = 0;
+    await applyMigrations(db, {
+      ...OPTS,
+      migrations: [],
+      verifyUnstampedShape: async () => {
+        calls++;
+      },
+    });
     expect(calls).toBe(0);
   });
 });
