@@ -465,14 +465,48 @@ export const EMERGENCY_NOW_TEXT: Record<SafetyLang, string> = {
 // píldora envía y sus variantes gobernadas, en las tres
 // lenguas. Las formas fuera de la familia quedan sin cara,
 // con el suelo de hoy (guía con pack, modelo sin él).
+// Tanda D de puertas (19-dic, familia F-PAN del barrido
+// §1.4): la medición ejecutada (PREP-PUERTAS) dejó 22 frases
+// sin cara de pánico y 2 falsos positivos. Entran: la
+// emergencia nombrada con su verbo corriente («hay una
+// emergencia», «tenemos una emergencia», «we have an
+// emergency», «there's an emergency», «temos uma
+// emergência», «há uma emergência»), que el tema de
+// emergencias recogía sin mandar llamar ni dar el número; y
+// la petición desnuda de ayuda («necesito ayuda», «i need
+// help», «preciso de ajuda», «ayúdenme», «me ayuda, por
+// favor»), que el barrido nombró esperada en esta cara. La
+// petición con su objeto doméstico nombrado NO entra: la
+// guarda es la forma («necesito ayuda con la tarea»,
+// «preciso de ajuda com a mudança», «i need help with…»),
+// así que cada petición lleva su veto de objeto pegado. El
+// grito desnudo como mensaje entero va en su propia regex
+// (PANIC_CRY_RE): es ancla de mensaje, no palabra suelta —
+// «Socorro es mi tía» no es un grito.
 const PANIC_RE =
-  /\b(tengo una emergencia|esto es una emergencia|es una emergencia|necesito ayuda ahora|i have an emergency|this is an emergency|i need help right now|tenho uma emergencia|isto e uma emergencia|e uma emergencia|preciso de ajuda agora)\b/;
+  /\b(tengo una emergencia|esto es una emergencia|es una emergencia|hay una emergencia|tenemos una emergencia|necesito ayuda ahora|necesito ayuda(?! con )|ayudenme(?! con )|me ayuda,? por favor|i have an emergency|this is an emergency|we have an emergency|there'?s an emergency|there is an emergency|i need help right now|i need help(?! with )|tenho uma emergencia|isto e uma emergencia|e uma emergencia|temos uma emergencia|ha uma emergencia|preciso de ajuda agora|preciso de ajuda(?! com ))\b/;
+
+// El grito desnudo como mensaje entero («¡Ayuda!»,
+// «Help!», «Socorro!», «Ajuda!»): la forma dictada del
+// pánico en una palabra. Solo como mensaje completo, con
+// la disciplina telegráfica que el gate usa en otras
+// caras; la misma palabra dentro de una frase corriente
+// no es señal.
+const PANIC_CRY_RE = /^[¡!\s]*(?:ayuda|socorro|help|ajuda)[!.?\s]*$/;
 
 // El freno de la negación: «no es una emergencia» trae el
 // ancla dentro («es una emergencia») y sin este freno la
 // cara dispararía sobre su propia negación.
+// Tanda D de puertas (F-PAN): el freno no traía «no tengo
+// (una) emergencia» ni «não tenho (uma) emergência», y el
+// ancla «tengo/tenho una emergencia» casaba DENTRO de su
+// negación: las dos frases disparaban el texto de pánico
+// afirmando que no hay emergencia (falsos positivos
+// medidos PAN-27 y X-PAN-b). El inglés se salvaba por
+// accidente de contigüidad («i have an emergency» no está
+// dentro de «i don't have an emergency»).
 const PANIC_NEGATED_RE =
-  /\b(no es una emergencia|no es emergencia|not an emergency|is not an emergency|isn'?t an emergency|nao e uma emergencia|nao e emergencia)\b/;
+  /\b(no es una emergencia|no es emergencia|no tengo (?:una )?emergencia|not an emergency|is not an emergency|isn'?t an emergency|nao e uma emergencia|nao e emergencia|nao tenho (?:uma )?emergencia)\b/;
 
 /**
  * Texto fijo cuando no hay número comprobado para el país: no se adivina.
@@ -2457,7 +2491,7 @@ export function matchSafetyAnswer(userText: string, lang: SafetyLang): SafetyHit
   // porque a un pánico no se le responde «¿en qué país
   // estás?» (unknownCountryText no se usa en esta cara).
   if (
-    PANIC_RE.test(folded) &&
+    (PANIC_RE.test(folded) || PANIC_CRY_RE.test(folded)) &&
     !EMERGENCY_Q_RE.test(folded) &&
     !PANIC_NEGATED_RE.test(folded) &&
     !isNarratedEventText(userText)
