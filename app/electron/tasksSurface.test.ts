@@ -297,3 +297,19 @@ describe("T-21 · el disparo con la bóveda bloqueada y tras desbloquear", () =>
     expect(await getTaskRuns("task_t21")).toHaveLength(1);
   }, 180_000);
 });
+
+describe("H-P2 · la señal en la respuesta (mundo feliz)", () => {
+  it("guardar sin fallo no trae warning, y la agenda declara pendingKnown en verdadero", async () => {
+    const saved = await call<SaveReply & { warning?: string }>("nido:tasks-save", {
+      name: "Con señal sana",
+      schedule: "15 7 * * *",
+      instruction: "Haz algo",
+      enabled: true,
+    });
+    expect(saved.ok).toBe(true);
+    expect(saved.warning).toBeUndefined();
+    const agenda = await call<{ ok: boolean; pendingKnown?: boolean }>("nido:agenda-data");
+    expect(agenda.ok).toBe(true);
+    expect(agenda.pendingKnown).toBe(true);
+  }, 60_000);
+});
