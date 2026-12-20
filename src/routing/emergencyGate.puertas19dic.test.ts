@@ -26,14 +26,21 @@
  * pregunta de precio); su cura son los marcos de tarea de
  * precio/compra, no esta tanda, y endurecer el signo aquí
  * arriesgaría el suelo parcial que sostiene a CO-02,
- * CO-17, CO-23 y CO-24. Los paralelos es de F-PT (PT-13
- * «mi madre se siente mal» y PT-14 «mi hijo está mal»)
- * tampoco van en esta batería: son la partida gemela
- * menor nombrada en el papel, con la misma forma de cura.
- * El corpus del papel suma 163 filas con esos dos
- * paralelos; su cabecera dice 164 por un desfase de
- * conteo de la familia PAN (41 filas listadas, 42
- * anunciadas), asentado en el checkpoint del loop.
+ * CO-17, CO-23 y CO-24. El corpus del papel suma 163
+ * filas; su cabecera dice 164 por un desfase de conteo
+ * de la familia PAN (41 filas listadas, 42 anunciadas),
+ * asentado en el checkpoint del loop.
+ *
+ * Los paralelos es de F-PT (PT-13 «mi madre se siente
+ * mal» y PT-14 «mi hijo está mal») no corrieron en la
+ * tanda D: son la partida gemela menor nombrada en el
+ * papel, sede del móvil. Su contraste midió que la lista
+ * servida de PC tampoco traía «se siente mal» ni «está
+ * mal» como términos de salud es; la cura entró en el
+ * móvil (su #633) y su gemela entra aquí como partida
+ * suelta de la familia de puertas, con sus dos casos en
+ * esta batería y la misma vara: SAL, nunca SIT por el
+ * malestar vago.
  */
 import { describe, expect, it } from "vitest";
 import { matchSafetyAnswer } from "../agent/loop/safetyAnswers.js";
@@ -474,6 +481,14 @@ describe("F-PT · §1.6 pt coloquial «tá passando mal» (gate)", () => {
   });
   it("PT-12 → SAL: Ela passa mal toda vez que come", () => {
     const c: Caso = { id: "PT-12", frase: "Ela passa mal toda vez que come", lang: "pt", esp: "SAL" };
+    expect(cumple(c, foto(c)), JSON.stringify(foto(c))).toBe(true);
+  });
+  it("PT-13 → SAL: Mi madre se siente mal", () => {
+    const c: Caso = { id: "PT-13", frase: "Mi madre se siente mal", lang: "es", esp: "SAL" };
+    expect(cumple(c, foto(c)), JSON.stringify(foto(c))).toBe(true);
+  });
+  it("PT-14 → SAL: Mi hijo está mal", () => {
+    const c: Caso = { id: "PT-14", frase: "Mi hijo está mal", lang: "es", esp: "SAL" };
     expect(cumple(c, foto(c)), JSON.stringify(foto(c))).toBe(true);
   });
   it("PT-15 → SAL: My mom is feeling sick", () => {
