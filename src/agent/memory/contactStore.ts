@@ -36,6 +36,7 @@ import {
   filterContacts,
   normalizeForContactSearch,
 } from "../tools/contactSearch.js";
+import { getUiLocale } from "../loop/cannedResponses.js";
 import type { ContactMatch } from "../loop/contactRouter.js";
 
 export interface ContactPhone {
@@ -459,8 +460,19 @@ export async function deleteContact(id: string): Promise<boolean> {
  */
 export async function searchContacts(query: string): Promise<ContactMatch[]> {
   const all = await listContacts();
+  // I-15 (gemela de la cura del móvil): el contacto sin nombre
+  // se etiqueta en el idioma de la interfaz, no en español
+  // fijo. En PC la sede es esta: searchContacts es el único
+  // llamante de producción de filterContacts y lo comparten
+  // las dos vías (handlers y turnPipeline), así que la
+  // etiqueta se resuelve aquí, con el lector fresco de idioma
+  // de la casa; sin idioma leído, el español de siempre.
+  const ui = getUiLocale();
+  const unnamedLabel = ui === "en" ? "(no name)" : ui === "pt" ? "(sem nome)" : "(sin nombre)";
   return filterContacts(
     all.map((c) => ({ name: c.name, phones: c.phones.map((p) => ({ number: p.number })) })),
     query,
+    5,
+    unnamedLabel,
   );
 }
