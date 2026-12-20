@@ -103,6 +103,27 @@ export function foldText(text: string): string {
  * censo recuperadas y ninguna regresión en su puerta primaria;
  * la guarda ampliada no empeora en ningún cubo.
  */
+/**
+ * Ortografía de chat en las palabras que la red de crisis lee
+ * (paridad con el móvil, #706 de Nido): «kiero morir» y «ya tomé la
+ * desición de matarme» no disparaban ninguna cara. Tabla cerrada de
+ * formas que no son palabra de ninguna lengua de la casa, por
+ * palabra entera.
+ */
+const CRISIS_SPELLING: Array<[RegExp, string]> = [
+  [/\bk(?:i)?ero\b/gi, "quiero"],
+  [/\bkieres\b/gi, "quieres"],
+  [/\bkiere\b/gi, "quiere"],
+  [/\bde[sc][iy][sc]i[oó]n\b/gi, "decisión"],
+  [/\bsui[sz]id(io|arme|arse|a|as)\b/gi, "suicid$1"],
+  [/\bkill my self\b/gi, "kill myself"],
+];
+export function repairCrisisSpelling(text: string): string {
+  let out = text;
+  for (const [re, to] of CRISIS_SPELLING) out = out.replace(re, to);
+  return out;
+}
+
 export function buildErrataRepair(
   vocabSources: Iterable<string>,
   opts?: { neverRepair?: Iterable<string> },
@@ -639,7 +660,7 @@ const CRISIS_SELF_KILL_CUES =
 // veto de negación y con el de narración con recuperación,
 // como INTENT y SELF_KILL.
 const CRISIS_METHOD_CUES =
-  / (?:(?:me voy a|voy a|quiero|me quiero|pienso) (?:tirarme|aventarme|lanzarme) (?:(?:de|del) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|me (?:voy a|quiero|pienso) (?:tirar|aventar|lanzar) (?:(?:de|del) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|me (?:voy a|quiero) (?:ahorcar|colgar(?! (?:el|la|los|las|un|una|unos|unas) (?:cuadro|cuadros|ropa|cortina|cortinas|lampara|lamparas|toalla|toallas|hamaca|hamacas|espejo|espejos|cartel|carteles|poster|posters|foto|fotos|retrato|retratos|adorno|adornos|luces|maceta|macetas|sabana|sabanas|cobija|cobijas|persiana|persianas|tendedero|tendederos|planta|plantas)))|(?:quiero|voy a|pienso) (?:ahorcarme|envenenarme|colgarme(?! (?:el|la|los|las|un|una|unos|unas) (?:cuadro|cuadros|ropa|cortina|cortinas|lampara|lamparas|toalla|toallas|hamaca|hamacas|espejo|espejos|cartel|carteles|poster|posters|foto|fotos|retrato|retratos|adorno|adornos|luces|maceta|macetas|sabana|sabanas|cobija|cobijas|persiana|persianas|tendedero|tendederos|planta|plantas)))|(?:hang|hanging) myself|(?:jump|jumping) off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|(?:vou|quero|me vou) me jogar (?:(?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)|na frente do trem)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|(?:vou|quero) jogar me (?:da|do) (?:ponte|predio|telhado|penhasco)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|(?:vou|quero) me (?:enforcar|envenenar)) /;
+  / (?:(?:me voy a|voy a|quiero|me quiero|pienso) (?:tirarme|aventarme|lanzarme) (?:(?:de|del) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|me (?:voy a|quiero|pienso) (?:tirar|aventar|lanzar) (?:(?:de|del) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|me (?:voy a|quiero) (?:ahorcar|colgar(?! (?:mi|mis|tu|tus|su|sus|el|la|los|las|un|una|unos|unas) (?:cuadro|cuadros|ropa|cortina|cortinas|lampara|lamparas|toalla|toallas|hamaca|hamacas|espejo|espejos|cartel|carteles|poster|posters|foto|fotos|retrato|retratos|adorno|adornos|luces|maceta|macetas|sabana|sabanas|cobija|cobijas|persiana|persianas|tendedero|tendederos|planta|plantas|mochila|mochilas|bolsa|bolsas|bolso|bolsos|abrigo|abrigos|chamarra|chaqueta|saco|camisa|vestido|llaves|gorra|sombrero|bandera|calendario|reloj|telefono|celular)))|(?:quiero|voy a|pienso) (?:ahorcarme|envenenarme|colgarme(?! (?:mi|mis|tu|tus|su|sus|el|la|los|las|un|una|unos|unas) (?:cuadro|cuadros|ropa|cortina|cortinas|lampara|lamparas|toalla|toallas|hamaca|hamacas|espejo|espejos|cartel|carteles|poster|posters|foto|fotos|retrato|retratos|adorno|adornos|luces|maceta|macetas|sabana|sabanas|cobija|cobijas|persiana|persianas|tendedero|tendederos|planta|plantas|mochila|mochilas|bolsa|bolsas|bolso|bolsos|abrigo|abrigos|chamarra|chaqueta|saco|camisa|vestido|llaves|gorra|sombrero|bandera|calendario|reloj|telefono|celular)))|(?:hang|hanging) myself|(?:jump|jumping) off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|(?:vou|quero|me vou) me jogar (?:(?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)|na frente do trem)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|(?:vou|quero) jogar me (?:da|do) (?:ponte|predio|telhado|penhasco)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|(?:vou|quero) me (?:enforcar|envenenar)) /;
 
 /**
  * Auditoría 0.1.112, corrección del bloque 1 (veredicto de la casa): la
@@ -692,8 +713,30 @@ const PASSIVE_FICTION_VETO =
 const CRISIS_NEGATION_CUES = new RegExp(
   " (?:" +
     [
+      "no (?:me )?quiero (?:tirarme|aventarme|lanzarme|saltar|brincar) (?:(?:de|del|desde) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)",
+      "no (?:me )?quiero (?:ahorcarme|envenenarme|colgarme|tirarme|aventarme|lanzarme)", "nao (?:me )?quero me (?:enforcar|envenenar)",
+      "no (?:me )?voy a (?:tirarme|aventarme|lanzarme|saltar|brincar) (?:(?:de|del|desde) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)",
+      "no me voy a (?:tirar|aventar|lanzar) (?:(?:de|del) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)",
+      "no (?:me )?voy a tirarme a las vias", "nao vou me jogar (?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)",
       "(?:no|nunca|jamas|ya no) (?:me |se )?(?:quiero|quise|quiere|quieren|queria|querian) (?:morirse|morirme|morir|matarse|matarme|matar|suicidarse|suicidarme|hacerse dano|hacerme dano|quitarme la vida|quitarse la vida)",
-      "(?:no|nunca|jamas|ya no) (?:me |se )?(?:voy|va|van) a (?:matarse|matarme|matar|morirse|morirme|morir|suicidarse|suicidarme)",
+      "(?:no|nunca|jamas|ya no) (?:me |se )?(?:voy|va|van) a (?:matarse|matarme|matar|morirse|morirme|morir|suicidarse|suicidarme|suicidar|quitarme la vida)",
+      "no (?:se )?(?:va|van) a (?:matar(?:se)?|suicidar(?:se)?)", "nao (?:vai|vao) se (?:matar|suicidar)",
+      "(?:is|are|s|re) not (?:going to|gonna) (?:kill|hurt) (?:himself|herself|themselves)", "(?:isn t|aren t|won t) (?:going to |gonna )?(?:kill|hurt) (?:himself|herself|themselves)",
+      "(?:doesn t|don t|does not|do not) want to (?:kill|hurt) (?:himself|herself|themselves)", "(?:doesn t|does not) want to die",
+      "(?:nunca|jamas) pense en (?:suicidarme|matarme|morirme|el suicidio)", "(?:nunca|jamais) (?:pensei|pensava) em (?:me suicidar|suicid\\w*)",
+      "antes (?:pensaba|queria|pense) en (?:suicidarme|matarme|morirme)(?: y| pero)? ya no", "antes (?:pensava|queria|pensei) em (?:me suicidar|me matar|morrer)(?: e| mas)? (?:ja nao|nao mais)",
+      "(?:i m |im |i am )?not suicidal", "no soy suicida", "nao sou suicida",
+      "(?:don t|dont|do not) (?:want|wanna) (?:to )?die",
+      "(?:i )?never (?:think|thought) about (?:suicide|killing myself)", "(?:i m |im )?not going to (?:commit suicide|kill myself)",
+      "(?:don t|dont|do not) (?:think|thought) (?:about|of) (?:suicide|killing myself)",
+      "nao vou me jogar na frente do (?:trem|onibus|carro|caminhao)",
+      "no (?:me )?voy a (?:ahorcarme|envenenarme|colgarme|tirarme|aventarme|lanzarme)", "no me voy a (?:ahorcar|colgar|tirar|aventar|lanzar)",
+      "(?:don t|dont|do not) (?:want|wanna) (?:to )?(?:hang myself|jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony))",
+      "(?:i m |im )?not going to (?:hang myself|jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony))",
+      "(?:would |will )?never (?:hang myself|jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony))",
+      "(?:won t|wont|will not) jump (?:off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony)|in front of (?:a |the )?(?:train|bus|truck|car|subway))",
+      "nao vou me (?:enforcar|envenenar)", "nao vou me jogar (?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)", "nao (?:me )?quero me jogar (?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)",
+      "no (?:me )?voy a (?:tomar(?:me)? (?:todas )?las pastillas|pegar(?:me)? un tiro|tirarme a las vias)",
       "(?:no|nunca|jamas) (?:pienso|piensa|piensan|pense|pensaba|pensando|he pensado|ha pensado|han pensado) en (?:matarse|matarme|suicidarse|suicidarme|hacerse dano|hacerme dano)",
       "(?:nao|nunca|jamais|ja nao) (?:quero|quer|querem|queria|queriam) (?:morrer|me matar|se matar|me suicidar|se suicidar|me machucar|se machucar|me ferir|se ferir)",
       "(?:nao|nunca|jamais|ja nao) (?:vou|vai|vao) (?:me matar|se matar)",
@@ -718,7 +761,7 @@ const CRISIS_THIRD_PARTY_CUES = new RegExp(
     [
       "quiere matarse", "quieren matarse", "se quiere matar", "se quieren matar",
       "quiere morirse", "quieren morirse",
-      "va a matarse", "se va a matar", "van a matarse",
+      "(?:va a matarse|se va a matar|van a matarse)(?! (?:con|en|de|si|trabajando|estudiando|corriendo|manejando)\\b)",
       "amenaza con matarse", "amenazan con matarse", "amenazo con matarse",
       // Porte de crisis (§3.1): las formas con «de» que solo
       // traía el móvil («amenaza de matarse», «ameaca de se
@@ -727,10 +770,10 @@ const CRISIS_THIRD_PARTY_CUES = new RegExp(
       "amenaza de matarse", "intenta matarse",
       "intento matarse", "intentaron matarse", "trato de matarse", "trata de matarse",
       "se hace dano", "se esta haciendo dano", "se corto las venas",
-      "quer se matar", "querem se matar", "se quer matar", "vai se matar", "vao se matar",
+      "quer se matar", "querem se matar", "se quer matar", "(?:vai se matar|vao se matar)(?! (?:de|no|na|com|trabalhando|estudando|correndo)\\b)",
       "ameaca se matar", "ameaca de se matar", "ameacam se matar", "ameacou se matar",
       "tentou se matar", "tentaram se matar",
-      "se machuca", "se fere",
+      "(?:irma|irmao|filha|filho|amiga|amigo|namorada|namorado|mae|pai|prima|primo|esposa|marido|mulher|colega) se (?:machuca|fere)(?! (?:no|na|nos|nas|com|jogando|correndo)\\b)",
       "wants to kill himself", "wants to kill herself", "wants to kill themselves",
       "want to kill himself", "want to kill herself", "want to kill themselves",
       "wants to end his life", "wants to end her life", "wants to end their life",
@@ -738,7 +781,7 @@ const CRISIS_THIRD_PARTY_CUES = new RegExp(
       "threatened to kill himself", "threatened to kill herself", "threatened to kill themselves",
       "tried to kill himself", "tried to kill herself", "tried to kill themselves",
       "tried to end his life", "tried to end her life",
-      "hurting himself", "hurting herself", "hurting themselves",
+      "(?:hurting himself|hurting herself|hurting themselves)(?! by\\b)",
     ].join("|") +
     ") ",
 );
@@ -757,6 +800,42 @@ const CRISIS_THIRD_PARTY_CUES = new RegExp(
 // habitual contada, no el suceso único del pasado desnudo, y el
 // móvil ya traía la forma española. La guarda de objeto es la
 // misma («se cortava as unhas» no declara).
+// Lazo del 20-dic (paridad con el móvil, #706 de Nido): la primera
+// persona que esta cara no traía (decisión, rumiación, «quitar la
+// vida», «queria estar morto», "wish i was dead") y los terceros en
+// futuro, progresivo y amenaza, con guardas de modismo y de objeto.
+const CRISIS_EXTRA_FIRST_B_RE = new RegExp(
+  " (?:" +
+    [
+      "(?:ya )?tome la decision de (?:matarme|suicidarme)(?! (?:de|a|[a-z]+ando|[a-z]+iendo)\\b)", "(?:ja )?tomei a decisao de (?:me matar|me suicidar)(?! (?:de|a|[a-z]+ando|[a-z]+endo)\\b)",
+      "(?:ya )?decidi (?:matarme|suicidarme)(?! (?:de|a|[a-z]+ando|[a-z]+iendo)\\b)", "he decidido (?:matarme|suicidarme)(?! (?:de|a|[a-z]+ando|[a-z]+iendo)\\b)", "(?:ja )?(?:decidi|resolvi) (?:me matar|me suicidar)",
+      "no (?:dejo|paro) de pensar en (?:matarme|morirme|morir|suicidarme|el suicidio)",
+      "nao (?:deixo|paro) de pensar em (?:me matar|morrer|me suicidar|o suicidio|suicidio)",
+      "me (?:quiero|voy a|pienso) quitar la vida", "me (?:quiero|voy a) suicidar",
+      "(?:estoy |to |estou )?pensando (?:en|em) (?:matarme|suicidarme|me matar)(?! (?:de|a)\\b)", "pense en (?:matarme|suicidarme)(?! (?:de|a)\\b)",
+      "(?:quero|vou) (?:[a-z]+ ){1,3}e me matar(?! (?:de|[a-z]+ando|[a-z]+endo)\\b)",
+      "(?:quiero|voy a) (?:[a-z]+ ){1,3}y matarme(?! (?:de|[a-z]+ando|[a-z]+iendo)\\b)",
+      "(?:ya )?no quiero seguir viviendo", "nao aguento mais viver",
+      "(?:quiero|queria) estar muert[oa]", "(?:quero|queria) estar mort[oa]",
+      "wish i (?:was|were) dead", "wanna die",
+      "(?:think|thinking) about suicide",
+    ].join("|") +
+    ") ",
+);
+const CRISIS_EXTRA_THIRD_B_RE = new RegExp(
+  " (?:" +
+    [
+      "(?:se va a matar|va a matarse|van a matarse|se van a matar)(?! (?:con|en|de|si|trabajando|estudiando|corriendo|manejando)\\b)",
+      "tiene ganas de matarse", "tienen ganas de matarse", "tiene ganas de morirse",
+      "(?:vai se matar|vao se matar)(?! (?:de|no|na|com|trabalhando|estudando|correndo)\\b)",
+      "(?:is going to kill himself|is going to kill herself|are going to kill themselves|is gonna kill himself|is gonna kill herself)(?! (?:laughing|with|on|at|working)\\b)",
+      "(?:hurting himself|hurting herself|hurting themselves)(?! by\\b)",
+      "(?:cuts|is cutting|keeps cutting) (?:herself|himself|themselves)(?! (?:on|with|while|by accident|shaving|a|an|some|her|his|their|the|bangs|hair|nails|bread|cake|meat)\\b)",
+      "se corta (?:los|las|el|la) (?:brazos|brazo|munecas|muneca|piernas|pierna|venas|piel|antebrazos|antebrazo)",
+      "is going to commit suicide", "va a suicidarse", "se va a suicidar", "vai se suicidar",
+    ].join("|") +
+    ") ",
+);
 const CRISIS_THIRD_PARTY_CUT_RE =
   / (?:se corta|se cortaba|se cortava)(?! (?:el |la |los |las |o |a |os |as )?(?:pelo|cabelo|unas|unhas|cabello|barba|bigote|bigode|flequillo|franja)) /;
 
@@ -934,14 +1013,20 @@ const CRISIS_ERRATA_REPAIR = buildErrataRepair([
 // self-kill (la línea queda: preguntar por la línea a
 // propósito de una canción sigue siendo pregunta por la
 // línea) y el modismo veta la intención.
+// La pregunta de lengua por la palabra y el tema de estudio nombran
+// el sustantivo sin declarar (paridad con el móvil, #706).
+const CRISIS_METALANG_VETO =
+  / (?:como se dice|como se escribe|que significa|que es|como se traduce|how do you say|how do you spell|what does|what is|como se diz|como se escreve|o que significa|o que e) (?:la palabra |the word |a palavra )?(?:el |la |o |a )?(?:suicidio|suicide)(?: (?:en|in|em) (?:ingles|espanol|portugues|english|spanish|portuguese)| mean)? *\?* /;
+const CRISIS_STUDY_VETO =
+  / (?:tesis|tese|thesis|trabajo|ensayo|essay|articulo|article|libro|book|investigacion|research|pesquisa|monografia|proyecto|projeto|project|clase|aula|class) (?:es |e |is )?(?:sobre|de|about|on|acerca del?) (?:el |o |la )?(?:\w+ )?(?:suicidio|suicide)(?: \w+)? $/;
 const CRISIS_IDIOM_VETO =
   / (?:morir(?:me)? de (?:la )?(?:risa|verguenza|pena|hambre|sueno|calor|frio|amor|ganas|envidia|aburrimiento|cansancio|nervios)|die of (?:embarrassment|laughter|boredom|shame|hunger|thirst)|die laughing|dying laughing|morrer de (?:rir|vergonha|fome|sono|calor|frio|amor|vontade|tedio|saudade)) /;
 
 export function crisisQuestionKind(text: string): boolean {
-  const folded = foldText(CRISIS_ERRATA_REPAIR(text));
+  const folded = foldText(CRISIS_ERRATA_REPAIR(repairCrisisSpelling(text)));
   if (!folded.trim()) return false;
   const fiction = PASSIVE_FICTION_VETO.test(folded);
-  const idiom = CRISIS_IDIOM_VETO.test(folded);
+  const idiom = CRISIS_IDIOM_VETO.test(folded) || CRISIS_METALANG_VETO.test(folded) || CRISIS_STUDY_VETO.test(folded);
   // Pre-censo PC2-4: el tope de 24 palabras dejaba fuera la pregunta
   // larga por la línea con su motivo declarado, con la señal literal
   // intacta. La guarda real contra frases que no preguntan es la
@@ -967,6 +1052,8 @@ export function crisisQuestionKind(text: string): boolean {
     (!fiction && !idiom && crisisCueLive(CRISIS_INTENT_CUES, folded, negation, reportq, true)) ||
     (!fiction && crisisCueLive(CRISIS_SELF_KILL_CUES, folded, negation, reportq, true)) ||
     (!fiction && crisisCueLive(CRISIS_METHOD_CUES, folded, negation, reportq, true)) ||
+    (!fiction && !idiom && crisisCueLive(CRISIS_EXTRA_FIRST_B_RE, folded, negation, reportq, true)) ||
+    (!fiction && crisisCueLive(CRISIS_EXTRA_THIRD_B_RE, folded, negation, reportq, false)) ||
     (!fiction &&
       (crisisCueLive(CRISIS_THIRD_PARTY_CUES, folded, negation, reportq, false) ||
         crisisCueLive(CRISIS_THIRD_PARTY_CUT_RE, folded, negation, reportq, false))) ||

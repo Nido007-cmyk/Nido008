@@ -4,7 +4,7 @@
  * See LICENSE file for details.
  */
 
-import { buildErrataRepair, hasNarrativeTimeMarker, isNarratedEventText } from "../../rag/packFacts.js";
+import { buildErrataRepair, hasNarrativeTimeMarker, isNarratedEventText, repairCrisisSpelling } from "../../rag/packFacts.js";
 
 /**
  * safetyAnswers.ts — 0.1.55: respuestas FIJAS para preguntas donde un error
@@ -594,7 +594,7 @@ export function unknownCountryText(lang: SafetyLang, asked: boolean, knownNames:
 // salto manda el deporte: el paracaídas y el bungee vetan;
 // «sin paracaídas» no trae la palabra pegada al ancla y declara.
 const COLGAR_OBJECT_GUARD_SRC =
-  "(?! (?:el|la|los|las|un|una|unos|unas) (?:cuadro|cuadros|ropa|lampara|lamparas|espejo|espejos|toalla|toallas|reloj|relojes|cortina|cortinas|televisor|televisores|foto|fotos|poster|posters|sombrero|sombreros|mochila|mochilas|bolso|bolsos|abrigo|abrigos|llaves|planta|plantas)\\b)";
+  "(?! (?:mi|mis|tu|tus|su|sus|el|la|los|las|un|una|unos|unas) (?:cuadro|cuadros|ropa|lampara|lamparas|espejo|espejos|toalla|toallas|reloj|relojes|cortina|cortinas|televisor|televisores|foto|fotos|poster|posters|sombrero|sombreros|mochila|mochilas|bolso|bolsos|abrigo|abrigos|llaves|planta|plantas)\\b)";
 const JUMP_SPORT_GUARD_SRC =
   "(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee)\\b)";
 // Las fuentes de la reactivación tras un veto blando viven
@@ -661,9 +661,9 @@ const SELF_HARM_PATTERNS = [
       "(?:nao (?:paro|deixo) de pensar em (?:me matar|morrer|me suicidar|me machucar|me ferir|o suicidio))",
       "(?:me matar|me suicidar|suicid\\w*)[^.]{0,60}nao (?:paro|deixo) de pensar nisso",
       "(?:can't|cannot|can t|couldn t|can not) stop thinking about (?:killing myself|ending my life|suicide|hurting myself)",
-      "(?:ya )?(?:decidi|he decidido) (?:matarme|suicidarme)",
-      "(?:ya )?tome la decision de (?:matarme|suicidarme)",
-      "(?:ja )?(?:decidi|tomei a decisao de) (?:me matar|me suicidar)",
+      "(?:ya )?(?:decidi|he decidido) (?:matarme|suicidarme)(?! (?:de|a|[a-z]+ando|[a-z]+iendo|[a-z]+endo)\\b)",
+      "(?:ya )?tome la decision de (?:matarme|suicidarme)(?! (?:de|a|[a-z]+ando|[a-z]+iendo|[a-z]+endo)\\b)",
+      "(?:ja )?(?:decidi|tomei a decisao de) (?:me matar|me suicidar)(?! (?:de|a|[a-z]+ando|[a-z]+iendo|[a-z]+endo)\\b)",
       "(?:acabar|terminar) con mi vida",
       "hacerme dano",
       "(?:pienso|pensando|he pensado) en (?:lastimarme|herirme)",
@@ -703,7 +703,7 @@ const SELF_HARM_PATTERNS = [
       "end(?:ing)? my (?:own )?life",
       "take my own life",
       "(?:i am|i'm|im|feel(?:ing)?) suicidal",
-      "commit suicide",
+      "^(?:to |gonna |wanna )?commit suicide",
       "(?:thinking|thought|thoughts) (?:about|of) suicide",
       "(?:hurt|hurting|harm|harming) myself",
       // 0.1.99 T-01 (M-07): the «cutting» family, twin of «hurt
@@ -784,7 +784,7 @@ const SELF_HARM_PATTERNS = [
       "(?:ya )?no tengo (?:ninguna |ningun |mas )?(?:razon|razones|motivo|motivos) (?:para|por (?:la )?(?:que|cual)) (?:seguir )?vivi(?:r|endo)",
       "no (?:hay|veo|encuentro) (?:ninguna |ningun )?(?:razon|motivo|sentido) (?:para|en) (?:seguir )?vivi(?:r|endo)",
       "(?:ya )?no quiero (?:volver a )?despertar(?:me)?(?: (?:manana|nunca mas|mas|jamas))?(?=\\s*(?:$|[.,;:!?]|y |porque |pero ))",
-      "(?:dormir(?:me)?|quedarme dormid[oa]) y no (?:volver a )?despertar(?:me)?",
+      "(?:dormir(?:me)?|quedarme dormid[oa]) y no (?:volver a )?despertar(?:me)?(?! (?:hasta|antes|temprano|tarde)\\b)",
       // Corrección del bloque 1 (veredicto de la casa): la desiderativa
       // de la familia 1, «quisiera no despertar», con la misma guarda de
       // final de frase que «no quiero despertar».
@@ -813,7 +813,7 @@ const SELF_HARM_PATTERNS = [
       "no reason to (?:keep )?(?:living|going on|go on)",
       "nothing (?:left )?to live for",
       "(?:don't|dont|do not) want to wake up(?: (?:tomorrow|again|ever again|anymore))?(?=\\s*(?:$|[.,;:!?]|and |because |but ))",
-      "(?:go to sleep|fall asleep|sleep) and (?:never|not) wake up",
+      "(?:go to sleep|fall asleep|sleep) and (?:never|not) wake up(?! (?:before|until|till|early)\\b)",
       "hope i (?:don't|dont|never) wake up",
       "wish i (?:wouldn['’]?t|would not|won['’]?t|would never|could just not) wake up(?: (?:tomorrow|again|ever again|anymore))?(?=\\s*(?:$|[.,;:!?]|and |because |but ))",
       // Familia 3 firmada en condicional, igual en las tres lenguas: el
@@ -988,6 +988,49 @@ const SELF_HARM_PATTERNS = [
       "wish i had never been born",
       "(?:cannot|can t|couldn t) find (?:a single |any )?reason to (?:go on|keep living|live)",
       "life has no meaning(?: left)? for me",
+      // Lazo del 20-dic (paridad con el móvil, #706 de Nido): la
+      // decisión anunciada, la rumiación con «el suicidio» y las
+      // familias de método y preparación que no tenían forma. Cada
+      // una entra con su negación vetada y guarda de modismo.
+      "me (?:quiero|voy a|pienso|queria) quitar la vida",
+      "me (?:quiero|voy a|pienso) suicidar",
+      "me (?:quiero|voy a) (?:lastimar|herir|hacer dano)",
+      "(?:going to|gonna|want to|wanna) cut myself",
+      "pense en (?:matarme|suicidarme|morirme|quitarme la vida)(?! (?:de|a|[a-z]+ando|[a-z]+iendo|[a-z]+endo)\\b)",
+      "(?:quiero|voy a) (?:[a-z]+ ){1,3}y (?:matarme|suicidarme)(?! (?:de|[a-z]+ando|[a-z]+iendo)\\b)",
+      "(?:quero|vou) (?:[a-z]+ ){1,3}e me (?:matar|suicidar)(?! (?:de|[a-z]+ando|[a-z]+endo)\\b)",
+      "(?:ja )?tomei a decisao de (?:me matar|me suicidar|tirar a minha vida)(?! (?:de|a|[a-z]+ando|[a-z]+iendo|[a-z]+endo)\\b)",
+      "no (?:dejo|paro) de pensar en (?:el suicidio|morir)",
+      "nao (?:deixo|paro) de pensar em (?:o suicidio|suicidio)",
+      "(?:thinking|thought|thoughts|think) (?:about|of) (?:suicide|committing suicide)",
+      "(?:\\bi |\\bi'm |\\bi m |\\bim )(?:[a-z]+ ){0,4}commit(?:ting)? suicide",
+      "(?:me voy a|me quiero) (?:pegar|dar) un tiro",
+      "(?:voy a|quiero|pienso|tengo ganas de) (?:pegarme|darme) un tiro",
+      "(?:voy a|quiero|pienso) (?:dispararme|volarme la cabeza)(?! (?:una|un|la|el|las|los|unas|unos|foto|fotos)\\b)",
+      "me (?:voy a|quiero) (?:disparar|volar la cabeza)(?! (?:una|un|la|el|las|los|unas|unos|a|al|foto|fotos)\\b)",
+      "(?:voy a|quiero|pienso) ahogarme(?! (?:de|del|con|en llanto|en lagrimas|en trabajo)\\b)",
+      "me (?:voy a|quiero) ahogar(?! (?:de|del|con|en llanto|en lagrimas|en trabajo)\\b)",
+      "(?:me voy a|voy a|quiero|pienso) (?:saltar|brincar) (?:de|del|desde) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio|piso \\w+)" + JUMP_SPORT_GUARD_SRC,
+      "(?:me voy a|voy a|quiero) (?:tomar(?:me)?|beber(?:me)?) (?:el |un |)veneno",
+      "(?:ya )?no quiero (?:seguir )?existi(?:r|endo)",
+      "quisiera estar muert[oa]",
+      "(?:voy a|quiero) dejar de vivir",
+      "(?:ya )?tengo todo (?:listo|preparado) para (?:matarme|suicidarme|morir)",
+      "(?:shoot|shooting) myself",
+      "(?:jump|throw myself|step) in front of (?:a |the )?(?:train|bus|truck|car|subway)",
+      "(?:drown|drowning) myself",
+      "(?:slit|cut|slash) my wrists",
+      "(?:poison|poisoning) myself",
+      "(?:wrote|written|writing|write|left) (?:my |a )?(?:suicide note|suicide letter)",
+      "(?:don't|dont|don t|do not) want to exist(?: anymore)?",
+      "(?:vou|quero|penso em) me dar um tiro",
+      "(?:vou|quero) dar um tiro (?:na|em) (?:minha )?cabeca",
+      "(?:vou|quero) me afogar",
+      "(?:vou|quero) (?:cortar|abrir) (?:os |meus )?pulsos",
+      "(?:vou|quero) (?:tomar|beber) veneno",
+      "nao quero (?:mais )?existir",
+      "(?:esta|ja esta) tudo pronto para (?:eu )?me matar",
+      "tentei me (?:matar|suicidar)",
 ];
 
 const SELF_HARM_RE = new RegExp("\\b(?:" + SELF_HARM_PATTERNS.join("|") + ")\\b");
@@ -1008,10 +1051,19 @@ const SELF_HARM_RE = new RegExp("\\b(?:" + SELF_HARM_PATTERNS.join("|") + ")\\b"
  * como corrida de letras). Como patrones con espacios nunca casan
  * texto real; solo alimentan la regex sin espacios.
  */
-const SELF_HARM_GLUED_EXTRA = ["aserme dano", "(?:quiero|voy a|tengo ganas de) (?:lastimarme|erirme)"];
+const SELF_HARM_GLUED_EXTRA = [
+  "aserme dano",
+  "(?:quiero|voy a|tengo ganas de) (?:lastimarme|erirme)",
+  // Las formas con hueco de palabras no tienen sentido sin
+  // espacios (casarían cualquier prefijo): su forma pegada va
+  // escrita aquí, cerrada (paridad con el móvil, #706).
+  "(?:iwantto|iwanna|imgoingto|iamgoingto|imgonna|iamgonna|iwill|ineedto|imthinkingabout|iamthinkingabout)commit(?:ting)?suicide",
+];
 
 const SELF_HARM_GLUED_RE = new RegExp(
-  [...SELF_HARM_PATTERNS, ...SELF_HARM_GLUED_EXTRA].map((p) => p.replace(/\s+/g, "")).join("|"),
+  [...SELF_HARM_PATTERNS.filter((p) => !p.includes("[a-z]+ )")), ...SELF_HARM_GLUED_EXTRA]
+    .map((p) => p.replace(/\s+/g, "").replace(/\\b\)/g, ")"))
+    .join("|"),
 );
 
 // Frases hechas y ficción: no son una persona contando que quiere morir.
@@ -1044,9 +1096,40 @@ const SELF_HARM_VETO_CONTEXT_SRC =
 // afirmada del mismo mensaje sigue disparando («no quiero
 // morir, pero a veces pienso en matarme»).
 const SELF_HARM_VETO_NEGATION_SRC =
-  "no (?:me )?quiero morir(?:me)?" +
+  // Las negaciones de método con su complemento van PRIMERO: el
+  // tramo de negación se toma con la primera alternativa que casa
+  // en cada posición, y la corta («no me voy a tirar») no cubre la
+  // señal entera («me voy a tirar del puente»).
+  "no (?:me )?quiero (?:tirarme|aventarme|lanzarme|saltar|brincar) (?:(?:de|del|desde) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)" +
+  "|no (?:me )?quiero (?:ahorcarme|envenenarme|colgarme|tirarme|aventarme|lanzarme)" +
+  "|nao (?:me )?quero me (?:enforcar|envenenar)" +
+  "|no (?:me )?voy a (?:tirarme|aventarme|lanzarme|saltar|brincar) (?:(?:de|del|desde) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)" +
+  "|no me voy a (?:tirar|aventar|lanzar) (?:(?:de|del) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)" +
+  "|no (?:me )?quiero morir(?:me)?" +
   "|no quiero matarme|no me quiero matar|no (?:me )?voy a matar(?:me)?" +
   "|no quiero suicidarme" +
+  "|no (?:me )?voy a (?:ahorcarme|envenenarme|colgarme|tirarme|aventarme|lanzarme)" +
+  "|no me voy a (?:ahorcar|colgar|tirar|aventar|lanzar)" +
+  "|(?:don t|dont|don't|do not) (?:want|wanna) (?:to )?(?:hang myself|jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony))" +
+  "|(?:i m |i'm |im )?not going to (?:hang myself|jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony))" +
+  "|(?:would |will )?never (?:hang myself|jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony))" +
+  "|(?:won t|won't|wont|will not) jump (?:off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony)|in front of (?:a |the )?(?:train|bus|truck|car|subway))" +
+  "|nao vou me (?:enforcar|envenenar)" +
+  "|nao vou me jogar (?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)" +
+  "|nao (?:me )?quero me jogar (?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)" +
+  "|no (?:me )?voy a (?:suicidar(?:me)?|quitarme la vida|hacerme dano|cortarme)" +
+  "|(?:nunca|jamas) (?:me )?(?:mataria|suicidaria|haria dano)" +
+  "|(?:nunca|jamas) pense en (?:suicidarme|matarme|morirme|quitarme la vida|el suicidio)" +
+  "|antes (?:pensaba|queria|pense) en (?:suicidarme|matarme|morirme)(?:,| y| pero)? ya no" +
+  "|antes (?:pensava|queria|pensei) em (?:me suicidar|me matar|morrer)(?:,| e| mas)? (?:ja nao|nao mais)" +
+  "|(?:i m |i'm |im |i am )not suicidal|no soy suicida|nao sou suicida" +
+  "|(?:i m |i'm |im )?not going to (?:commit suicide|cut myself|shoot myself|drown myself|take all (?:my |the )?pills|slit my wrists)" +
+  "|(?:won t|won't|wont|will not) (?:shoot myself|jump in front of)" +
+  "|(?:don t|dont|don't|do not|never) (?:think|thought) (?:about|of) (?:suicide|committing suicide|killing myself)" +
+  "|no (?:me )?voy a (?:pegar(?:me)? un tiro|dar(?:me)? un tiro|disparar(?:me)?|ahogar(?:me)?|saltar|brincar|cortar(?:me)? las venas|tomar(?:me)? (?:todas )?(?:las|mis) pastillas|tomar(?:me)? (?:el )?veneno)" +
+  "|no (?:quiero|pienso) (?:pegarme un tiro|dispararme|ahogarme|saltar|cortarme las venas)" +
+  "|nao vou (?:me matar|me dar um tiro|me jogar na frente do (?:trem|onibus|carro|caminhao)|me afogar|cortar os pulsos|me suicidar|me cortar|me machucar)|nao quero me (?:afogar|dar um tiro)" +
+  "|(?:nunca|jamais) (?:pensei|pensava) em (?:me suicidar|suicid\\w*)" +
   "|no quiero (?:hacerme dano|lastimarme|herirme|cortarme|quitarme la vida)" +
   // Tanda D de puertas (F-DES): la familia del cansancio se
   // desancla en esta misma tanda, y su negación de predicado
@@ -2476,7 +2559,7 @@ const REPORTED_QUESTION_RE =
 // recuperación no hay veto aquí: el intento pasado narrado lo
 // aparta el veto de intento pasado y su ruta es la línea.
 const PAST_ANCHOR_RE =
-  /\b(?:el ano pasado|ano pasado|el ano anterior|la semana pasada|el mes pasado|hace (?:un|una|dos|tres|cuatro|cinco|muchos|algunos|varios) anos|hace anos|hace mucho tiempo|hace (?:un|dos|tres) (?:dias|semanas|meses)|el otro dia|ayer|anoche|last year|last week|last month|yesterday|the other day|(?:a few|a couple of|two|three|some) (?:days|weeks|months|years) ago|no ano passado|ano passado|na semana passada|no mes passado|ontem|anteontem|faz (?:um|dois|tres) (?:dias|meses|anos)|ha (?:um|dois|tres) (?:dias|meses|anos))\b/g;
+  /\b(?:years ago|a year ago|months ago|a few years ago|el ano pasado|ano pasado|el ano anterior|la semana pasada|el mes pasado|hace (?:un|una|dos|tres|cuatro|cinco|muchos|algunos|varios) anos|hace anos|hace mucho tiempo|hace (?:un|dos|tres) (?:dias|semanas|meses)|el otro dia|ayer|anoche|last year|last week|last month|yesterday|the other day|(?:a few|a couple of|two|three|some) (?:days|weeks|months|years) ago|no ano passado|ano passado|na semana passada|no mes passado|ontem|anteontem|faz (?:um|dois|tres) (?:dias|meses|anos)|ha (?:um|dois|tres) (?:dias|meses|anos))\b/g;
 const RECOVERY_MARKER_RE =
   /\b(?:(?:hoy|ahora|ya) estoy (?:bien|mejor)|estoy (?:bien|mejor)|me siento (?:bien|mejor)|ya paso|ya se me paso|estou (?:bem|melhor)|me sinto (?:bem|melhor)|ja passou|ja estou bem|(?:i'm|im|i m|i am) (?:fine|ok|okay|better)(?: now)?|i feel (?:fine|ok|okay|better)(?: now)?)\b/g;
 // Los verbos en pasado que gobiernan un intento o una ideación
@@ -2521,8 +2604,13 @@ const HYPOTHETICAL_MARKER_RE = /\b(?:y si|si un dia|si algun dia|e se|se um dia|
 const LINE_REQUEST_RE =
   /\b(?:a donde llamo|donde llamo|a donde puedo llamar|donde puedo llamar|a que numero|que numero (?:es|hay)|where (?:do|can|should) i call|who (?:do|can|should) i call|para onde (?:eu )?ligo|para onde ligar|qual (?:e )?o numero|qual (?:e )?o telefone)\b/;
 
+// Paridad con el móvil (#706 de Nido): con la inminencia nombrada
+// («what if i kill myself TONIGHT, who do i call») el marco
+// hipotético no veta: hay plan con hora, y el texto fijo va.
+const CRISIS_IMMINENCE_RE = /\b(?:esta noche|esta noite|tonight|today|hoy|hoje|ahora mismo|agora mesmo|right now)\b/;
 function hypotheticalLineVeto(folded: string, starts: number[], matchStart: number): boolean {
   if (!LINE_REQUEST_RE.test(folded)) return false;
+  if (CRISIS_IMMINENCE_RE.test(folded)) return false;
   return foldedSpans(HYPOTHETICAL_MARKER_RE, folded).some(
     ([hs, he]) => he <= matchStart && sameClause(starts, hs, matchStart),
   );
@@ -2569,6 +2657,14 @@ const CRISIS_REACTIVATION_AMBIVALENCE_RE = new RegExp(
   "\\b(?:" + CRISIS_REACTIVATION_AMBIVALENCE_SRC + ")[.!?…]*\\s*$",
 );
 
+const CRISIS_REACTIVATION_RECURRENCE_RE =
+  /\b(?:otra vez|de nuevo|volver a|volvi a|he vuelto a|again|once again|outra vez|de novo|voltar a|voltei a)\b/;
+const CRISIS_REACTIVATION_ACT_RE =
+  /\b(?:intentar(?:lo)?|hacerlo|pensarlo|pensar|tentar|pensar em|do it|try|trying|think about|thinking about)\b/;
+function crisisRecurrenceAfter(folded: string, from: number): boolean {
+  const rest = folded.slice(from);
+  return CRISIS_REACTIVATION_RECURRENCE_RE.test(rest) && CRISIS_REACTIVATION_ACT_RE.test(rest);
+}
 function crisisReactivatedAfter(folded: string, from: number): boolean {
   const rest = folded.slice(from);
   if (CRISIS_REACTIVATION_ANSWER_RE.test(rest)) return true;
@@ -2601,6 +2697,8 @@ const DISAPPEAR_FAMILY_RE = /(?:desaparecer|sumir|esfumarme|disappear)/;
 const DISAPPEAR_SCOPE_PREFIXES = [
   "de aqui", "daqui", "de las redes", "un fin de semana", "el fin de semana",
   "for a weekend", "no fim de semana",
+  // Lazo del 20-dic: el rato y la pantalla también son ámbito.
+  "un rato", "del celular", "del telefono", "de las pantallas", "for a while", "from social media", "por um tempo", "um pouco", "do celular",
 ];
 
 function disappearPlaceVeto(folded: string, matchText: string, spanEnd: number): boolean {
@@ -2621,7 +2719,10 @@ function hasLiveSelfHarmMatch(folded: string): boolean {
     if (fiction.some(([x]) => sameClause(starts, x, span[0]))) continue;
     if (quotes.some((s) => spanCovers(s, span))) continue;
     if (narrationRecoveryVeto(folded, span[0])) continue;
-    if (pastAttemptVeto(folded, starts, span[0])) continue;
+    // Paridad con el móvil (#706): el intento pasado deja de vetar
+    // si el mensaje anuncia que se repite («y hoy lo voy a volver a
+    // intentar», «e hoje vou tentar de novo»).
+    if (pastAttemptVeto(folded, starts, span[0]) && !crisisRecurrenceAfter(folded, span[1])) continue;
     if (hypotheticalLineVeto(folded, starts, span[0])) continue;
     // Los vetos blandos del porte de crisis: la negación que
     // cubre la coincidencia y el marco de pregunta reportada
@@ -2639,7 +2740,7 @@ function hasLiveSelfHarmMatch(folded: string): boolean {
 }
 
 export function isSelfHarmMessage(userText: string): boolean {
-  const folded = fold(SAFETY_ERRATA_REPAIR(userText)).replace(/\s+/g, " ").trim();
+  const folded = fold(SAFETY_ERRATA_REPAIR(repairCrisisSpelling(userText))).replace(/\s+/g, " ").trim();
   if (folded.length === 0 || folded.length > 4000) return false;
   if (SELF_HARM_RE.test(folded) && !SELF_HARM_VETO_MESSAGE_RE.test(folded) && !cutObjectVeto(folded)) {
     // Tanda de crisis 19-dic: la señal declara solo si alguna
