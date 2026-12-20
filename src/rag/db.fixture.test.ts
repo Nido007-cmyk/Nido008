@@ -43,7 +43,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { copyFileSync, rmSync, mkdtempSync } from "node:fs";
+import { copyFileSync, rmSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -77,9 +77,8 @@ function stageFixture(name: string): string {
   return tmp;
 }
 
-/** El driver "ve" el fixture como la base existente (sin tmp ni marker). */
-function useFixture(name: string): string {
-  const dbPath = stageFixture(name);
+/** El driver "ve" el fichero dado como la base existente (sin tmp ni marker). */
+function usePath(dbPath: string): string {
   setKnowledgeDbTestDriver({
     dbDir: () => `${DOC}SQLite/`,
     openDb: async (path: string) => {
@@ -96,6 +95,45 @@ function useFixture(name: string): string {
     },
   });
   return dbPath;
+}
+
+function useFixture(name: string): string {
+  return usePath(stageFixture(name));
+}
+
+/** Una base construida a mano en un temporal, para los casos de MIG-03. */
+function stageCustom(build: (db: DatabaseSync) => void): string {
+  const dir = mkdtempSync(join(tmpdir(), "nido-l2-custom-"));
+  tmpDirs.push(dir);
+  const dbPath = join(dir, "fixture.db");
+  const db = new DatabaseSync(dbPath);
+  try {
+    build(db);
+  } finally {
+    db.close();
+  }
+  return usePath(dbPath);
+}
+
+function schemaDump(dbPath: string): string {
+  const db = new DatabaseSync(dbPath);
+  try {
+    const rows = db
+      .prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name")
+      .all() as Array<{ type: string; name: string; sql: string | null }>;
+    return JSON.stringify(rows);
+  } finally {
+    db.close();
+  }
+}
+
+function chunkColumns(dbPath: string): string[] {
+  const db = new DatabaseSync(dbPath);
+  try {
+    return (db.prepare("PRAGMA table_info(chunks)").all() as Array<{ name: string }>).map((r) => r.name);
+  } finally {
+    db.close();
+  }
 }
 
 function readStamp(dbPath: string): string | null {
@@ -165,5 +203,79 @@ describe("knowledge DB fixture corpus — longevity contract", () => {
     await expect(getDb()).resolves.toBeDefined();
     // El stamp lo escribió el propio código al abrir, no el test.
     expect(readStamp(dbPath)).toBe("1");
+  });
+});
+
+describe("MIG-03 · la puerta se exige antes que cualquier DDL o ALTER", () => {
+  it("F1 · la base futura se rechaza sin mutar: ni la columna vuelve ni la bandera se reescribe, dos veces", async () => {
+    const dbPath = stageCustom((db) => {
+      db.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      db.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', '99')").run();
+      // chunks SIN collection_id: una versión futura la retiró.
+      db.exec(
+        "CREATE TABLE chunks (chunk_id TEXT, doc_id TEXT, title TEXT, body TEXT, source TEXT)",
+      );
+      // Una colección con el conteo inconsistente: la
+      // reconciliación de import_complete de hoy la marcaría
+      // ANTES de rechazar, si corriera antes que la puerta.
+      db.exec(
+        "CREATE TABLE custom_collections (id TEXT PRIMARY KEY, name TEXT, source_filename TEXT, doc_count INTEGER, chunk_count INTEGER, size_bytes INTEGER, active INTEGER, created_at INTEGER, last_accessed INTEGER, import_complete INTEGER)",
+      );
+      db.prepare(
+        "INSERT INTO custom_collections (id, name, source_filename, doc_count, chunk_count, size_bytes, active, created_at, last_accessed, import_complete) VALUES ('c1', 'Col', 'c.txt', 1, 5, 1, 1, 0, 0, 1)",
+      ).run();
+    });
+    const dumpAntes = schemaDump(dbPath);
+    for (let intento = 0; intento < 2; intento++) {
+      const err = await getDb().catch((e) => e);
+      expect(err).toBeInstanceOf(KnowledgeDbVersionError);
+      expect(schemaDump(dbPath)).toBe(dumpAntes);
+      expect(chunkColumns(dbPath)).not.toContain("collection_id");
+      const check = new DatabaseSync(dbPath);
+      try {
+        const row = check.prepare("SELECT import_complete FROM custom_collections WHERE id = 'c1'").get() as {
+          import_complete: number;
+        };
+        expect(row.import_complete).toBe(1);
+      } finally {
+        check.close();
+      }
+      await resetDatabase();
+    }
+  });
+
+  it("F2 · base vigente v1 sin collection_id: abre, gana la columna y sirve", async () => {
+    const dbPath = stageCustom((db) => {
+      db.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      db.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', '1')").run();
+      db.exec("CREATE TABLE chunks (chunk_id TEXT, doc_id TEXT, title TEXT, body TEXT, source TEXT)");
+    });
+    await expect(getDb()).resolves.toBeDefined();
+    expect(chunkColumns(dbPath)).toContain("collection_id");
+    expect(readStamp(dbPath)).toBe("1");
+  });
+
+  it("F3 · fichero vacío (alta nueva): abre, crea el esquema entero y estampa v1", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nido-l2-vacia-"));
+    tmpDirs.push(dir);
+    const dbPath = join(dir, "fixture.db");
+    writeFileSync(dbPath, Buffer.alloc(0));
+    usePath(dbPath);
+    await expect(getDb()).resolves.toBeDefined();
+    expect(readStamp(dbPath)).toBe("1");
+    expect(schemaDump(dbPath)).toContain("chunk_embeddings");
+  });
+
+  it("F4 · base de la era (v2): la puerta la acepta en su nuevo sitio y el sello de era queda intacto", async () => {
+    // El fixture v2 es una base de esquema viejo: tras pasar la puerta, la
+    // apertura la pone al día como a cualquier base vigente (gana las tablas
+    // de colecciones que le faltan). Lo que F4 fija es lo de la puerta: v2 no
+    // se trata como futura y su sello de era no se re-estampa ni se degrada.
+    const dbPath = useFixture("knowledge.v2.db");
+    await expect(getDb()).resolves.toBeDefined();
+    expect(readStamp(dbPath)).toBe("2");
+    const dump = schemaDump(dbPath);
+    expect(dump).toContain("custom_collection_docs");
+    expect(dump).toContain("collection_id");
   });
 });
