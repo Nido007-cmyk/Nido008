@@ -976,17 +976,46 @@ const nidoMyCodeHandler: ToolHandler = async () => {
   }
 };
 
+/**
+ * IDIOMA-03: la respuesta a la pregunta de desambiguación del
+ * emparejamiento se teclea en el idioma de la persona, pero la
+ * validación y el descriptor solo aceptaban los tres tokens en
+ * inglés: quien contestaba «reemplazar» recibía el aviso de
+ * respuesta no válida, y el descriptor ni siquiera componía el
+ * texto de confirmación de esa elección. La normalización es
+ * única y la usan los dos sitios (la validación del handler y
+ * el descriptor de confirmación): cada forma aceptada en
+ * es/en/pt cae en su token canónico, que es el único que
+ * pairWith sigue recibiendo. La cadena vacía sigue siendo «sin
+ * elección» y cualquier otra palabra sigue siendo «invalid»,
+ * como antes. La letra que enseña las palabras es la de las
+ * claves agentConfirm.pairAmbiguousAsk y pairInvalidChoice de
+ * cada idioma, y texto y parser viajan en la misma PR.
+ */
+const PAIR_CHOICE_BY_WORD: Record<string, "replace" | "different_person" | "cancel"> = {
+  replace: "replace",
+  reemplazar: "replace",
+  substituir: "replace",
+  different_person: "different_person",
+  "different person": "different_person",
+  "otra persona": "different_person",
+  "outra pessoa": "different_person",
+  cancel: "cancel",
+  cancelar: "cancel",
+};
+
+function normalizePairChoice(raw: unknown): "replace" | "different_person" | "cancel" | "invalid" | "" {
+  const word = String(raw ?? "").trim().toLowerCase();
+  if (word === "") return "";
+  return PAIR_CHOICE_BY_WORD[word] ?? "invalid";
+}
+
 const nidoPairHandler: ToolHandler = async (args) => {
   const code = String(args.code ?? "").trim();
   if (!code) return L("Error: falta el código del otro NIDO.", "Error: the other NIDO's code is missing.", "Erro: falta o código do outro NIDO.");
   const t = agentConfirmT();
-  const rawChoice = String(args.disambiguation ?? "").trim().toLowerCase();
-  const disambiguation =
-    rawChoice === ""
-      ? undefined
-      : rawChoice === "replace" || rawChoice === "different_person" || rawChoice === "cancel"
-        ? rawChoice
-        : "invalid";
+  const normalizedChoice = normalizePairChoice(args.disambiguation);
+  const disambiguation = normalizedChoice === "" ? undefined : normalizedChoice;
   if (disambiguation === "invalid") {
     return t("agentConfirm.pairInvalidChoice", { choice: String(args.disambiguation) });
   }
@@ -1032,7 +1061,7 @@ const nidoPairHandler: ToolHandler = async (args) => {
           )
         : "";
     return L(
-      `Contacto «${contact.name}» emparejado, sin verificar todavía. Ya pueden enviarse mensajes cifrados de NIDO a NIDO, sin internet. Para verificarlo, comparen la huella en persona y pulsa «Verificar» en NIDO › Contactos.${replacedNote}`,
+      `Contacto «${contact.name}» emparejado, sin verificar todavía. Ya pueden enviarse mensajes cifrados de NIDO a NIDO, sin internet. Para verificarlo, comparen la huella en persona y haz clic en «Verificar» en NIDO › Contactos.${replacedNote}`,
       `Contact “${contact.name}” paired, not verified yet. You can now send encrypted NIDO-to-NIDO messages, with no internet. To verify it, compare the fingerprint in person and tap “Verify” in NIDO › Contacts.${replacedNote}`,
       `Contato “${contact.name}” emparelhado, ainda sem verificar. Já podem enviar mensagens criptografadas de NIDO a NIDO, sem internet. Para verificar, compare a impressão digital pessoalmente e toque em «Verificar» em NIDO › Contatos.${replacedNote}`,
     );
@@ -1149,7 +1178,7 @@ export function buildToolHandlers(opts?: {
       async (args) => {
         const t = agentConfirmT();
         const code = String(args.code ?? "").trim();
-        const choice = String(args.disambiguation ?? "").trim().toLowerCase();
+        const choice = normalizePairChoice(args.disambiguation);
         const newName = String(args.new_name ?? "").trim();
         try {
           const payload = decodePairingPayload(code);

@@ -159,7 +159,7 @@ describe("F-PC72 · los textos del emparejamiento", () => {
       const { code } = codeFor("Lía F72");
       const out = await h["nido_pair"]({ code });
       expect(out).toBe(
-        "Contacto «Lía F72» emparejado, sin verificar todavía. Ya pueden enviarse mensajes cifrados de NIDO a NIDO, sin internet. Para verificarlo, comparen la huella en persona y pulsa «Verificar» en NIDO › Contactos.",
+        "Contacto «Lía F72» emparejado, sin verificar todavía. Ya pueden enviarse mensajes cifrados de NIDO a NIDO, sin internet. Para verificarlo, comparen la huella en persona y haz clic en «Verificar» en NIDO › Contactos.",
       );
     });
   });
@@ -172,7 +172,7 @@ describe("F-PC72 · los textos del emparejamiento", () => {
       const { code } = codeFor("Relevo F72");
       const out = await h["nido_pair"]({ code, disambiguation: "replace" });
       expect(out).toBe(
-        "Contacto «Relevo F72» emparejado, sin verificar todavía. Ya pueden enviarse mensajes cifrados de NIDO a NIDO, sin internet. Para verificarlo, comparen la huella en persona y pulsa «Verificar» en NIDO › Contactos. La identidad anterior quedó retirada en todas partes: murieron sus rutas, sesiones y mensajes pendientes; los mensajes antiguos siguen legibles.",
+        "Contacto «Relevo F72» emparejado, sin verificar todavía. Ya pueden enviarse mensajes cifrados de NIDO a NIDO, sin internet. Para verificarlo, comparen la huella en persona y haz clic en «Verificar» en NIDO › Contactos. La identidad anterior quedó retirada en todas partes: murieron sus rutas, sesiones y mensajes pendientes; los mensajes antiguos siguen legibles.",
       );
     });
   });

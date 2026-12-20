@@ -712,7 +712,7 @@ describe("paridad de salidas · mensajería NIDO", () => {
   }
 
   const PAIR_OK: Record<RouterLang, (n: string) => string> = {
-    es: (n) => `Contacto «${n}» emparejado, sin verificar todavía. Ya pueden enviarse mensajes cifrados de NIDO a NIDO, sin internet. Para verificarlo, comparen la huella en persona y pulsa «Verificar» en NIDO › Contactos.`,
+    es: (n) => `Contacto «${n}» emparejado, sin verificar todavía. Ya pueden enviarse mensajes cifrados de NIDO a NIDO, sin internet. Para verificarlo, comparen la huella en persona y haz clic en «Verificar» en NIDO › Contactos.`,
     en: (n) => `Contact “${n}” paired, not verified yet. You can now send encrypted NIDO-to-NIDO messages, with no internet. To verify it, compare the fingerprint in person and tap “Verify” in NIDO › Contacts.`,
     pt: (n) => `Contato “${n}” emparelhado, ainda sem verificar. Já podem enviar mensagens criptografadas de NIDO a NIDO, sem internet. Para verificar, compare a impressão digital pessoalmente e toque em «Verificar» em NIDO › Contatos.`,
   };
