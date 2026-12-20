@@ -196,7 +196,7 @@ profunda con sus informes guardados, la guía integrada, la API local opcional
 para otras apps de esta computadora y las herramientas MCP con
 un sí para cada llamada.
 
-En el último hito verificado (la corrida de CI sobre main, corrida 50544456067 sobre a4d8c5e), la batería de pruebas pasó sin ningún fallo, en Windows y en Linux: 744 ficheros en verde y 18 saltados; 13344 pruebas en verde en Linux y 13339 en Windows, 8 fallos esperados y 154 (Linux) a 159 (Windows) saltadas (las suites que necesitan los archivos de modelos de la casa declaran su salto por su nombre).
+En el último hito verificado (la corrida de CI sobre main, corrida 50583955423 sobre b8fbc052), la batería de pruebas pasó sin ningún fallo, en Windows y en Linux: 761 ficheros en verde y 18 saltados; 13935 pruebas en verde en Linux y 13930 en Windows, 10 fallos esperados y 154 (Linux) a 159 (Windows) saltadas (las suites que necesitan los archivos de modelos de la casa declaran su salto por su nombre).
 
 La CI pública corre la batería entera, en Windows y en Linux,
 sobre lo que este repositorio publica: las suites que necesitan los archivos
