@@ -81,6 +81,6 @@ let recycleLogChain: Promise<void> = Promise.resolve();
 export function appendRecycleLogLine(file: string, line: string): Promise<void> {
   recycleLogChain = recycleLogChain
     .then(() => appendAndPrune(file, line))
-    .catch(() => undefined);
+    .catch(() => undefined); // silencio-justificado: el registro es de mejor esfuerzo; su fallo no tumba la cadena ni llega a quien recicla
   return recycleLogChain;
 }
