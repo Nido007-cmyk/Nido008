@@ -176,7 +176,7 @@ reminders, calendar and contact import and export in .ics and
 reports, the built-in guide, the optional local API for other
 apps on this computer and MCP tools with a yes for every call.
 
-At the last verified milestone (the CI run on main, run 50544456067 on a4d8c5e), the test battery passed with no failures, on Windows and on Linux: 744 test files passing and 18 skipped; 13344 tests passing on Linux and 13339 on Windows, 8 expected failures and 154 (Linux) to 159 (Windows) skipped (the suites that need the house's own model files declare their skip by name).
+At the last verified milestone (the CI run on main, run 50583955423 on b8fbc052), the test battery passed with no failures, on Windows and on Linux: 761 test files passing and 18 skipped; 13935 tests passing on Linux and 13930 on Windows, 10 expected failures and 154 (Linux) to 159 (Windows) skipped (the suites that need the house's own model files declare their skip by name).
 
 The public CI runs the full battery, on Windows and on Linux,
 on what this repository ships: the suites that need the house's own model files
