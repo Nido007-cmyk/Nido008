@@ -13,13 +13,17 @@
  *
  * - J3S-1: la acreditación «el fichero sustituido tras la
  *   importación no abre» ejecutada contra una sustitución del
- *   MISMO tamaño. Resultado cobrado: la puerta, fiel al móvil,
- *   decide «current» por tamaño y la sustitución del mismo
- *   tamaño SÍ abre; la partida cierra en su forma (b), con la
- *   letra de la acreditación estrechada a lo que la puerta
- *   cobra y el riesgo residual declarado en el asiento del
- *   paso (precondición: escritura local sobre el directorio
- *   de datos). La sustitución de OTRO tamaño no abre.
+ *   MISMO tamaño. Resultado cobrado entonces: la puerta, fiel
+ *   al móvil, decidía «current» por tamaño y la sustitución
+ *   del mismo tamaño SÍ abría; la partida cerró en su forma
+ *   (b), con la letra de la acreditación estrechada y el
+ *   riesgo residual declarado. PC-02 (2026-12-19, mandato
+ *   del dueño para la cola de PC) cierra esa forma: la
+ *   puerta re-hashea al abrir y la sustitución del mismo
+ *   tamaño ya no abre; los casos de abajo cobran la forma
+ *   nueva y la batería entera de la cura vive en
+ *   packTrustRehash.test.ts. La sustitución de OTRO tamaño
+ *   no abre, como siempre.
  * - J5S-1: el experimento hermano contra
  *   verifiedImportedPacks(): la marca es la misma puerta, y
  *   con sizeBytes ≤ 0 la sola presencia basta; documentado en
@@ -216,12 +220,19 @@ describe("puerta de apertura (§5.4)", () => {
     ...patch,
   });
 
-  it("sin fichero o con otro tamaño, el estado es unusable; con el tamaño del pin, current", async () => {
+  it("sin fichero o con otro tamaño, el estado es unusable; con los bytes del pin, current (PC-02)", async () => {
     expect(await packFileState(asset({}))).toBe("unusable");
     writeCorpusFile("prueba.sqlite", Buffer.alloc(50));
     expect(await packFileState(asset({}))).toBe("unusable");
-    writeCorpusFile("prueba.sqlite", Buffer.alloc(100));
-    expect(await packFileState(asset({}))).toBe("current");
+    // PC-02: el tamaño ya no basta; la vía current re-hashea
+    // contra el pin. El pin de este caso pasa a ser la huella
+    // de los bytes escritos, y unos bytes ajenos del mismo
+    // tamaño son unusable.
+    const cien = Buffer.alloc(100);
+    writeCorpusFile("prueba.sqlite", cien);
+    expect(await packFileState(asset({ sha256: sha256Hex(cien) }))).toBe("current");
+    writeCorpusFile("prueba.sqlite", Buffer.alloc(100, 9));
+    expect(await packFileState(asset({ sha256: sha256Hex(cien) }))).toBe("unusable");
   });
 
   it("con sizeBytes ≤ 0 la sola presencia es current (la letra exacta de la vía)", async () => {
@@ -240,20 +251,26 @@ describe("puerta de apertura (§5.4)", () => {
     bumpMtime(file);
     expect(await packFileState(asset({}))).toBe("outdated");
     // Bytes que no son ni la prueba ni verificables contra ella, con el
-    // tamaño del pin vigente: la vía rápida decide por tamaño (J3S-1).
+    // tamaño del pin vigente: PC-02 cierra lo que J3S-1 asentó como
+    // vía rápida por tamaño; el re-hash contra el pin decide y estos
+    // bytes no son los del pin: unusable.
     writeCorpusFile("prueba.sqlite", Buffer.alloc(100, 9));
-    expect(await packFileState(asset({}))).toBe("current");
-    // Y si la prueba ES el pin vigente, manda la puerta normal.
+    expect(await packFileState(asset({}))).toBe("unusable");
+    // Y si la prueba ES el pin vigente, manda la puerta normal: con
+    // los bytes del pin en disco, el re-hash los acredita (y con la
+    // mtime acreditada, la vía rápida, como cobra la batería de
+    // PC-02 en packTrustRehash.test.ts).
+    const delPin = Buffer.alloc(100, 9);
     writeFileSync(
       join(corpus, "pack-install-records.json"),
-      JSON.stringify({ prueba: { sizeBytes: 100, sha256: "a".repeat(64), mtimeMs: null } }),
+      JSON.stringify({ prueba: { sizeBytes: 100, sha256: sha256Hex(delPin), mtimeMs: null } }),
     );
-    expect(await packFileState(asset({}))).toBe("current");
+    expect(await packFileState(asset({ sha256: sha256Hex(delPin) }))).toBe("current");
   });
 });
 
 describe("J3S-1 · la sustitución tras la importación, contra la apertura", () => {
-  it("la sustitución de OTRO tamaño no abre; la del MISMO tamaño abre por la vía rápida (letra estrechada)", async () => {
+  it("la sustitución de OTRO tamaño no abre; la del MISMO tamaño tampoco (PC-02 cierra la forma (b))", async () => {
     const genuine = buildPack(join(corpus, "tienda.sqlite"));
     writeCorpusFile("tienda.sqlite", genuine);
     await writeImportedPacks({ "tienda.sqlite": recordFor(genuine) });
@@ -270,21 +287,23 @@ describe("J3S-1 · la sustitución tras la importación, contra la apertura", ()
     expect(await listPackGuides("local-tienda")).toEqual([]);
     await closeAllPacks();
 
-    // El mismo tamaño, cuerpo mutado: la vía «current» decide por
-    // tamaño, fiel al móvil, y la apertura SIRVE el cuerpo mutado.
-    // Este es el resultado que la forma (b) de la partida asienta:
-    // la acreditación se estrecha a lo que la puerta cobra.
+    // El mismo tamaño, cuerpo mutado: la forma (b) de la partida
+    // asentó que la vía «current» decidía por tamaño y la apertura
+    // servía el cuerpo mutado. PC-02 (mandato del dueño para la
+    // cola de PC: el re-hash al abrir, sin salida blanda) cierra
+    // esa forma: la puerta re-hashea contra el pin, el mutado no
+    // prueba y no se sirve nada de él.
     const mutated = mutateSameSize(genuine);
     writeCorpusFile("tienda.sqlite", mutated);
     bumpMtime(join(corpus, "tienda.sqlite"));
-    expect(await packFileState((await knowledgePacks()).find((p) => p.id === "local-tienda")!)).toBe("current");
-    const served = await readPackSource("pack:local-tienda:1");
-    expect(JSON.stringify(served)).toContain("CUERPO-MUTADO");
+    expect(await packFileState((await knowledgePacks()).find((p) => p.id === "local-tienda")!)).toBe("unusable");
+    expect(await listPackGuides("local-tienda")).toEqual([]);
+    expect(await readPackSource("pack:local-tienda:1")).toBeNull();
   });
 });
 
 describe("J5S-1 · el experimento hermano contra verifiedImportedPacks", () => {
-  it("la marca sigue a la misma puerta: genuino dentro, otro tamaño fuera, mismo tamaño dentro, sizeBytes 0 por presencia", async () => {
+  it("la marca sigue a la misma puerta: genuino dentro, otro tamaño fuera, mismo tamaño mutado fuera (PC-02), sizeBytes 0 por presencia", async () => {
     const genuine = buildPack(join(corpus, "tienda.sqlite"));
     writeCorpusFile("tienda.sqlite", genuine);
     await writeImportedPacks({ "tienda.sqlite": recordFor(genuine) });
@@ -296,7 +315,7 @@ describe("J5S-1 · el experimento hermano contra verifiedImportedPacks", () => {
 
     writeCorpusFile("tienda.sqlite", mutateSameSize(genuine));
     bumpMtime(join(corpus, "tienda.sqlite"));
-    expect((await verifiedImportedPacks()).has("local-tienda")).toBe(true);
+    expect((await verifiedImportedPacks()).has("local-tienda")).toBe(false);
 
     await writeImportedPacks({
       "tienda.sqlite": { origin: "salvora", sha256: "f".repeat(64), sizeBytes: 0, name: "Pack de prueba", importedAt: "2026-11-17T00:00:00.000Z" },
@@ -412,12 +431,29 @@ describe("ronda 14 · H-7 · la adopción de la mtime acreditada tras el re-hash
     expect(readJournal().prueba!.mtimeMs).toBe(T - 100_000);
   });
 
-  it("V2 · con la prueba de la versión vigente, la puerta decide por tamaño como hoy y el diario queda intacto", async () => {
-    writeCorpusFile("prueba.sqlite", Buffer.alloc(100, 3));
-    const proof = { sizeBytes: 100, sha256: "a".repeat(64), mtimeMs: 12_345 };
-    writeFileSync(journalFile(), JSON.stringify({ prueba: proof }));
-    const asset = asset200({ sizeBytes: 100, sha256: "a".repeat(64) });
+  it("V2 · con la prueba de la versión vigente, PC-02 re-hashea: los bytes del pin abren y adoptan su mtime; otros del mismo tamaño, no", async () => {
+    // La forma vieja de este caso («la puerta decide por
+    // tamaño como hoy y el diario queda intacto») asentaba
+    // el hueco que PC-02 cierra: con la prueba del pin y una
+    // mtime que no es la del fichero, la puerta re-hashea.
+    const delPin = Buffer.alloc(100, 3);
+    const file = writeCorpusFile("prueba.sqlite", delPin);
+    setExactMtime(file, T);
+    writeFileSync(journalFile(), JSON.stringify({ prueba: { sizeBytes: 100, sha256: sha256Hex(delPin), mtimeMs: 12_345 } }));
+    const asset = asset200({ sizeBytes: 100, sha256: sha256Hex(delPin) });
     expect(await packFileState(asset)).toBe("current");
-    expect(readJournal()).toEqual({ prueba: proof });
+    // La adopción de H-7 también corre en la vía current:
+    // probados los bytes contra el pin, el asiento adopta la
+    // mtime del fichero; el resto del asiento queda intacto.
+    const seated = readJournal();
+    expect(seated.prueba!.mtimeMs).toBe(T);
+    expect(seated.prueba!.sha256).toBe(sha256Hex(delPin));
+    expect(seated.prueba!.sizeBytes).toBe(100);
+    // Unos bytes ajenos del mismo tamaño ya no abren por
+    // tamaño, y de un hash malo no nace ningún asiento.
+    writeCorpusFile("prueba.sqlite", Buffer.alloc(100, 9));
+    setExactMtime(file, T + 5_000);
+    expect(await packFileState(asset)).toBe("unusable");
+    expect(readJournal().prueba!.mtimeMs).toBe(T);
   });
 });

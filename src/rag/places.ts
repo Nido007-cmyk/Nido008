@@ -14,12 +14,19 @@
  *
  * La negativa del traslado vive aquí, en su forma cobrada: un
  * paquete está instalado cuando el diario de instalación trae
- * su asiento con la huella de su pin y el fichero en disco pesa
- * lo que la entrada dice. Un fichero copiado a mano, sin
+ * su asiento con la huella de su pin y el fichero en disco
+ * pesa lo que la entrada dice. Un fichero copiado a mano, sin
  * asiento, no se abre: sin asiento en el registro no hay
  * paquete que leer. La pareja de la familia
  * (models/placesPack.ts) resume y valida antes de servir: lo
  * que ella rechaza, este lector no lo sirve.
+ *
+ * PC-02: pesar no basta. La apertura re-hashea el fichero
+ * contra el pin (con la mtime acreditada del asiento como
+ * vía rápida, la forma de packTrust), porque el resumen
+ * estructural no caza el daño que cae en las páginas de
+ * datos y esta es la capa de emergencia: no se sirven filas
+ * que nadie acreditó.
  *
  * Sin GPS y sin detección de ubicación en ninguna forma: el
  * origen es siempre un lugar nombrado por la persona, resuelto
@@ -29,7 +36,8 @@
  * finge navegación ni promete ruta.
  */
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { PACK_CATALOG, type PackCatalogEntry } from "../models/packCatalog.js";
 import { getPacksDataDir, packsDataPath } from "../models/dataDir.js";
@@ -79,6 +87,7 @@ const INSTALL_RECORDS_NAME = "pack-install-records.json";
 interface InstallRecord {
   sizeBytes: number;
   sha256: string;
+  mtimeMs: number | null;
 }
 
 function readInstallRecord(id: string): InstallRecord | null {
@@ -87,7 +96,7 @@ function readInstallRecord(id: string): InstallRecord | null {
     const parsed = JSON.parse(text) as Record<string, Partial<InstallRecord>>;
     const rec = parsed?.[id];
     if (rec && typeof rec.sizeBytes === "number" && typeof rec.sha256 === "string") {
-      return { sizeBytes: rec.sizeBytes, sha256: rec.sha256 };
+      return { sizeBytes: rec.sizeBytes, sha256: rec.sha256, mtimeMs: rec.mtimeMs ?? null };
     }
   } catch {
     // Sin diario todavía: ningún paquete está instalado.
@@ -96,12 +105,43 @@ function readInstallRecord(id: string): InstallRecord | null {
 }
 
 /**
+ * PC-02: la huella síncrona del fichero, por tramos para no
+ * cargar el paquete entero en memoria. La apertura de
+ * lugares es síncrona y su puerta no puede esperar a la
+ * versión en streaming de packTrust; el resultado es el
+ * mismo SHA-256. Null si el fichero no se puede leer.
+ */
+function sha256OfFileSync(path: string): string | null {
+  let fd: number;
+  try {
+    fd = openSync(path, "r");
+  } catch {
+    return null;
+  }
+  try {
+    const hash = createHash("sha256");
+    const buf = Buffer.alloc(1 << 20);
+    let n = 0;
+    while ((n = readSync(fd, buf, 0, buf.length, null)) > 0) {
+      hash.update(buf.subarray(0, n));
+    }
+    return hash.digest("hex");
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
  * Los paquetes de lugares instalados y servibles, abiertos en
  * solo lectura. La puerta de cada uno es la misma cadena: la
  * entrada es de la familia, el diario trae su asiento con la
- * huella del pin, el fichero pesa lo que la entrada dice y la
- * pareja lo resume sin rechazarlo. Lo que falla un eslabón no
- * se abre.
+ * huella del pin, el fichero pesa lo que la entrada dice y
+ * prueba sus bytes contra el pin (PC-02: la mtime acreditada
+ * del asiento como vía rápida; si no, el re-hash entero), y
+ * la pareja lo resume sin rechazarlo. Lo que falla un eslabón
+ * no se abre.
  */
 export function openInstalledPlacesPacks(
   catalog: readonly PackCatalogEntry[] = PACK_CATALOG,
@@ -112,11 +152,24 @@ export function openInstalledPlacesPacks(
     const record = readInstallRecord(entry.id);
     if (!record || record.sha256.toLowerCase() !== entry.sha256.toLowerCase()) continue;
     let path: string;
+    let mtimeMs: number | null = null;
     try {
       path = packsDataPath(entry.filename);
-      if (statSync(path).size !== entry.sizeBytes) continue;
+      const info = statSync(path);
+      if (info.size !== entry.sizeBytes) continue;
+      mtimeMs = info.mtimeMs ?? null;
     } catch {
       continue;
+    }
+    // PC-02: la prueba de los bytes. La mtime del asiento es
+    // la que la instalación acreditó al renombrar el fichero
+    // verificado (recordInstall): si es la del fichero, los
+    // bytes son los probados entonces. Si no, el re-hash
+    // decide, y lo que no casa con el pin no se abre.
+    const mtimeAcreditada = record.mtimeMs != null && mtimeMs != null && record.mtimeMs === mtimeMs;
+    if (!mtimeAcreditada) {
+      const digest = sha256OfFileSync(path);
+      if (!digest || digest.toLowerCase() !== entry.sha256.toLowerCase()) continue;
     }
     const summary = summarizePlacesPackFile(path);
     if (!summary) continue;
@@ -251,9 +304,21 @@ export function resolveOrigin(handle: PlacesPackHandle, originName: string): Ori
 
 /**
  * La caja con distancias: los lugares de la categoría en la
- * caja de ±0,3° alrededor del origen, acotados por el radio,
- * con su distancia haversiana y su rumbo, ordenados por
- * distancia ascendente. El orden servido es el de este cálculo.
+ * caja alrededor del origen, acotados por el radio, con su
+ * distancia haversiana y su rumbo, ordenados por distancia
+ * ascendente. El orden servido es el de este cálculo.
+ *
+ * PC-01: la caja es un prefiltro dimensionado por el radio
+ * pedido, no una medida fija. Con la caja fija de ±0,3°, un
+ * lugar a 29 km al este con radio 30 quedaba fuera antes del
+ * filtro haversiano (0,3° de longitud en Arizona son unos
+ * 27,7 km) y la respuesta afirmaba que no había ninguno en
+ * 30 km; a latitudes altas ni el radio por defecto cabía
+ * hacia el este o el oeste. El semiancho de latitud es el
+ * radio en grados y el de longitud el mismo dividido por el
+ * coseno de la latitud, con un margen del 2 %; la caja
+ * sellada de 0,3° queda como suelo, así que el camino de
+ * siempre no cambia, y el haversiano sigue mandando.
  */
 export function searchNearby(
   handle: PlacesPackHandle,
@@ -261,13 +326,15 @@ export function searchNearby(
   cat: PlacesCategory,
   radiusKm: number,
 ): NearbyPlace[] {
-  const box = PLACES_BOX_DEGREES;
+  const latHalf = Math.max(PLACES_BOX_DEGREES, (radiusKm / 111.32) * 1.02);
+  const cosLat = Math.max(Math.cos((origin.lat * Math.PI) / 180), 0.01);
+  const lonHalf = Math.max(PLACES_BOX_DEGREES, (radiusKm / (111.32 * cosLat)) * 1.02);
   const rows = handle.db
     .prepare(
       "SELECT name, cat, lat, lon FROM places " +
         "WHERE cat = ? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
     )
-    .all(cat, origin.lat - box, origin.lat + box, origin.lon - box, origin.lon + box) as unknown as Array<{
+    .all(cat, origin.lat - latHalf, origin.lat + latHalf, origin.lon - lonHalf, origin.lon + lonHalf) as unknown as Array<{
     name: string | null;
     cat: PlacesCategory;
     lat: number;

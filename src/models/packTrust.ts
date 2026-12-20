@@ -12,9 +12,14 @@
  * etapa llegó en el paso 4 del bloque puerta de E5, con su
  * batería (packTrust.test.ts) y con la letra de su acreditación
  * estrechada a lo que la puerta cobra en la partida J3S-1: la
- * vía «current» decide por tamaño contra el pin, fiel al
+ * vía «current» decidía por tamaño contra el pin, fiel al
  * móvil, y el diario de instalación acredita la vía «outdated»
  * por mtime o por re-hash contra la prueba de instalación.
+ * PC-02 cierra esa forma: la vía «current» re-hashea al abrir
+ * contra el pin (con la mtime acreditada del diario como vía
+ * rápida), como los modelos ya hacían en cada carga. La
+ * partida gemela para el móvil queda asentada: su puerta de
+ * paquetes adopta la misma forma cuando su carril la cure.
  *
  * El contrato es el de `packFileState` de la fuente 0.1.108
  * (models/modelTrust.ts): "current" (completo para su pin),
@@ -181,5 +186,42 @@ export async function packFileState(asset: CatalogModel & { format?: string }): 
   const size = info.size ?? 0;
   if (asset.sizeBytes <= 0) return "current";
   if (await isProvenOutdatedPack(asset, path, size, info.mtimeMs ?? null)) return "outdated";
-  return size === asset.sizeBytes ? "current" : "unusable";
+  if (size !== asset.sizeBytes) return "unusable";
+  // PC-02: con el tamaño del pin, la vía «current» prueba los
+  // bytes, no solo el peso. Hasta esta cura la huella se
+  // verificaba al descargar y nunca más: un fichero cambiado
+  // conservando el tamaño exacto pasaba la puerta y se servía
+  // (la forma (b) que J3S-1 asentó; el mandato del dueño para
+  // la cola de PC la cierra con el re-hash al abrir, sin
+  // salida blanda). La vía rápida es la mtime acreditada: si
+  // la prueba del diario ES el pin vigente y su mtime es la
+  // del fichero, los bytes ya quedaron probados al instalar
+  // o al adoptarla (H-7) y no se paga el hash. En cualquier
+  // otro caso se re-hashea contra el pin; si prueba, la
+  // mtime leída se adopta en el diario para la siguiente
+  // apertura, y si no prueba, el estado es «unusable» aunque
+  // el tamaño case. Los modelos ya pagaban este coste en
+  // cada carga (loadPath); los paquetes quedan a la par. La
+  // medición con el paquete real más poblado es el renglón
+  // W9 de la lista de aparato y no se hereda sin medir.
+  const mtime = info.mtimeMs ?? null;
+  const proof = readInstallProof(asset.id);
+  if (
+    proof &&
+    proof.sizeBytes === asset.sizeBytes &&
+    sameSha(proof.sha256, asset.sha256) &&
+    proof.mtimeMs != null &&
+    mtime != null &&
+    proof.mtimeMs === mtime
+  ) {
+    return "current";
+  }
+  let provenByHash = false;
+  try {
+    provenByHash = sameSha(await sha256OfFile(path), asset.sha256);
+  } catch {
+    return "unusable";
+  }
+  if (provenByHash && mtime != null) seatProvenMtime(asset.id, mtime);
+  return provenByHash ? "current" : "unusable";
 }

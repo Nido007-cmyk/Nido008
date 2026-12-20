@@ -272,8 +272,11 @@ describe("grupo A · la lista unificada de las tres fuentes", () => {
 
 describe("grupo B · el estado derivado de su fuente", () => {
   it("B1 · al día, por la puerta: packFileState current y sin ofrecer instalar", async () => {
-    const entry = catalogEntry({ id: "al-dia" });
-    seedCatalogFile(entry, Buffer.alloc(entry.sizeBytes, 1));
+    // PC-02: la puerta re-hashea al abrir; el fixture «al
+    // día» pincha los bytes que siembra, no un pin de relleno.
+    const bytes = Buffer.alloc(1000, 1);
+    const entry = catalogEntry({ id: "al-dia", sha256: sha256Hex(bytes) });
+    seedCatalogFile(entry, bytes);
     const rows = await derivePackSectionRows([entry]);
     expect(rows[0].state).toBe("current");
     expect(rows[0].canInstall).toBe(false);
@@ -340,7 +343,9 @@ describe("grupo B · el estado derivado de su fuente", () => {
 
 describe("grupo C · las acciones por la puerta", () => {
   it("C1 · instalar pasa la entrada exacta de la fila a downloadPack y la fila se re-deriva", async () => {
-    const entry = catalogEntry({ id: "instala" });
+    // PC-02: el pin de la entrada es la huella de los bytes
+    // que la «descarga» deja sembrados abajo.
+    const entry = catalogEntry({ id: "instala", sha256: sha256Hex(Buffer.alloc(1000, 2)) });
     const rows = await derivePackSectionRows([entry]);
     const seen: PackCatalogEntry[] = [];
     const door: PackSectionDoor = {
@@ -562,8 +567,10 @@ describe("grupo F · quitar en filas de catálogo (cargo 4)", () => {
   });
 
   it("F2 · la derivación cobra quitar donde hay fichero: al día y desactualizada sí, disponible no", async () => {
-    const current = catalogEntry({ id: "f-al-dia" });
-    seedCatalogFile(current, Buffer.alloc(current.sizeBytes, 1));
+    // PC-02: la fila «al día» pincha sus bytes sembrados.
+    const currentBytes = Buffer.alloc(1000, 1);
+    const current = catalogEntry({ id: "f-al-dia", sha256: sha256Hex(currentBytes) });
+    seedCatalogFile(current, currentBytes);
     const rowsCurrent = await derivePackSectionRows([current]);
     expect(rowsCurrent[0].state).toBe("current");
     expect(rowsCurrent[0].canRemove).toBe(true);
