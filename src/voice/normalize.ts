@@ -41,6 +41,13 @@ const UNITS: Record<KokoroLang, Record<string, [string, string]>> = {
     "°C": ["grado centígrado", "grados centígrados"], "°F": ["grado Fahrenheit", "grados Fahrenheit"],
     "°": ["grado", "grados"], "€": ["euro", "euros"], "R$": ["real", "reales"], "US$": ["dólar", "dólares"],
     $: ["peso", "pesos"],
+    // Clase H de la tanda V: las unidades que la tabla no
+    // tenía llegaban como letras sueltas a Kokoro.
+    g: ["gramo", "gramos"], L: ["litro", "litros"], m: ["metro", "metros"], h: ["hora", "horas"],
+    min: ["minuto", "minutos"], mcg: ["microgramo", "microgramos"],
+    UI: ["unidad internacional", "unidades internacionales"],
+    mmHg: ["milímetros de mercurio", "milímetros de mercurio"],
+    lpm: ["latidos por minuto", "latidos por minuto"], ppm: ["partes por millón", "partes por millón"],
   },
   en: {
     km: ["kilometer", "kilometers"], kg: ["kilogram", "kilograms"], mg: ["milligram", "milligrams"],
@@ -48,6 +55,11 @@ const UNITS: Record<KokoroLang, Record<string, [string, string]>> = {
     "°C": ["degree Celsius", "degrees Celsius"], "°F": ["degree Fahrenheit", "degrees Fahrenheit"],
     "°": ["degree", "degrees"], "€": ["euro", "euros"], "R$": ["real", "reais"], "US$": ["dollar", "dollars"],
     $: ["dollar", "dollars"],
+    g: ["gram", "grams"], L: ["liter", "liters"], m: ["meter", "meters"], h: ["hour", "hours"],
+    min: ["minute", "minutes"], mcg: ["microgram", "micrograms"],
+    IU: ["international unit", "international units"], UI: ["international unit", "international units"],
+    mmHg: ["millimeters of mercury", "millimeters of mercury"],
+    lpm: ["beats per minute", "beats per minute"], ppm: ["parts per million", "parts per million"],
   },
   pt: {
     km: ["quilômetro", "quilômetros"], kg: ["quilo", "quilos"], mg: ["miligrama", "miligramas"],
@@ -55,8 +67,24 @@ const UNITS: Record<KokoroLang, Record<string, [string, string]>> = {
     "°C": ["grau Celsius", "graus Celsius"], "°F": ["grau Fahrenheit", "graus Fahrenheit"],
     "°": ["grau", "graus"], "€": ["euro", "euros"], "R$": ["real", "reais"], "US$": ["dólar", "dólares"],
     $: ["dólar", "dólares"],
+    g: ["grama", "gramas"], L: ["litro", "litros"], m: ["metro", "metros"], h: ["hora", "horas"],
+    min: ["minuto", "minutos"], mcg: ["micrograma", "microgramas"],
+    UI: ["unidade internacional", "unidades internacionais"],
+    mmHg: ["milímetros de mercúrio", "milímetros de mercúrio"],
+    lpm: ["batimentos por minuto", "batimentos por minuto"], ppm: ["partes por milhão", "partes por milhão"],
   },
 };
+
+/**
+ * La alternancia de unidades de las pasadas, de la más larga a
+ * la más corta entre las que comparten prefijo (mmHg antes que
+ * mm, mcg y mg antes que m): la expresión toma la primera que
+ * casa en cada posición.
+ */
+const UNIT_PATTERN = "°C|°F|mmHg|km|kg|mg|mcg|ml|cm|mm|min|lpm|ppm|UI|IU|g|L|m|h|°|€";
+
+/** Unidades de dosis de la regla N-3 (el deletreo seguro de la coma en es). */
+const DOSE_UNITS = new Set(["mg", "g", "ml", "mcg", "UI"]);
 
 const ABBREVIATIONS: Record<KokoroLang, Array<[RegExp, string]>> = {
   es: [
@@ -108,9 +136,54 @@ function isSpelledAcronym(word: string): boolean {
   return !/[AEIOU]/.test(word);
 }
 
+/**
+ * Las palabras de la fracción decimal, por idioma.
+ * En es/pt manda la regla de §3.3 de la #614: con tres dígitos,
+ * cardinal de la fracción (en pt entera, por milésimas; en es
+ * por su valor, sin los ceros finales), y con uno o dos, el
+ * cardinal si no empieza por cero. En en manda N-7 (dirimida
+ * en VERIF-N-CLAUDE): la fracción se lee SIEMPRE cifra a
+ * cifra, sin los ceros finales (0.250 → «two five»; 0.500 →
+ * «five»), porque «twenty-five» por un cuarto de miligramo es
+ * la confusión que la regla viene a cerrar. El dinero no pasa
+ * por aquí: readMoney lee sus centavos con cardinal directo.
+ */
+function fractionWords(frac: string, lang: KokoroLang): string {
+  if (lang === "en") {
+    const trimmed = frac.replace(/0+$/, "");
+    return digitByDigit(trimmed === "" ? frac : trimmed, lang);
+  }
+  if (frac.length === 3 && lang === "pt") {
+    return cardinal(Number(frac), lang);
+  }
+  if (frac.length === 3) {
+    const trimmed = frac.replace(/0+$/, "");
+    return trimmed !== "" && !trimmed.startsWith("0") ? cardinal(Number(trimmed), lang) : digitByDigit(frac, lang);
+  }
+  return frac.length <= 2 && !frac.startsWith("0") ? cardinal(Number(frac), lang) : digitByDigit(frac, lang);
+}
+
 /** Lee un número escrito con su separador de miles y decimales. */
 function readNumber(raw: string, lang: KokoroLang): string {
   const words = WORDS[lang];
+  // Miles con decimal, por idioma (clase A de la tanda V):
+  // «1.234,56» en es/pt (punto de miles, coma decimal) y
+  // «1,234.56» en en (coma de miles, punto decimal), ANTES de
+  // la rama decimal, que si no se traga la cifra entera como
+  // un solo cardinal (×1000 y más). La fracción se lee como en
+  // la rama decimal de cada idioma. En es/pt la fracción de
+  // esta forma admite uno o dos dígitos: con tres («1.234,567»)
+  // la forma es indistinguible de otro grupo de miles con el
+  // separador cambiado, y cae a la caída segura de abajo.
+  const thousandsDecimal =
+    lang === "en"
+      ? raw.match(/^(\d{1,3}(?:,\d{3})+)\.(\d+)$/)
+      : raw.match(/^(\d{1,3}(?:\.\d{3})+),(\d{1,2})$/);
+  if (thousandsDecimal) {
+    const intWords = cardinal(Number(thousandsDecimal[1].replace(/[.,]/g, "")), lang);
+    const sepWord = lang === "en" ? words.point : words.comma;
+    return `${intWords} ${sepWord} ${fractionWords(thousandsDecimal[2], lang)}`;
+  }
   // Miles con punto o coma y grupos de tres exactos: 1.000 / 1,000 / 12.500.000
   // Clase B (PREP-VOZ 2026-12-19): un grupo inicial «0» nunca es
   // miles — ningún número de miles empieza por 0 — así que «0,500»
@@ -119,6 +192,14 @@ function readNumber(raw: string, lang: KokoroLang): string {
   // (0,125 / 0,250 / 0,500 mg) se leía ×1000: «quinientos
   // miligramos» por medio miligramo.
   if (/^\d{1,3}([.,]\d{3})+$/.test(raw) && !/^0[.,]/.test(raw)) {
+    // Separadores mezclados que no son la forma de miles con
+    // decimal de arriba («1.234,567» en es): la caída segura de
+    // la clase J — cifra a cifra, nunca el cardinal de un NaN
+    // (que devolvía la cadena vacía y la cifra desaparecía de
+    // la lectura en silencio).
+    if (raw.includes(".") && raw.includes(",")) {
+      return digitByDigit(raw.replace(/[.,]/g, ""), lang);
+    }
     const sep = raw.match(/[.,]/)![0];
     // «3,500» en inglés y en México son miles; «3.500» en español y portugués también.
     const n = Number(raw.split(sep).join(""));
@@ -128,23 +209,11 @@ function readNumber(raw: string, lang: KokoroLang): string {
   if (dec) {
     const [, int, sep, frac] = dec;
     const sepWord = sep === "." ? words.point : words.comma;
-    // Fracción de tres dígitos (PREP-VOZ §3.3): se lee como
-    // cardinal de la fracción — en es/en por su valor, sin los
-    // ceros finales (0,500 = 0,5: «cinco»; 0,250: «veinticinco»),
-    // y en pt entera, por milésimas («quinhentos»). Con la regla
-    // anterior (más de 2 dígitos → cifra a cifra) la fracción
-    // estándar de tres decimales se deletreaba entera.
-    let fracWords: string;
-    if (frac.length === 3 && lang === "pt") {
-      fracWords = cardinal(Number(frac), lang);
-    } else if (frac.length === 3) {
-      const trimmed = frac.replace(/0+$/, "");
-      fracWords =
-        trimmed !== "" && !trimmed.startsWith("0") ? cardinal(Number(trimmed), lang) : digitByDigit(frac, lang);
-    } else {
-      fracWords = frac.length <= 2 && !frac.startsWith("0") ? cardinal(Number(frac), lang) : digitByDigit(frac, lang);
-    }
-    return `${readInteger(int, lang)} ${sepWord} ${fracWords}`;
+    // Una fracción de solo ceros no añade nada («1,000» en pt
+    // es 1: la coma portuguesa es decimal y la fracción vacía
+    // de valor no se lee): la lectura es la del entero.
+    if (/^0+$/.test(frac)) return readInteger(int, lang);
+    return `${readInteger(int, lang)} ${sepWord} ${fractionWords(frac, lang)}`;
   }
   return readInteger(raw.replace(/[.,]/g, ""), lang);
 }
@@ -172,12 +241,16 @@ const CENTS: Record<KokoroLang, [string, string, string]> = {
 
 /** «R$ 20,50» → «vinte reais e cinquenta centavos». */
 function readMoney(amount: string, cur: string, lang: KokoroLang): string {
-  const m = amount.match(/^(\d[\d.,]*?)[.,](\d{2})$/);
+  // Los centavos admiten uno o dos dígitos (clase A de la
+  // tanda V: «$2.500,5» es dos mil quinientos pesos con
+  // cincuenta centavos; la vía vieja exigía dos exactos y la
+  // cifra caía a la lectura general). Un dígito son decenas.
+  const m = amount.match(/^(\d[\d.,]*?)[.,](\d{1,2})$/);
   if (m && !/^\d{1,3}([.,]\d{3})+$/.test(amount)) {
     const [, int, cents] = m;
     const [joiner, one, many] = CENTS[lang];
     const intWords = `${readNumber(int, lang)} ${unitWord(cur, int, lang)}`;
-    const c = Number(cents);
+    const c = cents.length === 1 ? Number(cents) * 10 : Number(cents);
     return c === 0 ? intWords : `${intWords} ${joiner} ${cardinal(c, lang)} ${c === 1 ? one : many}`;
   }
   return `${readNumber(amount, lang)} ${unitWord(cur, amount, lang)}`;
@@ -192,24 +265,181 @@ function unitWord(unit: string, amount: string, lang: KokoroLang): string {
 export const MAX_WORD_LETTERS = 48;
 const LONG_WORD = new RegExp(`[\\p{L}\\p{M}'’]{${MAX_WORD_LETTERS + 1},}`, "gu");
 
+const MONTHS: Record<KokoroLang, string[]> = {
+  es: ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"],
+  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+  pt: ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"],
+};
+
+/**
+ * Una fecha en palabras, o null si la forma no es una fecha
+ * (mes fuera de 1–12 o día fuera de 1–31: la forma queda como
+ * estaba y la juzgan las pasadas de siempre). En es/pt el orden
+ * es día, mes, año; en en, mes, día con su ordinal, año por
+ * pares.
+ */
+function readDate(day: string, month: string, year: string, lang: KokoroLang): string | null {
+  const d = Number(day);
+  const m = Number(month);
+  const y = Number(year);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  if (lang === "en") return `${MONTHS.en[m - 1]} ${ordinal(d, "en")}, ${englishYear(y) ?? cardinal(y, "en")}`;
+  return `${cardinal(d, lang)} de ${MONTHS[lang][m - 1]} de ${cardinal(y, lang)}`;
+}
+
+/** Las fracciones comunes con nombre propio (clase E). */
+const NAMED_FRACTIONS: Record<KokoroLang, Record<string, string>> = {
+  es: { "1/2": "medio", "1/4": "un cuarto", "3/4": "tres cuartos", "2/3": "dos tercios" },
+  en: { "1/2": "one half", "1/4": "one quarter", "3/4": "three quarters", "2/3": "two thirds" },
+  pt: { "1/2": "meio", "1/4": "um quarto", "3/4": "três quartos", "2/3": "dois terços" },
+};
+
+/**
+ * La pareja de tensión arterial (clase E): dos cifras de 2–3
+ * dígitos con barra se leen como pareja clínica, sin la
+ * palabra de división: en es con pausa, en pt con «por» y en
+ * en con «over», que es el registro clínico de cada idioma.
+ */
+function readBloodPressure(a: string, b: string, lang: KokoroLang): string {
+  const wa = cardinal(Number(a), lang);
+  const wb = cardinal(Number(b), lang);
+  if (lang === "es") return `${wa}, ${wb}`;
+  if (lang === "pt") return `${wa} por ${wb}`;
+  return `${wa} over ${wb}`;
+}
+
+/** El «por» de las unidades compuestas (clase H), por unidad e idioma. */
+const PER_UNIT: Record<KokoroLang, Record<string, string>> = {
+  es: { kg: "por kilo", ml: "por mililitro" },
+  en: { kg: "per kilogram", ml: "per milliliter" },
+  pt: { kg: "por quilo", ml: "por mililitro" },
+};
+
+/**
+ * Una cifra con su unidad, en palabras. En es la cifra se
+ * apocopa ante la unidad («un miligramo», «veintiún kilos»,
+ * como se dice) y ante «unidades» las centenas van en
+ * femenino («quinientas unidades internacionales»).
+ */
+function expandWithUnit(amount: string, unit: string, lang: KokoroLang): string {
+  let num = readNumber(amount, lang);
+  if (lang === "es") {
+    num = num.replace(/veintiuno$/, "veintiún").replace(/uno$/, "un");
+    if (unit === "UI") {
+      num = num
+        .replace(/\b(doscientos|trescientos|cuatrocientos|quinientos|seiscientos|setecientos|ochocientos|novecientos)\b/g, (w) => w.replace(/os$/, "as"))
+        .replace(/\bun$/, "una");
+    }
+  }
+  return `${num} ${unitWord(unit, amount, lang)}`;
+}
+
 /**
  * Pasa a palabras todo lo que no lo es. Devuelve texto con letras,
  * espacios y la puntuación que marca las pausas.
+ *
+ * El orden de las pasadas es parte de la cura de la tanda V:
+ * cada pasada con contexto (fechas, tensión, rangos, el signo)
+ * corre ANTES de la pasada que se comería su contexto (la
+ * barra, los teléfonos, las unidades), y la letra de cada
+ * orden está en su pasada.
  */
 export function normalizeForKokoro(text: string, lang: KokoroLang): string {
   let s = text;
   for (const [re, w] of ABBREVIATIONS[lang]) s = s.replace(re, w);
   const words = WORDS[lang];
 
+  // Tokens alfanuméricos (clase J): la letra y la cifra no se
+  // pegan. «B12» es el nombre de la letra y la cifra («be
+  // doce»); un token mixto con minúscula o con letra tras la
+  // cifra («H2O», «SpO2») se deletrea entero, dígito incluido;
+  // y el guion entre letra y cifra se abre («COVID-19» pasa a
+  // «COVID 19», que la pasada de cifras lee después).
+  s = s.replace(/\b([A-ZÑ])(\d{1,3})\b/g, (_m, letter: string, digits: string) => `${spell(letter, lang)} ${cardinal(Number(digits), lang)}`);
+  s = s.replace(/\b[A-Za-zÑñ0-9]{2,}\b/g, (tok) => {
+    if (!/\d/.test(tok)) return tok;
+    if (!/[a-zñ]/.test(tok) && !/\d[A-Za-zÑñ]/.test(tok)) return tok;
+    return [...tok].map((c) => (/\d/.test(c) ? digitByDigit(c, lang) : spell(c.toUpperCase(), lang))).join(" ");
+  });
+  s = s.replace(/([A-Za-zÑñ])-(\d)/g, "$1 $2");
+
+  // Fechas (clase F), antes que la barra, que los teléfonos
+  // con guiones y que la pareja de tensión: d/m/aaaa en es/pt,
+  // m/d/aaaa en en, y la ISO aaaa-mm-dd en los tres idiomas.
+  s = s.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (m, y: string, mo: string, d: string) => readDate(d, mo, y, lang) ?? m);
+  s = s.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, (m, a: string, b: string, y: string) =>
+    lang === "en" ? (readDate(b, a, y, lang) ?? m) : (readDate(a, b, y, lang) ?? m),
+  );
+
   // Monedas antes de la cifra: $100, US$ 5, R$ 20,50, €10.
   s = s.replace(/(US\$|R\$|\$|€)\s?(\d[\d.,]*\d|\d)/g, (_m, cur: string, amount: string) => ` ${readMoney(amount, cur, lang)} `);
+
+  // El signo menos se resuelve ANTES de la pasada de unidades
+  // (clase G): si no, la unidad consume la cifra y el signo
+  // queda como puntuación literal que Kokoro no pronuncia.
+  s = s.replace(/(^|[\s(])[-−](\d)/g, `$1${words.minus} $2`);
+
+  // Fracciones con nombre y pareja de tensión (clase E),
+  // antes que la pasada de la barra: la pareja clínica no
+  // lleva la palabra de división, y puede cerrar con mmHg.
+  s = s.replace(/\b(1\/2|1\/4|3\/4|2\/3)\b/g, (m) => NAMED_FRACTIONS[lang][m]);
+  s = s.replace(/\b(\d{2,3})\/(\d{2,3})\b(\s?mmHg)?/g, (_m, a: string, b: string, mm: string | undefined) =>
+    ` ${readBloodPressure(a, b, lang)}${mm ? ` ${unitWord("mmHg", "2", lang)}` : ""} `,
+  );
+
+  // Unidades compuestas con barra (clase H), antes que las
+  // sueltas: «10 mg/kg» es «diez miligramos por kilo», no
+  // «diez miligramos kg»; y la dosis de cada 24 h se nombra
+  // como lo que es, la del día.
+  s = s.replace(new RegExp(`(?<![\\d.,])(\\d[\\d.,]*\\d|\\d)\\s?(mg|ml|g|kg)\\/24\\s?h\\b`, "g"), (_m, amount: string, unit: string) =>
+    ` ${expandWithUnit(amount, unit, lang)} ${lang === "es" ? "al día" : lang === "en" ? "per day" : "por dia"} `,
+  );
+  s = s.replace(new RegExp(`(?<![\\d.,])(\\d[\\d.,]*\\d|\\d)\\s?(mg|ml|g|kg)\\/(kg|ml)(?![\\p{L}])`, "gu"), (_m, amount: string, unit: string, per: string) =>
+    ` ${expandWithUnit(amount, unit, lang)} ${PER_UNIT[lang][per]} `,
+  );
+
+  // Teléfonos con guiones o espacios: 555-123-4567 → cifra a
+  // cifra. Tras las fechas: su patrón ya no puede capturar la
+  // forma ISO, que era su captura medida en la clase F.
+  s = s.replace(/\b\d{2,4}(?:[- ]\d{2,4}){2,}\b/g, (m) => digitByDigit(m, lang));
+
+  // «1-0-1» no es un rango (clase D): es un esquema de tomas
+  // (mañana, mediodía, noche) y se lee con pausas. Se protege
+  // antes de la pasada de rangos para que no salga convertido
+  // en «uno a cero a uno».
+  s = s.replace(/\b(\d)-(\d)-(\d)\b/g, (_m, a: string, b: string, c: string) =>
+    `${digitByDigit(a, lang)}, ${digitByDigit(b, lang)}, ${digitByDigit(c, lang)}`,
+  );
+
+  // Rangos (clase D), ANTES que la pasada de unidades y con la
+  // unidad que los cierra leída en la misma pasada: si la
+  // unidad corre primero, se come el extremo derecho y el
+  // guion llega literal a Kokoro («cinco- diez miligramos»).
+  s = s.replace(
+    new RegExp(`(?<![\\d.,])(\\d[\\d.,]*\\d|\\d)\\s*-\\s*(\\d[\\d.,]*\\d|\\d)(?:\\s?(${UNIT_PATTERN})(?![\\p{L}]))?`, "gu"),
+    (_m, a: string, b: string, unit: string | undefined) =>
+      ` ${readNumber(a, lang)} ${lang === "en" ? "to" : "a"} ${unit ? expandWithUnit(b, unit, lang) : readNumber(b, lang)} `,
+  );
+
   // Unidades tras la cifra: 5 km, 37,5 °C, 20%.
   // «(?<![\d.,])»: la cifra empieza donde empieza el número. Sin eso, una
   // tira larga de cifras se recorre desde cada posición (coste cuadrático:
   // 4.000 cifras pasaban del segundo en Hermes).
-  s = s.replace(/(?<![\d.,])(\d[\d.,]*\d|\d)\s?(°C|°F|°|km|kg|mg|ml|cm|mm|€)(?![\p{L}])/gu, (_m, amount: string, unit: string) =>
-    ` ${readNumber(amount, lang)} ${unitWord(unit, amount, lang)} `,
-  );
+  s = s.replace(new RegExp(`(?<![\\d.,])(\\d[\\d.,]*\\d|\\d)\\s?(${UNIT_PATTERN})(?![\\p{L}])`, "gu"), (_m, amount: string, unit: string) => {
+    // N-3 (solo es, acotada a la forma de la dirimación): la
+    // coma de dosis «d,ddd» ante unidad de dosis se deletrea
+    // entera («uno coma dos cinco cero miligramos»), porque
+    // el deletreo suena igual bajo las dos convenciones de la
+    // coma y nadie oye una dosis mil veces mayor. Fuera
+    // quedan el punto («1.250 mg» es miles en las dos
+    // convenciones), el grupo inicial «0» (la clase B, ya
+    // curada) y el pt entero (su coma ya es decimal aquí).
+    if (lang === "es" && DOSE_UNITS.has(unit)) {
+      const dose = amount.match(/^([1-9]),(\d{3})$/);
+      if (dose) return ` ${digitByDigit(dose[1], lang)} coma ${digitByDigit(dose[2], lang)} ${unitWord(unit, "2", lang)} `;
+    }
+    return ` ${expandWithUnit(amount, unit, lang)} `;
+  });
   s = s.replace(/(?<![\d.,])(\d[\d.,]*\d|\d)\s?%/g, (_m, amount: string) => ` ${readNumber(amount, lang)} ${words.percent} `);
   // Horas: 10:30, 7:05. En inglés, «3:45 pm» o «7 a.m.»: las letras se
   // deletrean («pee em»), no se leen como la palabra «pm».
@@ -218,9 +448,12 @@ export function normalizeForKokoro(text: string, lang: KokoroLang): string {
       `${d} ${ap.toLowerCase() === "a" ? "ay" : "pee"} em`,
     );
   }
+  // Las 24:00 en punto (frontera de la clase I, declarada):
+  // la expresión de horas llega a 23 y las dejaba al crudo
+  // («veinticuatro:cero cero»); se leen como la hora en punto
+  // que son.
+  s = s.replace(/\b24:00\b/g, () => readTime("24", "00", lang));
   s = s.replace(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g, (_m, h: string, m: string) => readTime(h, m, lang));
-  // Teléfonos con guiones o espacios: 555-123-4567 → cifra a cifra.
-  s = s.replace(/\b\d{2,4}(?:[- ]\d{2,4}){2,}\b/g, (m) => digitByDigit(m, lang));
   // Ordinales: 1.º 2ª 3er 1st 2nd.
   if (lang === "en") {
     s = s.replace(/\b(\d+)(st|nd|rd|th)\b/gi, (_m, n: string) => ordinal(Number(n), "en"));
