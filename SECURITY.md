@@ -59,7 +59,7 @@ Out of scope:
 ## Supported versions
 
 The supported version is the latest published release: today
-that is the ninth alpha, v0.1.8-alpha. Security fixes land in
+that is the tenth alpha, v0.1.9-alpha. Security fixes land in
 the latest release. On an old version, the fix is to update.
 
 ## What to include in a report
