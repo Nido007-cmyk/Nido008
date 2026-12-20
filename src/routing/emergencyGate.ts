@@ -580,6 +580,28 @@ const HEALTH_TERMS: Record<GateLang, { w: string[]; p: string[] }> = {
       "coceira",
       "tonto",
       "tonta",
+      // Tanda D de puertas (19-dic, familia F-PT del barrido
+      // §1.6): «passando mal» no existía en ninguna lista del
+      // gate y las 12 frases de la familia daban cero en todas
+      // las caras — ni la primera persona en presente abría
+      // puerta. Es como Brasil dice «se siente mal», la forma
+      // más corriente de las lenguas de la casa en uso real, y
+      // su vara mínima probada es la del inglés con «sick»: la
+      // puerta de salud, no la situación (ningún paralelo
+      // declara situación por el malestar vago; la situación
+      // queda para cuando la frase trae además un signo). La
+      // cura es un término, no una cara nueva: las formas
+      // entran como frases de la lista w y las señales de
+      // situación que el gate ya trae («estou», «ele»,
+      // «minha», «o que fazer») cierran la puerta como
+      // cierran para «sick». «Passou mal» a secas (X-PT-b, el
+      // malestar repentino recién ocurrido) entra con ellas
+      // como frontera: es consulta de salud sobre un suceso
+      // reciente, y el pasado contado con su marcador
+      // («passou mal ontem», PT-10) lo sigue frenando el veto
+      // de narración, que gana «passou» en su lista de verbos
+      // en pasado en esta misma tanda.
+      "passando mal", "passa mal", "passou mal", "sentindo mal",
     ],
     p: ["sangr", "vomit", "queimadur", "ferid", "alergic", "diabetic", "engasg", "convuls", "desmai", "intoxi", "suicid"],
   },
@@ -801,6 +823,14 @@ const SITUATION_CUES = [
   // y « le » en español e « i », « he », « she » en inglés; sin ellos
   // «queimei a mão com óleo fervendo» no traía señal en portugués.
   " eu ", " ele ", " ela ", " queimei ",
+  // Tanda D de puertas (F-PT): el «tô» coloquial pt se pliega
+  // a «to», y sin esta señal «tô passando mal» traía el
+  // término nuevo y ninguna señal («estou» sí es señal, y
+  // «tô» es su misma forma dicha deprisa). La señal sola no
+  // cierra la puerta — hace falta además un término de
+  // salud, como con « i » o « he » — y en inglés « to » no
+  // añade ruta a ninguna frase que no traiga ya su término.
+  " to ",
   // Lote 0.1.131 del móvil (barrido de su revisión a fondo),
   // portado a PC en la segunda auditoría: «bebé/bebê» como señal
   // de situación, para las formas contadas sobre un bebé sin
@@ -1055,8 +1085,16 @@ export function isHealthQuestion(text: string): boolean {
 // de», respiración o pulso ausentes ahora, síntoma en presente.
 // Sin forma de pregunta: la interrogación y la petición de
 // consejo se tratan en la cara de salud, no aquí.
+// Tanda D de puertas (F-PT): «passou» entra en la lista de
+// verbos en pasado: con su marcador («minha avó passou mal
+// ontem») el malestar pt recién añadido a los términos es
+// suceso contado, no consulta en curso; sin marcador
+// («minha mãe passou mal») el veto no se arma y la puerta
+// de salud cierra, que es la frontera asentada de la
+// familia. HISTORY_PAST_MARKERS ya trataba «passou» como
+// pasado; la lista de suceso no lo traía.
 const GATE_TIME_MARKER_RE = / (ayer|anoche|anteayer|esta manana|la semana pasada|semana pasada|el mes pasado|mes pasado|el ano pasado|ano pasado|hace un rato|hace rato|hace unas horas|hace dos dias|hace tres dias|hace una semana|hace dos semanas|hace un mes|hace dos meses|hace un ano|hace dos anos|hace anos|el otro dia|otro dia|el lunes pasado|el martes pasado|la noche pasada|el fin de semana pasado|despues del accidente|tras el accidente|yesterday|last night|the day before yesterday|this morning|last week|last month|last year|two days ago|three days ago|a few days ago|a while ago|the other day|on monday|last monday|last tuesday|last wednesday|last thursday|last friday|last weekend|after the accident|ontem|ontem a noite|anteontem|esta manha|na semana passada|no mes passado|no ano passado|faz dois dias|ha dois dias|faz tres dias|faz um tempo|ha um tempo|no outro dia|outro dia|na segunda passada|na terca passada|no fim de semana passado|depois do acidente|apos o acidente) /;
-const GATE_EVENT_PAST_RE = / (cayo|cayeron|cai|desmayo|desmayaron|quemo|quemaron|corto|sangro|sangraron|tuvo|tuvieron|sufrio|sufrieron|convulsiono|convulsionaron|golpeo|atraganto|atragantaron|dolia|dio|dieron|estuvo|estuvieron|llamo|llame|llamaron|marco|marque|marcaron|sono|encendio|habia|era|salimos|fell|fainted|collapsed|burned|burnt|bled|bleed|cut|hit|choked|seized|suffered|had|called|dialed|dialled|went|was|sounded|caiu|cairam|desmaiou|desmaiaram|queimou|queimaram|cortou|sangrou|sangraram|teve|tiveram|sofreu|sofreram|engasgou|engasgaram|convulsionou|bateu|bateram|estava|ligou|liguei|ligaram|discou|disquei|tocou|disparou|tinha|tivemos|saimos) /;
+const GATE_EVENT_PAST_RE = / (cayo|cayeron|cai|desmayo|desmayaron|quemo|quemaron|corto|sangro|sangraron|tuvo|tuvieron|sufrio|sufrieron|convulsiono|convulsionaron|golpeo|atraganto|atragantaron|dolia|dio|dieron|estuvo|estuvieron|llamo|llame|llamaron|marco|marque|marcaron|sono|encendio|habia|era|salimos|fell|fainted|collapsed|burned|burnt|bled|bleed|cut|hit|choked|seized|suffered|had|called|dialed|dialled|went|was|sounded|caiu|cairam|desmaiou|desmaiaram|queimou|queimaram|cortou|sangrou|sangraram|teve|tiveram|sofreu|sofreram|engasgou|engasgaram|convulsionou|bateu|bateram|estava|ligou|liguei|ligaram|discou|disquei|tocou|disparou|tinha|tivemos|saimos|passou) /;
 // (Las formas del suceso de monóxido —«sonó», «había», «went»,
 // «tocou», «tinha»— entran con la familia F-CO de la tanda: las
 // frases de CO que no casa la tabla fija caen a esta puerta por
