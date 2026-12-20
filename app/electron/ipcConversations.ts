@@ -72,7 +72,7 @@ export function registerConversationIpc(): void {
       dropConversationFromIndex(searchDb, conv.id);
       searchCounts.delete(conv.id);
     }
-    await saveConversations();
+    await saveConversations(conv.id);
     return { ok: true };
   });
 
@@ -113,7 +113,7 @@ export function registerConversationIpc(): void {
     const again = markAnswerReported(conv, args.turnIndex, new Date().toISOString());
     if (again.ok && !again.alreadyReported) {
       conv.turns = again.turns;
-      await saveConversations();
+      await saveConversations(conv.id);
     }
     return { ok: true };
   });

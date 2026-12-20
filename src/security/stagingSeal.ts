@@ -53,6 +53,15 @@ export interface RotationStagingPayload {
   newDek: Buffer;
   /** Rutas absolutas de las bases afectadas por la rotación. */
   dbPaths: string[];
+  /**
+   * Rutas absolutas de los ficheros sellados a resellar con
+   * la rotación (ESC-P1 §4: las partes y el índice del
+   * historial). Opcional al sellar (un llamador anterior a
+   * la partición no registra ninguno) y siempre presente
+   * al leer: el parser lo normaliza a lista, vacía si el
+   * staging se selló sin él.
+   */
+  sealedFiles?: string[];
 }
 
 interface StagingFileV2 {
@@ -93,7 +102,11 @@ function frameStagingPlainV2(payload: RotationStagingPayload): Buffer {
     throw new StagingError("las DEK del staging deben ser de 32 bytes (fail-closed)");
   }
   const header = Buffer.from(
-    JSON.stringify({ createdAt: payload.createdAt, dbPaths: payload.dbPaths }),
+    JSON.stringify({
+      createdAt: payload.createdAt,
+      dbPaths: payload.dbPaths,
+      sealedFiles: payload.sealedFiles ?? [],
+    }),
     "utf8",
   );
   const len = Buffer.alloc(4);
@@ -111,16 +124,22 @@ function parseStagingPlainV2(plain: Buffer): RotationStagingPayload {
   if (headerLen === 0 || plain.length !== headerEnd + DEK_BYTES * 2) {
     throw new StagingError("el payload de staging no tiene la forma esperada (fail-closed)");
   }
-  let header: { createdAt?: unknown; dbPaths?: unknown };
+  let header: { createdAt?: unknown; dbPaths?: unknown; sealedFiles?: unknown };
   try {
-    header = JSON.parse(plain.toString("utf8", 4, headerEnd)) as { createdAt?: unknown; dbPaths?: unknown };
+    header = JSON.parse(plain.toString("utf8", 4, headerEnd)) as {
+      createdAt?: unknown;
+      dbPaths?: unknown;
+      sealedFiles?: unknown;
+    };
   } catch {
     throw new StagingError("el payload de staging no tiene la forma esperada (fail-closed)");
   }
   if (
     typeof header.createdAt !== "string" ||
     !Array.isArray(header.dbPaths) ||
-    !header.dbPaths.every((p) => typeof p === "string")
+    !header.dbPaths.every((p) => typeof p === "string") ||
+    (header.sealedFiles !== undefined &&
+      (!Array.isArray(header.sealedFiles) || !header.sealedFiles.every((p) => typeof p === "string")))
   ) {
     throw new StagingError("el payload de staging no tiene la forma esperada (fail-closed)");
   }
@@ -129,6 +148,9 @@ function parseStagingPlainV2(plain: Buffer): RotationStagingPayload {
     oldDek: Buffer.from(plain.subarray(headerEnd, headerEnd + DEK_BYTES)),
     newDek: Buffer.from(plain.subarray(headerEnd + DEK_BYTES, headerEnd + DEK_BYTES * 2)),
     dbPaths: header.dbPaths as string[],
+    // Un staging sellado antes de ESC-P1 no registra
+    // ficheros: la lista nace vacía, nunca ausente.
+    sealedFiles: (header.sealedFiles as string[] | undefined) ?? [],
   };
 }
 
@@ -261,6 +283,6 @@ function parseStagingPlainV1(plain: Buffer): RotationStagingPayload {
   if (oldDek.length !== DEK_BYTES || newDek.length !== DEK_BYTES) {
     throw new StagingError("el payload de staging no tiene la forma esperada (fail-closed)");
   }
-  return { createdAt: payload.createdAt, oldDek, newDek, dbPaths: payload.dbPaths };
+  return { createdAt: payload.createdAt, oldDek, newDek, dbPaths: payload.dbPaths, sealedFiles: [] };
 }
 // ── FIN CPC-1 · COMPATIBILIDAD v1 ──────────────────────────────────

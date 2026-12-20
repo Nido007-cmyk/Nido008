@@ -28,6 +28,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { seal, unseal } from "./appStore.js";
 import { writeFileDurable } from "./durableFs.js";
 import {
   type KeyCustodyProvider,
@@ -63,13 +64,27 @@ export class RotationRecoveryError extends RotationError {
   }
 }
 
-export type RotationFaultPoint = "duringRekey" | "custodySave" | "afterCustodySave" | "duringRevert";
+export type RotationFaultPoint =
+  | "duringRekey"
+  | "custodySave"
+  | "afterCustodySave"
+  | "duringRevert"
+  | "duringFileReseal";
 
 export interface RotateOptions {
   /** Directorio de la bóveda (donde viven el blob y el staging). */
   dir: string;
   /** Nombres de las bases gestionadas (en el mismo directorio). */
   dbNames: string[];
+  /**
+   * Rutas absolutas de ficheros sellados sueltos (formato
+   * NSF1 de appStore) que la rotación resella con la DEK
+   * nueva: ESC-P1 §4 los registra en el staging con la
+   * disciplina de las bases (pre-vuelo, resellado y
+   * recuperación por la custodia). Sin la lista, la
+   * rotación es la de siempre, solo de bases.
+   */
+  sealedFiles?: readonly string[];
   /** Sesión desbloqueada: su DEK debe ser la actual; adopta la nueva. */
   session: VaultSession;
   /** Proveedores con la credencial recién introducida (re-autenticación). */
@@ -117,6 +132,38 @@ function opensWithDek(dbPath: string, dek: Buffer): boolean {
   }
 }
 
+/** ¿Desella este fichero con esta DEK? La prueba de desenvolvimiento de los ficheros sueltos. */
+function fileOpensWithDek(filePath: string, dek: Buffer): boolean {
+  if (!existsSync(filePath)) return false;
+  try {
+    unseal(dek, readFileSync(filePath));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** ¿Con qué DEK desella este fichero? "old" | "new" | null (ninguna: fail-closed). */
+function whichDekOpensFile(filePath: string, oldDek: Buffer, newDek: Buffer): "old" | "new" | null {
+  if (fileOpensWithDek(filePath, oldDek)) return "old";
+  if (fileOpensWithDek(filePath, newDek)) return "new";
+  return null;
+}
+
+/**
+ * Resella un fichero suelto: desella con la DEK de origen,
+ * sella con la de destino y escribe durable. El contenido
+ * no cambia; solo cambia la clave que lo abre.
+ */
+function resealFile(filePath: string, fromDek: Buffer, toDek: Buffer): void {
+  const plain = unseal(fromDek, readFileSync(filePath));
+  try {
+    writeFileDurable(filePath, seal(toDek, plain));
+  } finally {
+    plain.fill(0);
+  }
+}
+
 export async function rotateDatabaseKeys(opts: RotateOptions): Promise<{ rotated: string[] }> {
   const { dir, dbNames, session, providers } = opts;
   // 1 · Re-autenticación. Sin desenvolver la DEK actual no hay rotación.
@@ -146,12 +193,31 @@ export async function rotateDatabaseKeys(opts: RotateOptions): Promise<{ rotated
       );
     }
   }
+  // 1c · PRE-VUELO de los ficheros sellados (ESC-P1 §4): todo
+  // fichero registrado existe y desella con la DEK actual
+  // antes de tocar nada. Una parte que no abre se descubre
+  // aquí, no a mitad del resellado con el historial ya
+  // partido entre dos claves.
+  const sealedFiles = [...(opts.sealedFiles ?? [])];
+  for (const filePath of sealedFiles) {
+    if (!existsSync(filePath)) {
+      throw new RotationError(`pre-vuelo de rotación: el fichero sellado ${filePath} no existe; no se rotó nada`);
+    }
+    if (!fileOpensWithDek(filePath, currentDek)) {
+      throw new RotationError(
+        `pre-vuelo de rotación: el fichero sellado ${filePath} no desella con la DEK actual; no se rotó nada (fail-closed)`,
+      );
+    }
+  }
 
   const newDek = randomBytes(32);
   const dbPaths = dbNames.map((n) => dbPathOf(dir, n));
   const rekeyed: string[] = [];
+  const resealed: string[] = [];
   try {
-    // 2 · Staging sellado ANTES de tocar ninguna base.
+    // 2 · Staging sellado ANTES de tocar ninguna base. Los
+    // ficheros registrados viajan en el mismo staging: son
+    // parte del estado que la recuperación dirime.
     await sealRotationStaging(
       dir,
       {
@@ -159,6 +225,7 @@ export async function rotateDatabaseKeys(opts: RotateOptions): Promise<{ rotated
         oldDek: currentDek,
         newDek,
         dbPaths,
+        sealedFiles,
       },
       providers,
     );
@@ -167,6 +234,15 @@ export async function rotateDatabaseKeys(opts: RotateOptions): Promise<{ rotated
       rekeyDatabaseFile(dbPath, currentDek, newDek);
       rekeyed.push(dbPath);
       if (opts.faultAt === "duringRekey") throw new SimulatedCrashError("duringRekey");
+    }
+    // 3b · Resellado fichero a fichero (ESC-P1 §4): desellar
+    // con la vieja, sellar con la nueva, escribir durable.
+    // Un corte aquí lo dirime la recuperación por la
+    // custodia, fichero a fichero, como con las bases.
+    for (const filePath of sealedFiles) {
+      resealFile(filePath, currentDek, newDek);
+      resealed.push(filePath);
+      if (opts.faultAt === "duringFileReseal") throw new SimulatedCrashError("duringFileReseal");
     }
     // 4 · Custodia con la DEK nueva, VERIFICADA desenvolviendo lo
     // recién guardado (ATAQUE4-P3, de D-4/E-06). Si el guardado o su
@@ -199,6 +275,18 @@ export async function rotateDatabaseKeys(opts: RotateOptions): Promise<{ rotated
           rekeyDatabaseFile(dbPath, newDek, currentDek);
         } catch {
           revertFailures.push(dbPath);
+        }
+      }
+      // Los ficheros resellados se revierten con la misma
+      // guarda por fichero (ESC-P1 §4 con la disciplina de
+      // PC-09): cada uno se intenta, los que fallan quedan
+      // anotados y el staging se conserva para que el
+      // arranque termine la reversión.
+      for (const filePath of resealed) {
+        try {
+          resealFile(filePath, newDek, currentDek);
+        } catch {
+          revertFailures.push(filePath);
         }
       }
       if (prevBlobRaw) {
@@ -268,14 +356,30 @@ export async function recoverPendingRotation(opts: {
         `${unknown.dbPath} no abre ni con la DEK vieja ni con la nueva: no se toca nada (fail-closed)`,
       );
     }
+    // Los ficheros registrados (ESC-P1 §4) se dirimen con la
+    // misma vara ANTES de tocar nada: cada uno se prueba
+    // contra las dos DEK y el que no desella con ninguna
+    // detiene la recuperación entera, como una base.
+    const fileStates = (payload.sealedFiles ?? []).map((filePath) => ({
+      filePath,
+      opens: whichDekOpensFile(filePath, oldDek, newDek),
+    }));
+    const unknownFile = fileStates.find((s) => s.opens === null);
+    if (unknownFile) {
+      throw new RotationRecoveryError(
+        `${unknownFile.filePath} no desella ni con la DEK vieja ni con la nueva: no se toca nada (fail-closed)`,
+      );
+    }
     if (vaultDek.equals(newDek)) {
       for (const s of states) if (s.opens === "old") rekeyDatabaseFile(s.dbPath, oldDek, newDek);
+      for (const s of fileStates) if (s.opens === "old") resealFile(s.filePath, oldDek, newDek);
       if (session && !session.locked && session.dek.equals(oldDek)) session.adoptDek(newDek);
       clearRotationStaging(dir);
       return "completed";
     }
     if (vaultDek.equals(oldDek)) {
       for (const s of states) if (s.opens === "new") rekeyDatabaseFile(s.dbPath, newDek, oldDek);
+      for (const s of fileStates) if (s.opens === "new") resealFile(s.filePath, newDek, oldDek);
       if (session && !session.locked && session.dek.equals(newDek)) session.adoptDek(oldDek);
       clearRotationStaging(dir);
       return "reverted";

@@ -454,9 +454,19 @@ describe("Cura 1 de la ronda 2 · restaurar con otra DEK (H-9)", () => {
     await call<{ ok: boolean }>("nido:vault-unlock", { password: DEST_PW }).catch(() => undefined);
     expect(r.ok).toBe(false);
     expect(r.reason).toBe("orphans");
+    // ESC-P1: el historial del destino ya no vive en el
+    // monolito (la siembra de la escena se migró a la
+    // partición al desbloquear), y el censo de huérfanas lo
+    // nombra por su forma nueva: la parte de su conversación
+    // y el índice (§5.3 del papel de la partición). La
+    // afirmación de la guarda no cambia: el historial se
+    // nombra entre las huérfanas, con los ajustes y el
+    // almacén seguro.
+    const destPart = `${createHash("sha256").update("conv-destino", "utf8").digest("hex")}.sealed`;
     expect(r.names).toEqual(
       expect.arrayContaining([
-        "store/conversations.sealed",
+        `store/conversations/${destPart}`,
+        "store/conversations/index.sealed",
         "store/settings.json",
         `store/secure-store/${PRIVATE_KEY}.sealed`,
       ]),
@@ -469,6 +479,20 @@ describe("Cura 1 de la ronda 2 · restaurar con otra DEK (H-9)", () => {
   });
 
   it("el historial viaja: tras restaurar el respaldo de otra DEK, lo servido es el historial del origen", HEAVY, async () => {
+    // ESC-P1 §5.3: antes de restaurar, el destino aparta a
+    // mano su propio historial particionado, el remedio que
+    // el propio aviso de huérfanas prescribe («apártalas a
+    // mano antes de restaurar»): cada parte se nombra por su
+    // conversación, así que el respaldo del origen no puede
+    // cubrir las del destino, y la restauración no las deja
+    // varadas con una clave que la bóveda ya no guardaría.
+    // La guarda anterior cobra ese rechazo; esta cobra que,
+    // apartado el historial propio, lo servido tras
+    // restaurar es el del origen, entero.
+    rmSync(path.join(harness.userData, "store", "conversations"), {
+      recursive: true,
+      force: true,
+    });
     const r = await call<RestoreReply>("nido:backup-restore", {
       srcPath: backupFull,
       backupPassword: BACKUP_PW,

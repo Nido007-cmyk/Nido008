@@ -141,7 +141,10 @@ describe("Reportar como el móvil · la marca solo si el correo se abrió", () =
     const conv = read("app/electron/ipcConversations.ts");
     const block = conv.slice(conv.indexOf('handle("nido:conversation-report-answer"'));
     const open = block.indexOf("await shell.openExternal(mailto)");
-    const save = block.indexOf("await saveConversations()");
+    // ESC-P1: el guardado de la marca es el dirigido, con
+    // la conversación del reporte; el orden que este
+    // contrato guarda no cambia (guardar tras abrir).
+    const save = block.indexOf("await saveConversations(conv.id)");
     expect(open).toBeGreaterThan(0);
     expect(save).toBeGreaterThan(open);
     expect(block).toContain('return { ok: false, reason: "no-mail", reported: false };');

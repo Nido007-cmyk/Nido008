@@ -637,6 +637,18 @@ describe("El canal D-1(a) · restaurar con la clave del respaldo sin sesión", (
     await writeVaultBlobVerified(vaultDir, new DpapiStubProvider(), dek);
     expect(readVaultBlob(vaultDir).provider).toBe("dpapi");
 
+    // ESC-P1 §5.3: el destino aparta a mano su propio
+    // historial particionado antes de la vuelta, el remedio
+    // que el aviso de huérfanas prescribe: el respaldo del
+    // origen trae su historial como monolito (su casa se
+    // construyó a nivel de núcleo, sin migrar) y no puede
+    // cubrir las partes del destino, que se nombran por su
+    // conversación; la restauración no las deja varadas con
+    // una clave que la bóveda recuperada no guardaría.
+    rmSync(path.join(harness.userData, "store", "conversations"), {
+      recursive: true,
+      force: true,
+    });
     const relaunchedBefore = harness.relaunched;
     const r = await call<Reply>("nido:backup-recover", {
       srcPath: backupFull,

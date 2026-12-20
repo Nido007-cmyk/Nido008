@@ -60,6 +60,8 @@ export async function exportVaultBackup(opts: {
 export async function rotateVaultKeys(opts: {
   dir: string;
   dbNames: string[];
+  /** Ficheros sellados a resellar con la rotación (ESC-P1 §4). */
+  sealedFiles?: readonly string[];
   session: VaultSession;
   providers: readonly KeyCustodyProvider[];
 }): Promise<{ rotated: string[] }> {

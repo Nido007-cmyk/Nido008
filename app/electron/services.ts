@@ -23,7 +23,7 @@ import { appendRecycleLogLine } from "./recycleLog.ts";
 import { loadResidentLocalesFor } from "./localeBundles.ts";
 import { clearSavePaths } from "./savePathGrant.ts";
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,6 +68,23 @@ import { setPacksDataDir } from "../../src/models/dataDir.js";
 import { VaultLockedError, VaultSession } from "../../src/security/vaultSession.js";
 import { seal, setAppStoreDekProvider, setAppStoreDir, unseal } from "../../src/security/appStore.js";
 import { renameDurable, writeFileDurable } from "../../src/security/durableFs.js";
+import {
+  CONVERSATIONS_INDEX_FORMAT,
+  asIndex,
+  asPartitionConversation,
+  censusOf,
+  censusStore,
+  conversationsDir,
+  deleteStoreFile,
+  indexPath,
+  monolithPath,
+  partFileFor,
+  quarantineFile,
+  unsealJson,
+  writeIndex,
+  writePart,
+  type ConversationsIndex,
+} from "./conversationsStore.ts";
 import { deleteIncompleteCollections, listCustomCollections, resetDatabase, setKnowledgeDbDekProvider, setKnowledgeDbDir } from "../../src/rag/db.js";
 import { sourcePanelData } from "../../src/services/sourcePanel.js";
 import { exportCollection, setCollectionShareHandler, setImportCacheDirProvider, sweepOrphanedCollectionExports } from "../../src/services/documentImporter.js";
@@ -1138,7 +1155,7 @@ export async function onUnlocked(sess: VaultSession): Promise<void> {
         }
         target.updatedAt = slot.updatedAt;
       }
-      await saveConversations();
+      await saveConversations(slot.conversationId);
       retainedPair = null;
     } catch {
       lastError = {
@@ -1266,6 +1283,10 @@ export async function onLocked(): Promise<void> {
   // EV-P3: la marca de datos ilegibles muere con la sesión,
   // con la lista: sin bóveda no hay aviso que servir.
   conversationsDataNotice = null;
+  // ESC-P1: el censo del almacén muere con la sesión: la
+  // forma en disco se cobra de nuevo al desbloquear.
+  storeCensus = null;
+  storeGone = [];
   // #116: el seguimiento pendiente del enrutador muere
   // con la sesión, como las conversaciones: una pregunta
   // abierta antes del bloqueo no se entrega tras el
@@ -1611,11 +1632,22 @@ export async function settlePendingRotation(
     await rotateVaultKeys({
       dir: d.vault,
       dbNames: managedDbNames(),
+      // ESC-P1 (§4): las partes y el índice del historial
+      // se registran en el staging de la rotación como
+      // ficheros a resellar, con la disciplina de las
+      // bases: sin registro, un corte a mitad del
+      // resellado dejaría un historial parcial y
+      // silencioso.
+      sealedFiles: conversationSealedFiles(),
       session: sess,
       providers: [provider],
     });
     rotationOutcome = "done";
-    await saveConversations().catch(() => undefined);
+    // ESC-P1: el guardado tras rotar es una reescritura de
+    // cortesía (el staging ya reselló cada fichero con la
+    // DEK nueva) y su error ya no se traga en este camino:
+    // cae en la captura de la rotación y queda nombrado.
+    await saveConversationsFull();
   } catch (err) {
     rotationOutcome = "failed";
     lastError = {
@@ -1828,10 +1860,324 @@ function maintainSearchIndex(): void {
  */
 export let conversationsDataNotice: "unreadable" | "corrupt" | null = null;
 
+// ---------------------------------------------------------------------
+// ESC-P1 · El almacén particionado del historial
+// ---------------------------------------------------------------------
+
+/**
+ * El censo que el índice en disco refleja ahora (id →
+ * updatedAt y turnos), y sus tumbas vivas. Lo asienta la
+ * carga y lo mantiene cada guardado; con null, la forma
+ * en disco no está cobrada en este proceso y el siguiente
+ * guardado es una pasada entera. onLocked lo suelta con
+ * la sesión.
+ */
+let storeCensus: Map<string, { updatedAt: string; turns: number }> | null = null;
+let storeGone: string[] = [];
+
+/** La validación CM-1 de la carga, una sola para todas las formas del almacén. */
+function validateLoadedConversations(list: Conversation[]): void {
+  if (!Array.isArray(list)) return;
+  for (const conv of list) {
+    if (!conv || !Array.isArray(conv.turns)) continue;
+    for (const turn of conv.turns) {
+      if (!turn) continue;
+      if (turn.provenance !== undefined) {
+        const valid = validateSentenceProvenance(turn.provenance);
+        if (valid) turn.provenance = valid;
+        else delete turn.provenance;
+      }
+      if (turn.numberConflicts !== undefined) {
+        const valid = validNumberConflicts(turn.numberConflicts);
+        if (valid) turn.numberConflicts = valid;
+        else delete turn.numberConflicts;
+      }
+      if (turn.reportedAt !== undefined && typeof turn.reportedAt !== "string") {
+        delete turn.reportedAt;
+      }
+    }
+  }
+}
+
+function noteStoreCensus(list: readonly Conversation[]): void {
+  storeCensus = new Map(list.map((c) => [c.id, { updatedAt: c.updatedAt, turns: c.turns.length }]));
+}
+
+/**
+ * ESC-P1 · Los ficheros sellados del historial, por su
+ * ruta absoluta: el índice y cada parte presente. Es la
+ * lista que la rotación registra en su staging para
+ * resellarlos con la disciplina de las bases (§4 del
+ * papel de la partición: sin registro, un corte a mitad
+ * del resellado dejaría un historial parcial y
+ * silencioso).
+ */
+export function conversationSealedFiles(): string[] {
+  const storeDir = dirs().store;
+  const census = censusStore(storeDir);
+  const out: string[] = [];
+  if (census.index) out.push(indexPath(storeDir));
+  for (const file of census.partFiles) out.push(path.join(conversationsDir(storeDir), file));
+  if (census.monolith) out.push(monolithPath(storeDir));
+  return out;
+}
+
+/**
+ * La carga desde las partes (la forma (a) de §3.1, y la
+ * base de la (c)): el contenido manda en cada parte, la
+ * existencia y el orden en el índice; la parte que no
+ * abre se pone en cuarentena SOLA y su conversación sale
+ * (§3.5); la huérfana sin tumba se adopta y la que tiene
+ * tumba se borra (§2.3); el índice dañado se reconstruye
+ * por censo del directorio (§3.5). Deja asentados el
+ * censo y las tumbas vivas para el guardado dirigido.
+ */
+function loadPartitioned(storeDir: string, dek: Buffer, partFiles: string[]): Conversation[] {
+  const dir = conversationsDir(storeDir);
+  let index: ConversationsIndex | null = null;
+  let indexBroken = false;
+  if (existsSync(indexPath(storeDir))) {
+    try {
+      index = asIndex(unsealJson(dek, readFileSync(indexPath(storeDir))));
+      if (!index) indexBroken = true;
+    } catch (err) {
+      indexBroken = true;
+      // EV-P3 heredada: un error de lectura del índice que
+      // no es ausencia es «no se pudo leer», con su marca.
+      if ((err as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
+        conversationsDataNotice = "unreadable";
+        lastError = { reason: "conversations-read-failed", at: new Date().toISOString() };
+      }
+    }
+  }
+  const gone = new Set(index && !indexBroken ? index.gone : []);
+  const byId = new Map<string, Conversation>();
+  const order: string[] = [];
+  const listed = new Set<string>();
+  let dirty = indexBroken || !index;
+  let quarantined = false;
+  const serve = (conv: Conversation) => {
+    if (!byId.has(conv.id)) {
+      byId.set(conv.id, conv);
+      order.push(conv.id);
+    }
+  };
+  if (index && !indexBroken) {
+    for (const entry of index.parts) {
+      listed.add(entry.file);
+      const abs = path.join(dir, entry.file);
+      if (!existsSync(abs)) {
+        dirty = true;
+        continue;
+      }
+      try {
+        const conv = asPartitionConversation(unsealJson(dek, readFileSync(abs))) as Conversation | null;
+        if (!conv || conv.id !== entry.id) throw new Error("la parte no tiene su forma");
+        serve(conv);
+        // Si el censo y la parte discrepan, manda la parte
+        // y el índice se reescribe en este mismo arranque.
+        if (conv.updatedAt !== entry.updatedAt || conv.turns.length !== entry.turns) dirty = true;
+      } catch {
+        // La cuarentena se intenta y puede fallar (un
+        // fichero que no se deja ni renombrar): como con el
+        // monolito, el registro queda hecho y la carga
+        // sigue; que la cuarentena no pueda moverse no
+        // cierra la bóveda entera.
+        try {
+          quarantineFile(abs);
+        } catch {
+          /* el registro queda hecho; la parte queda donde está */
+        }
+        quarantined = true;
+        dirty = true;
+        lastError = {
+          reason: `conversations-part-quarantined: ${entry.id}`,
+          at: new Date().toISOString(),
+        };
+      }
+    }
+  }
+  // Las huérfanas: ficheros que el índice no lista.
+  for (const file of partFiles) {
+    if (listed.has(file)) continue;
+    const abs = path.join(dir, file);
+    try {
+      const conv = asPartitionConversation(unsealJson(dek, readFileSync(abs))) as Conversation | null;
+      if (!conv) throw new Error("la parte no tiene su forma");
+      if (gone.has(conv.id)) {
+        // La tumba manda: la parte se borra y no resucita.
+        deleteStoreFile(abs);
+        continue;
+      }
+      // El corte de creación: la parte llegó y el índice
+      // no; la conversación es real y se adopta.
+      serve(conv);
+      dirty = true;
+    } catch {
+      // La misma guarda que la parte listada: la
+      // cuarentena que no puede moverse no cierra la
+      // bóveda; la huérfana queda donde está y la carga
+      // sigue con las demás.
+      try {
+        quarantineFile(abs);
+      } catch {
+        /* el registro queda hecho; la huérfana queda donde está */
+      }
+      quarantined = true;
+      dirty = true;
+    }
+  }
+  if (indexBroken) {
+    // El orden de creación exacto es lo único que se
+    // pierde: la foto reordena por updatedAt de todos modos.
+    order.sort((a, b) => (byId.get(b)?.updatedAt ?? "").localeCompare(byId.get(a)?.updatedAt ?? ""));
+    lastError = { reason: "conversations-index-rebuilt", at: new Date().toISOString() };
+  }
+  if (quarantined) conversationsDataNotice = "corrupt";
+  // Las tumbas cuyo fichero ya no está se retiran en esta
+  // misma carga, que es la que confirma la ausencia.
+  const keptGone: string[] = [];
+  for (const id of gone) {
+    if (existsSync(path.join(dir, partFileFor(id)))) keptGone.push(id);
+    else dirty = true;
+  }
+  const list = order.map((id) => byId.get(id) as Conversation);
+  validateLoadedConversations(list);
+  if (dirty) {
+    writeIndex(storeDir, dek, { format: CONVERSATIONS_INDEX_FORMAT, parts: censusOf(list), gone: keptGone });
+  }
+  noteStoreCensus(list);
+  storeGone = keptGone;
+  return list;
+}
+
+/**
+ * La migración del monolito a la partición (§3.2), con el
+ * monolito como verdad hasta el final: partes e índice
+ * escritos y VERIFICADOS (cada parte se desella y se
+ * compara contra la lista en memoria) antes de borrar el
+ * monolito. Si la verificación no casa, la migración se
+ * aborta: se borran el índice y las partes del intento,
+ * el monolito queda intacto y la app abre sirviendo la
+ * lista leída de él; se reintenta en el próximo desbloqueo.
+ */
+function migrateMonolithToPartition(storeDir: string, dek: Buffer, list: Conversation[]): void {
+  try {
+    for (const conv of list) writePart(storeDir, dek, conv);
+    writeIndex(storeDir, dek, { format: CONVERSATIONS_INDEX_FORMAT, parts: censusOf(list), gone: [] });
+    for (const conv of list) {
+      const back = asPartitionConversation(
+        unsealJson(dek, readFileSync(path.join(conversationsDir(storeDir), partFileFor(conv.id)))),
+      );
+      if (!back || back.id !== conv.id || back.turns.length !== conv.turns.length || back.updatedAt !== conv.updatedAt) {
+        throw new Error(`la verificación de la parte de ${conv.id} no casa`);
+      }
+    }
+  } catch (err) {
+    try {
+      deleteStoreFile(indexPath(storeDir));
+      for (const conv of list) deleteStoreFile(path.join(conversationsDir(storeDir), partFileFor(conv.id)));
+    } catch {
+      /* el monolito sigue siendo la verdad; la limpieza se reintenta con la migración */
+    }
+    lastError = {
+      reason: `conversations-migration-aborted: ${err instanceof Error ? err.message : String(err)}`,
+      at: new Date().toISOString(),
+    };
+    storeCensus = null;
+    storeGone = [];
+    return;
+  }
+  deleteStoreFile(monolithPath(storeDir));
+  noteStoreCensus(list);
+  storeGone = [];
+}
+
+/**
+ * La fusión del estado (c) (§3.4): monolito e índice a la
+ * vez. No se elige: se fusiona, con la partición como base
+ * y el monolito como donante. Id ausente → se adopta; id
+ * en los dos → manda la de más turnos, a igualdad la
+ * parte. El monolito que no abre va a cuarentena y manda
+ * la partición. Al final, verificado el censo contra lo
+ * cargado, el monolito se retira.
+ */
+function fuseMonolithIntoPartition(storeDir: string, dek: Buffer): void {
+  const file = monolithPath(storeDir);
+  let raw: Buffer;
+  try {
+    raw = readFileSync(file);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === "ENOENT") return;
+    conversationsDataNotice = "unreadable";
+    lastError = { reason: "conversations-read-failed", at: new Date().toISOString() };
+    return;
+  }
+  let mono: Conversation[];
+  try {
+    const value = unsealJson(dek, raw);
+    if (!Array.isArray(value)) throw new Error("el monolito no tiene su forma");
+    mono = value as Conversation[];
+  } catch {
+    conversationsDataNotice = "corrupt";
+    lastError = { reason: "conversations-corrupt-quarantined", at: new Date().toISOString() };
+    try {
+      quarantineFile(file);
+    } catch {
+      /* el registro queda hecho; el blob queda donde está */
+    }
+    return;
+  }
+  validateLoadedConversations(mono);
+  const byId = new Map(conversations.map((c) => [c.id, c]));
+  let changed = false;
+  for (const donor of mono) {
+    const current = byId.get(donor.id);
+    if (!current) {
+      conversations.push(donor);
+      byId.set(donor.id, donor);
+      writePart(storeDir, dek, donor);
+      changed = true;
+    } else if (donor.turns.length > current.turns.length) {
+      conversations[conversations.indexOf(current)] = donor;
+      byId.set(donor.id, donor);
+      writePart(storeDir, dek, donor);
+      changed = true;
+    }
+  }
+  if (changed) {
+    writeIndex(storeDir, dek, { format: CONVERSATIONS_INDEX_FORMAT, parts: censusOf(conversations), gone: storeGone });
+    noteStoreCensus(conversations);
+  }
+  deleteStoreFile(file);
+}
+
 async function loadConversations(): Promise<void> {
   if (!session) return;
   conversationsDataNotice = null;
-  const file = path.join(dirs().store, "conversations.sealed");
+  const storeDir = dirs().store;
+  const dek = session.dek;
+  const census = censusStore(storeDir);
+  storeCensus = null;
+  storeGone = [];
+  // (d) Ni monolito ni índice ni partes: instalación
+  // nueva. El directorio y el índice nacen en el primer
+  // guardado, no aquí.
+  if (!census.monolith && !census.index && census.partFiles.length === 0) {
+    conversations = [];
+    noteStoreCensus(conversations);
+    return;
+  }
+  // (a) y (c): hay forma particionada; la (c) fusiona el
+  // monolito donante al final.
+  if (census.index || census.partFiles.length > 0) {
+    conversations = loadPartitioned(storeDir, dek, census.partFiles);
+    if (census.monolith) fuseMonolithIntoPartition(storeDir, dek);
+    return;
+  }
+  // (b) Solo el monolito: el camino de hoy entero, y tras
+  // leerlo, la migración a la partición.
+  const file = monolithPath(storeDir);
   let raw: Buffer;
   try {
     raw = await readFile(file);
@@ -1850,68 +2196,31 @@ async function loadConversations(): Promise<void> {
     return;
   }
   try {
-    const plain = unseal(session.dek, raw);
-    conversations = JSON.parse(plain.toString("utf8")) as Conversation[];
-    // CM-1: la procedencia guardada se valida al cargar, como
-    // el móvil valida al leer: lo que no tiene la forma de
-    // SentenceProvenance cae a «sin insignia» y la marca de
-    // reporte solo vale como cadena; el resto del blob sellado
-    // no se toca.
-    if (Array.isArray(conversations)) {
-      for (const conv of conversations) {
-        if (!conv || !Array.isArray(conv.turns)) continue;
-        for (const turn of conv.turns) {
-          if (!turn) continue;
-          if (turn.provenance !== undefined) {
-            const valid = validateSentenceProvenance(turn.provenance);
-            if (valid) turn.provenance = valid;
-            else delete turn.provenance;
-          }
-          if (turn.numberConflicts !== undefined) {
-            const valid = validNumberConflicts(turn.numberConflicts);
-            if (valid) turn.numberConflicts = valid;
-            else delete turn.numberConflicts;
-          }
-          if (turn.reportedAt !== undefined && typeof turn.reportedAt !== "string") {
-            delete turn.reportedAt;
-          }
-        }
-      }
-    }
+    const value = unsealJson(dek, raw);
+    if (!Array.isArray(value)) throw new Error("el monolito no tiene su forma");
+    conversations = value as Conversation[];
+    validateLoadedConversations(conversations);
   } catch {
-    // Existe pero no abre (auditoría del ciclo de
-    // conversaciones): no es lo mismo que «no existe». El blob
-    // dañado se pone en cuarentena con su nombre, el hecho queda
-    // registrado para el informe de problema, y la app abre con
-    // la lista vacía SIN sobrescribir el dañado: el primer
-    // guardado posterior escribe un blob nuevo y la pérdida no
-    // se sella.
+    // Existe pero no abre (la conducta de hoy, entera): el
+    // blob dañado se pone en cuarentena con su nombre, el
+    // hecho queda registrado y la app abre con la lista
+    // vacía SIN sobrescribir el dañado. No se migra lo que
+    // no se pudo leer.
     conversations = [];
-    // EV-P3: la rama de corrupto asienta también su marca:
-    // el registro ya llegaba al informe de problema, pero la
-    // persona aterrizaba en unos Recientes vacíos sin que
-    // nadie se lo dijera en contexto.
     conversationsDataNotice = "corrupt";
     lastError = { reason: "conversations-corrupt-quarantined", at: new Date().toISOString() };
     try {
-      renameDurable(file, `${file}.corrupt-${Date.now()}`);
+      quarantineFile(file);
     } catch {
       // Si ni la cuarentena puede moverse, el blob queda donde
       // está y el registro queda hecho; no se borra en silencio.
     }
+    return;
   }
+  await mkdir(conversationsDir(storeDir), { recursive: true });
+  migrateMonolithToPartition(storeDir, dek, conversations);
 }
 
-/** La cascada del borrado de una conversación (ronda
- * 10, paso 3, hallazgo 5): sus informes de investigación
- * viven en su propia tabla y su único lector era el
- * turno que los parió; borrar la conversación los
- * dejaría sellados para siempre. Cada borrado va con
- * la tolerancia del vecino
- * (nido:research-session-delete): un fallo de limpieza
- * no tumba el acto de la persona. Vive a nivel de
- * módulo desde UI-5: el borrado inmediato y el
- * pendiente al expirar ejecutan el mismo cuerpo. */
 async function borrarInformesDe(conv: Conversation): Promise<void> {
   const ids = [
     ...new Set(
@@ -2025,19 +2334,85 @@ function clearPendingDeletes(): void {
   pendingDeleteRemaining.clear();
 }
 
-export async function saveConversations(): Promise<void> {
+/**
+ * ESC-P1 · El guardado dirigido: el array en memoria queda
+ * durable, y el coste es el de lo que cambió, no el del
+ * historial. La conversación tocada (la que el llamante
+ * declara) se escribe siempre; cualquier otra cuyo censo
+ * difiera del índice en disco se escribe también (la red
+ * contra el sitio olvidado: ningún llamante que mute el
+ * array sin declarar su conversación guarda tarde); las
+ * bajas por diferencia de conjuntos (borrados y podas)
+ * entran en `gone` en el índice de este guardado y sus
+ * ficheros se borran DESPUÉS de escribir ese índice, que
+ * es el orden que distingue el corte de borrado del de
+ * creación (§2.3). El índice solo se reescribe si el censo
+ * se movió. Sin censo cobrado (la forma en disco no se
+ * conoce en este proceso), la pasada es entera y retira
+ * el monolito si lo había: la forma nueva queda como
+ * verdad única.
+ */
+export async function saveConversations(touchedId?: string): Promise<void> {
   if (!session) return;
   const d = dirs();
-  await mkdir(d.store, { recursive: true });
-  const sealed = seal(session.dek, Buffer.from(JSON.stringify(conversations), "utf8"));
-  // P-7: la vía durable de la casa (temporal, fsync, rename,
-  // fsync del directorio). Una escritura cortada deja el blob
-  // anterior intacto; con writeFile llano dejaba el sellado
-  // truncado y la siguiente apertura perdía el historial entero.
-  writeFileDurable(path.join(d.store, "conversations.sealed"), sealed);
-  // E11 (paso 9): el índice se mantiene en el mismo
-  // guardado, con su coste declarado (una escritura por
-  // mensaje nuevo).
+  const storeDir = d.store;
+  const dek = session.dek;
+  await mkdir(conversationsDir(storeDir), { recursive: true });
+  const alive = new Map(conversations.map((c) => [c.id, c]));
+  if (!storeCensus) {
+    for (const conv of conversations) writePart(storeDir, dek, conv);
+    writeIndex(storeDir, dek, { format: CONVERSATIONS_INDEX_FORMAT, parts: censusOf(conversations), gone: storeGone });
+    if (existsSync(monolithPath(storeDir))) deleteStoreFile(monolithPath(storeDir));
+    noteStoreCensus(conversations);
+    maintainSearchIndex();
+    return;
+  }
+  const deleted: string[] = [];
+  for (const id of storeCensus.keys()) {
+    if (!alive.has(id)) deleted.push(id);
+  }
+  const changed: Conversation[] = [];
+  for (const conv of conversations) {
+    const known = storeCensus.get(conv.id);
+    if (!known || known.updatedAt !== conv.updatedAt || known.turns !== conv.turns.length) {
+      changed.push(conv);
+    }
+  }
+  const touched = touchedId ? alive.get(touchedId) : undefined;
+  if (touched && !changed.includes(touched)) changed.push(touched);
+  for (const conv of changed) writePart(storeDir, dek, conv);
+  if (changed.length > 0 || deleted.length > 0) {
+    const gone = [...new Set([...storeGone, ...deleted])];
+    writeIndex(storeDir, dek, { format: CONVERSATIONS_INDEX_FORMAT, parts: censusOf(conversations), gone });
+    storeGone = gone;
+    // El índice con la tumba ya es durable: ahora sí, los
+    // ficheros de las bajas.
+    for (const id of deleted) {
+      deleteStoreFile(path.join(conversationsDir(storeDir), partFileFor(id)));
+    }
+    noteStoreCensus(conversations);
+  }
+  // E11 (paso 9): el índice de búsqueda se mantiene en el
+  // mismo guardado, con su coste declarado (una escritura
+  // por mensaje nuevo; ARR-P1 lo trocea tras su umbral).
+  maintainSearchIndex();
+}
+
+/**
+ * La pasada entera del guardado: reescribe todas las
+ * partes y el índice. La usa el resellado de cortesía tras
+ * la rotación (con todo ya resellado por el staging, es
+ * una reescritura con la DEK viva) y cualquier llamante
+ * que no pueda declarar su conversación.
+ */
+export async function saveConversationsFull(): Promise<void> {
+  if (!session) return;
+  const storeDir = dirs().store;
+  const dek = session.dek;
+  await mkdir(conversationsDir(storeDir), { recursive: true });
+  for (const conv of conversations) writePart(storeDir, dek, conv);
+  writeIndex(storeDir, dek, { format: CONVERSATIONS_INDEX_FORMAT, parts: censusOf(conversations), gone: storeGone });
+  noteStoreCensus(conversations);
   maintainSearchIndex();
 }
 
@@ -2060,7 +2435,7 @@ export async function saveConversations(): Promise<void> {
 async function saveSettledTurns(conv: Conversation, bornWithThisTurn: boolean): Promise<void> {
   await pruneSavedSessions(conv.id);
   try {
-    await saveConversations();
+    await saveConversations(conv.id);
   } catch (err) {
     if (err instanceof VaultLockedError) {
       retainedPair = {
@@ -2569,7 +2944,7 @@ async function runOneTurn(
   conv.turns.push({ role: "user", text: turnText, at: sentAt });
   conv.updatedAt = sentAt;
   try {
-    await saveConversations();
+    await saveConversations(conv.id);
   } catch (err) {
     if (!(err instanceof VaultLockedError)) throw err;
   }
@@ -2861,7 +3236,7 @@ async function maybeSummarize(conv: Conversation, lang: Lang): Promise<void> {
     }
     conv.summary = summary;
     conv.summarizedTurns += slice.length;
-    await saveConversations();
+    await saveConversations(conv.id);
   } catch (err) {
     // El resumen es una mejora, no una condición del turno; pero su
     // fallo tampoco se traga en silencio (C-05).

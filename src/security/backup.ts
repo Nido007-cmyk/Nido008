@@ -221,7 +221,12 @@ const sha256Hex = (buf: Buffer) => createHash("sha256").update(buf).digest("hex"
  * conjunto entero: `models/settings.ts` es el único
  * consumidor del adaptador. Sin viajar en el respaldo,
  * una restauración con otra DEK los dejaba sellados con
- * la clave vieja y nadie volvía a abrirlos.
+ * la clave vieja y nadie volvía a abrirlos. Desde ESC-P1
+ * el historial vive además particionado bajo
+ * `store/conversations/` (el índice y una parte por
+ * conversación): ese conjunto abierto entra por su
+ * gramática de prefijo en `isSealedCompanion`, no por
+ * esta lista.
  */
 const SEALED_COMPANIONS = [
   "store/conversations.sealed",
@@ -230,6 +235,23 @@ const SEALED_COMPANIONS = [
 ] as const;
 const SECURE_STORE_PREFIX = "store/secure-store/";
 const SECURE_STORE_ALIAS = /^[A-Za-z0-9_]+$/;
+const CONVERSATIONS_PREFIX = "store/conversations/";
+const CONVERSATIONS_PART_NAME = /^[0-9a-f]{64}\.sealed$/;
+
+/**
+ * La gramática de un nombre dentro de la partición del
+ * historial (ESC-P1 §5): el índice y las partes por su
+ * sha256 hex. Espejo de la gramática de
+ * `conversationsStore.ts` (`isPartitionFileName`), que vive
+ * en la capa de Electron y este núcleo no importa; como la
+ * regex del almacén seguro espeja la de `keyManager.ts`.
+ * Lo que no cumple la gramática (una cuarentena
+ * `.corrupt-<ts>`, un temporal) no es compañero: no viaja
+ * en el respaldo ni se restaura.
+ */
+function isPartitionEntryName(name: string): boolean {
+  return name === "index.sealed" || CONVERSATIONS_PART_NAME.test(name);
+}
 
 /** ¿Es esta ruta efectiva uno de los compañeros sellados, en su forma exacta? */
 function isSealedCompanion(eff: string): boolean {
@@ -237,6 +259,13 @@ function isSealedCompanion(eff: string): boolean {
   if (eff.startsWith(SECURE_STORE_PREFIX) && eff.endsWith(".sealed")) {
     const alias = eff.slice(SECURE_STORE_PREFIX.length, -".sealed".length);
     return SECURE_STORE_ALIAS.test(alias);
+  }
+  if (eff.startsWith(CONVERSATIONS_PREFIX)) {
+    // La partición del historial (ESC-P1 §5): el índice y
+    // cada parte son compañeros por su gramática de
+    // prefijo, no por una lista de nombres: el conjunto es
+    // abierto, una parte por conversación.
+    return isPartitionEntryName(eff.slice(CONVERSATIONS_PREFIX.length));
   }
   return false;
 }
@@ -523,6 +552,21 @@ export async function createBackup(opts: {
       if (name.endsWith(".sealed")) addCompanion(`${SECURE_STORE_PREFIX}${name}`);
     }
   }
+  // La partición del historial se censa como el almacén
+  // seguro (ESC-P1 §5): viaja cada fichero con la
+  // gramática de parte o de índice que el directorio
+  // guarde, y solo esos (las cuarentenas `.corrupt-*` no
+  // viajan: son el registro local de un daño, no datos).
+  // El monolito, si aún vive (el estado mixto de una
+  // migración cortada), ya viajó por la lista fija de
+  // arriba: viajan las dos formas y la fusión de la
+  // carga dirime al abrir.
+  const convDir = path.join(dir, CONVERSATIONS_PREFIX);
+  if (existsSync(convDir)) {
+    for (const name of readdirSync(convDir).sort()) {
+      if (isPartitionEntryName(name)) addCompanion(`${CONVERSATIONS_PREFIX}${name}`);
+    }
+  }
   const head: Omit<BackupManifest, "keyWrap"> = {
     format: BACKUP_FORMAT,
     version: BACKUP_FORMAT_VERSION,
@@ -639,6 +683,21 @@ export function findRestoreOrphans(
     for (const name of readdirSync(secureDirDest).sort()) {
       if (!name.endsWith(".sealed")) continue;
       const rel = `${SECURE_STORE_PREFIX}${name}`;
+      if (!restoredEntries.has(rel)) orphans.push(rel);
+    }
+  }
+  // El censo de huérfanas censa también el directorio de
+  // la partición en el destino (ESC-P1 §5): una parte que
+  // el destino guarda y el respaldo no trae quedaría
+  // sellada con la DEK vieja al re-envolver la custodia,
+  // y la carga la adoptaría como huérfana resucitando una
+  // conversación que la restauración creía sustituir. Se
+  // nombra con la misma salida que las bases.
+  const convDirDest = path.join(dir, CONVERSATIONS_PREFIX);
+  if (existsSync(convDirDest)) {
+    for (const name of readdirSync(convDirDest).sort()) {
+      if (!isPartitionEntryName(name)) continue;
+      const rel = `${CONVERSATIONS_PREFIX}${name}`;
       if (!restoredEntries.has(rel)) orphans.push(rel);
     }
   }
