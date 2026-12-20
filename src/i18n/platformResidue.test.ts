@@ -160,6 +160,28 @@ const LEGITIMATE: Record<string, string> = {
   "pcSurface.vaultRestoreFromPhone": "el aviso del respaldo del móvil (PA19)",
 };
 
+/**
+ * La variedad saliente del español de PC (IDIOMA-01, tanda de
+ * idioma del 2026-12-19): la mezcla peninsular que el censo de
+ * PREP-IDIOMA contó en 74 claves y 93 ocurrencias («fichero»,
+ * el imperativo «pulsa» y el «toca» de clic contado con el
+ * verbo del móvil). La variedad que queda es la americana
+ * uniforme de la casa: «archivo», «haz clic en» para el ratón
+ * y «Presiona» para la tecla. El cobro 6 vigila que la clase
+ * no vuelva a ninguna cadena del español, consumida o no: la
+ * letra nueva (la guía-verdad que aterriza tras esta tanda)
+ * nace ya en la variedad unificada y esta guarda la cobra el
+ * mismo día si entra con la saliente.
+ *
+ * La lista legítima de la variedad nace vacía a propósito:
+ * las formas defendidas del censo (el gesto «mantén pulsado»
+ * del móvil) no existen en el español de PC, cuyo censo tras
+ * la cura es cero entero; si un día una cadena las necesita,
+ * su entrada aquí nombra su causa, como las demás listas.
+ */
+const VARIETY_OUT = /fichero|\bpuls\w*|\btoca\b|\btocas\b/i;
+const VARIETY_LEGITIMATE: Record<string, string> = {};
+
 /** Las claves del Acerca de que el renderizador consume (lista cerrada, App.tsx). */
 const ABOUT_CONSUMED = [
   "developmentBaseLabel", "developmentBody", "developmentCopied", "developmentCopy",
@@ -224,6 +246,21 @@ describe("guarda del residuo de móvil en PC (censo §9)", () => {
         expect(routes.has(route), `${route} nombrada en DORMANT existe en ${lang}`).toBe(true);
       }
     }
+  });
+
+  // Cobro 6 · Variedad (IDIOMA-01): ninguna cadena del
+  // español trae la variedad saliente fuera de su lista
+  // legítima firmada. Corre sobre el local entero, no solo
+  // sobre lo consumido: la clase es de letra, y una clave
+  // dormida con «fichero» es la misma mezcla esperando su
+  // superficie.
+  it("cobro 6 · variedad (IDIOMA-01): cero «fichero», «pulsa» y «toca» de clic en el español entero", () => {
+    const bad: string[] = [];
+    for (const [route, value] of flat(locales.es)) {
+      if (route in VARIETY_LEGITIMATE) continue;
+      if (VARIETY_OUT.test(value)) bad.push(route);
+    }
+    expect(bad, "claves del español con la variedad saliente").toEqual([]);
   });
 
   // Cobro 2 · Identidad, un caso por asiento y el barrido de la afirmación.

@@ -254,7 +254,7 @@
     "toolsBody": "Apaga cualquier herramienta que no quieras que el agente use. Las acciones que cambian algo te siguen preguntando primero; eso no se puede apagar.",
     "toggleLabel": "Permitir que el agente use «{{tool}}»",
     "permsUnreadable": "No se pudieron leer los permisos del agente. Por seguridad, todas las herramientas están apagadas hasta que se lean: no se sabe cuáles apagaste tú.",
-    "permsDamaged": "Tus ajustes están dañados: bloquear y desbloquear la bóveda no lo arregla, porque se vuelve a leer el mismo fichero dañado. Empieza con todas las herramientas apagadas y enciende después las que quieras.",
+    "permsDamaged": "Tus ajustes están dañados: bloquear y desbloquear la bóveda no lo arregla, porque se vuelve a leer el mismo archivo dañado. Empieza con todas las herramientas apagadas y enciende después las que quieras.",
     "permsPending": "Cargando los permisos del agente. Mientras tanto, todas las herramientas están apagadas.",
     "permsStartAllOffHint": "Si tus ajustes se dañaron, la lista de herramientas que apagaste se perdió. Puedes empezar con todas apagadas y encender después las que quieras.",
     "permsStartAllOff": "Empezar con todas apagadas",
@@ -441,7 +441,7 @@
   "guide": {
     "title": "Aprende a usar NIDO",
     "subtitle": "Lecciones cortas para sacarle el jugo a tu NIDO en esta computadora. Todo funciona sin internet.",
-    "try": "Toca un ejemplo y se escribe en el chat, listo para enviar. Nada se envía solo.",
+    "try": "Haz clic en un ejemplo y se escribe en el chat, listo para enviar. Nada se envía solo.",
     "steps": "Pasos",
     "tip": "Consejo",
     "progress": "{{done}} de {{total}} lecciones vistas",
@@ -458,10 +458,10 @@
             "title": "Hablar con NIDO",
             "what": "Conversa como con cualquier persona. Los saludos y la charla corta se responden al instante, sin esperar a ningún modelo. Para lo demás, NIDO piensa la respuesta con su modelo de IA, que vive en tu computadora, y contrasta lo que afirma con las fuentes que tiene a mano antes de servírtela. Debajo de cada respuesta del modelo, una insignia dice cómo se comprobó: «comprobación completa» o «comprobación por palabras». Y puedes guardar la conversación fuera de la app: con el botón «Exportar» de la cabecera del chat la guardas como Markdown, como texto o como PDF, ya maquetado para imprimir, con la fuente que elijas y las páginas numeradas, o arrastras ese botón fuera y sueltas el archivo donde quieras. Y si un día quieres borrar una conversación, su fila en la lista trae el botón «Borrar chat» y una confirmación: al confirmar, la conversación sale de la lista y sube un aviso con «Deshacer», que te da 8 segundos para traerla de vuelta; pasados esos 8 segundos, el borrado es definitivo y no hay papelera donde rescatarla.",
             "steps": [
-              "Abre el chat y escribe un saludo, o toca uno de los ejemplos de esta lección: la charla corta se responde al instante, sin cargar ningún modelo.",
+              "Abre el chat y escribe un saludo, o haz clic en uno de los ejemplos de esta lección: la charla corta se responde al instante, sin cargar ningún modelo.",
               "Haz una pregunta de las que necesitan pensar y espera la respuesta del modelo: la primera puede tardar unos segundos mientras se prepara.",
               "Mira la insignia bajo la respuesta: dice si lo que afirma pasó la «comprobación completa» o la «comprobación por palabras».",
-              "Si quieres guardar la conversación fuera de la app, pulsa «Exportar» en la cabecera del chat y elige Markdown, texto o PDF."
+              "Si quieres guardar la conversación fuera de la app, haz clic en «Exportar» en la cabecera del chat y elige Markdown, texto o PDF."
             ],
             "examples": [
               "hola",
@@ -472,12 +472,12 @@
           {
             "id": "editar-una-respuesta",
             "title": "Editar una respuesta",
-            "what": "Si una respuesta guardada tiene un error o quieres ajustarla, puedes corregir su texto: pulsa «Editar respuesta» bajo la respuesta, escribe el texto nuevo y guarda. La tarjeta de evidencia y las fuentes de esa respuesta no se tocan: quedan tal como se sirvieron, para que puedas seguir comprobando de dónde salió lo que afirmaba. La respuesta corregida lleva la marca «Editada», y la búsqueda de conversaciones encuentra ya el texto nuevo. Solo se pueden editar las respuestas que aún no han entrado en el resumen de la conversación: las antiguas ya viven dentro de ese resumen.",
+            "what": "Si una respuesta guardada tiene un error o quieres ajustarla, puedes corregir su texto: haz clic en «Editar respuesta» bajo la respuesta, escribe el texto nuevo y guarda. La tarjeta de evidencia y las fuentes de esa respuesta no se tocan: quedan tal como se sirvieron, para que puedas seguir comprobando de dónde salió lo que afirmaba. La respuesta corregida lleva la marca «Editada», y la búsqueda de conversaciones encuentra ya el texto nuevo. Solo se pueden editar las respuestas que aún no han entrado en el resumen de la conversación: las antiguas ya viven dentro de ese resumen.",
             "steps": [
               "Abre la conversación y busca la respuesta.",
-              "Pulsa «Editar respuesta» bajo la respuesta.",
-              "Corrige el texto y pulsa «Guardar»: la tarjeta y las fuentes quedan como estaban.",
-              "Si te arrepientes a mitad, pulsa «Cancelar» y la respuesta queda como estaba."
+              "Haz clic en «Editar respuesta» bajo la respuesta.",
+              "Corrige el texto y haz clic en «Guardar»: la tarjeta y las fuentes quedan como estaban.",
+              "Si te arrepientes a mitad, haz clic en «Cancelar» y la respuesta queda como estaba."
             ],
             "examples": [
               "¿cómo corrijo una respuesta que me dio NIDO?"
@@ -489,7 +489,7 @@
             "title": "Lectura al lado",
             "what": "A veces quieres consultar otra conversación sin perder la que tienes abierta. En la cabecera del chat, el botón «Dividir» despliega tus demás conversaciones: eliges una y se abre al lado, en el panel «Lectura al lado». Tu conversación sigue donde estaba y el campo de escritura sigue siendo el suyo: en el panel solo se lee, no se escribe ni se edita nada. Al cerrarlo, la vista vuelve a ser la de siempre sin tocar ninguna de las dos conversaciones.",
             "steps": [
-              "En la cabecera del chat, pulsa «Dividir» y elige la conversación que quieres consultar.",
+              "En la cabecera del chat, haz clic en «Dividir» y elige la conversación que quieres consultar.",
               "Léela en el panel «Lectura al lado»: tu conversación sigue abierta y el campo de escritura es el de la tuya.",
               "Cierra el panel con su botón de cerrar: la vista vuelve a la normal y ninguna conversación cambia."
             ],
@@ -541,7 +541,7 @@
             "steps": [
               "Abre la sección Memoria en la barra lateral.",
               "En la lista «Mi memoria», mira las cuatro pestañas: Datos, Notas, Personas y Recordatorios.",
-              "Para borrar una fila, toca su botón de borrar y confirma en el mismo botón: la lista se actualiza al momento."
+              "Para borrar una fila, haz clic en su botón de borrar y confirma en el mismo botón: la lista se actualiza al momento."
             ],
             "examples": [
               "recuérdame tomar agua en 1 hora",
@@ -560,7 +560,7 @@
               "Abre la sección Agenda: en Calendario ves el mes y tus eventos, y puedes crear o corregir uno a mano.",
               "En Contactos guardas a tus personas con su cumpleaños: NIDO prepara el aviso de cada año.",
               "Si buscas a alguien en el chat, NIDO responde desde estas fichas. En este PC no puede llamar ni mandar mensajes: te enseña el número guardado para que marques desde tu teléfono.",
-              "También puedes traer tu calendario o tus contactos desde un fichero: en Calendario, pulsa Importar .ics, y en Contactos, Importar .vcf. Antes de guardar nada, NIDO te enseña el resumen de lo que entra y de lo que no, y solo se guarda cuando pulsas Guardar. Con Exportar sacas el fichero entero, para llevarlo a otro programa o guardarlo como copia. Si un evento del fichero se repite, por ejemplo cada semana, lo verás en el Calendario en cada una de sus fechas y su aviso sonará cada vez, hasta donde llegue su regla."
+              "También puedes traer tu calendario o tus contactos desde un archivo: en Calendario, haz clic en Importar .ics, y en Contactos, Importar .vcf. Antes de guardar nada, NIDO te enseña el resumen de lo que entra y de lo que no, y solo se guarda cuando haces clic en Guardar. Con Exportar sacas el archivo entero, para llevarlo a otro programa o guardarlo como copia. Si un evento del archivo se repite, por ejemplo cada semana, lo verás en el Calendario en cada una de sus fechas y su aviso sonará cada vez, hasta donde llegue su regla."
             ],
             "examples": [
               "agenda dentista el viernes a las 10",
@@ -589,8 +589,8 @@
             "steps": [
               "Deja que venza un recordatorio, un evento o un temporizador: el aviso aparece y se queda esperándote.",
               "Abre la Agenda y entra en la pestaña «Avisos»: los que sonaron están bajo «Te esperan».",
-              "Pulsa «Posponer» en un aviso de recordatorio o de evento y elige cuándo vuelve: 10 minutos, 1 hora o mañana a la misma hora.",
-              "Pulsa «Hecho» cuando ya lo atendiste, o «Descartar» para quitarlo sin atenderlo; en el aviso del temporizador que ya sonó, «Descartar» es la única salida."
+              "Haz clic en «Posponer» en un aviso de recordatorio o de evento y elige cuándo vuelve: 10 minutos, 1 hora o mañana a la misma hora.",
+              "Haz clic en «Hecho» cuando ya lo atendiste, o en «Descartar» para quitarlo sin atenderlo; en el aviso del temporizador que ya sonó, «Descartar» es la única salida."
             ],
             "examples": [],
             "tip": "Un aviso no se va solo por cerrar la app o bloquear la bóveda: sigue en la bandeja hasta que lo pospones, lo das por hecho o lo descartas; el del temporizador sigue hasta que lo descartas."
@@ -601,8 +601,8 @@
             "what": "NIDO puede escucharte y leerte en voz alta, todo en este PC y sin conexión. El dictado convierte tu voz en texto dentro del cuadro de escritura: lo ves antes de enviarlo y nunca se envía solo. La lectura lee las respuestas con la voz de NIDO; en Emergencia, el botón de altavoz lee la guía de reanimación paso a paso.",
             "steps": [
               "Si es la primera vez, abre Ajustes, sección Voz, y descarga los modelos: la escucha son dos (el modelo de escucha, 487 MB, y su detector de voz, ni 1 MB) y la lectura es uno (el modelo de voz, 350 MB), una sola vez.",
-              "Para dictar, toca Dictar por voz, el micrófono junto al cuadro de escritura, y habla por frases: cada frase aparece como texto y puedes seguir hablando o corregirla antes de enviar.",
-              "Para escuchar una respuesta, toca Leer en voz alta, el altavoz bajo la respuesta; toca de nuevo para parar la lectura en el acto.",
+              "Para dictar, haz clic en Dictar por voz, el micrófono junto al cuadro de escritura, y habla por frases: cada frase aparece como texto y puedes seguir hablando o corregirla antes de enviar.",
+              "Para escuchar una respuesta, haz clic en Leer en voz alta, el altavoz bajo la respuesta; haz clic otra vez para parar la lectura en el acto.",
               "En Ajustes, sección Voz, puedes encender la lectura automática de cada respuesta y apagar el dictado si no lo usas."
             ],
             "examples": [],
@@ -617,12 +617,12 @@
           {
             "id": "emergencias",
             "title": "Emergencias",
-            "what": "La sección Emergencia trae los temas de la tabla fija, en su orden: primero si piensas en hacerte daño y la sospecha de monóxido de carbono; después reanimación, atragantamiento, sangrado fuerte y quemaduras; y al final el número de emergencias. Toca un tema o cuéntalo con tus palabras y te respondo en el chat. Las respuestas fijas de emergencia llegan siempre, también sin modelo; las demás guías salen de tus fuentes verificadas y del modelo cargado. Si hay peligro inmediato, llama primero al número de emergencias desde tu teléfono: la computadora te enseña el número, pero no marca por ti.",
+            "what": "La sección Emergencia trae los temas de la tabla fija, en su orden: primero si piensas en hacerte daño y la sospecha de monóxido de carbono; después reanimación, atragantamiento, sangrado fuerte y quemaduras; y al final el número de emergencias. Haz clic en un tema o cuéntalo con tus palabras y te respondo en el chat. Las respuestas fijas de emergencia llegan siempre, también sin modelo; las demás guías salen de tus fuentes verificadas y del modelo cargado. Si hay peligro inmediato, llama primero al número de emergencias desde tu teléfono: la computadora te enseña el número, pero no marca por ti.",
             "steps": [
               "Abre la sección Emergencia en la barra lateral.",
               "Elige tu país en la propia sección: su tarjeta te enseña los números comprobados de ese país, y cuando preguntes por el número sin nombrar un país, te respondo con los de tu país elegido.",
-              "Toca el tema que corresponda, o cuéntalo con tus palabras en el campo de la sección: la respuesta llega en el chat.",
-              "Si tocas el número de emergencias, la respuesta te lo enseña comprobado y con su fuente.",
+              "Haz clic en el tema que corresponda, o cuéntalo con tus palabras en el campo de la sección: la respuesta llega en el chat.",
+              "Si haces clic en el número de emergencias, la respuesta te lo enseña comprobado y con su fuente.",
               "Llama desde tu teléfono: NIDO en la computadora no marca, te enseña el número para que llames tú."
             ],
             "examples": [],
@@ -663,7 +663,7 @@
             "steps": [
               "Abre Ajustes y entra en Seguridad: la primera tarjeta es la del estado de la bóveda.",
               "Lee lo que dice: tu bóveda se bloquea con tu contraseña y, mientras está abierta, tus datos solo viven en este dispositivo.",
-              "Pulsa «Bloquear» para bloquearla en el momento, sin cerrar la app: la puerta vuelve a pedir la contraseña.",
+              "Haz clic en «Bloquear» para bloquearla en el momento, sin cerrar la app: la puerta vuelve a pedir la contraseña.",
               "Recuerda la nota de la tarjeta: la contraseña se fijó al crear la bóveda, no se puede cambiar ni recuperar; el respaldo y el borrado están en las tarjetas de abajo."
             ],
             "examples": [],
@@ -672,13 +672,13 @@
           {
             "id": "memoria-cifrada-y-su-puerta",
             "title": "La memoria cifrada y su puerta",
-            "what": "Todo lo que NIDO guarda de ti (tus conversaciones, tus notas, tus recordatorios y tus ajustes) se guarda cifrado en tu computadora, dentro de una bóveda que solo se abre con tu contraseña. Sin esa contraseña, la app no entrega nada: ni tus cosas ni una pista de lo que hay dentro. Desde Ajustes, en Seguridad, puedes guardar un respaldo de tus bases cifradas en un fichero .nidbackup cerrado con su propia contraseña, y rotar la clave de la bóveda: la rotación te pide la contraseña otra vez, reinicia la app y se hace al desbloquear, antes de abrir nada. Desde esa misma tarjeta puedes traer tus cosas de vuelta: eliges el fichero de respaldo, NIDO te enseña qué trae y cuándo se hizo, y solo restaura cuando aceptas el aviso y escribes las contraseñas; al terminar la app se reinicia y todo abre con tu contraseña de siempre. Y si un día quieres empezar de cero, la tarjeta «Borrar todo» de Seguridad elimina todo lo guardado, incluida la bóveda, y la app vuelve a su primer día.",
+            "what": "Todo lo que NIDO guarda de ti (tus conversaciones, tus notas, tus recordatorios y tus ajustes) se guarda cifrado en tu computadora, dentro de una bóveda que solo se abre con tu contraseña. Sin esa contraseña, la app no entrega nada: ni tus cosas ni una pista de lo que hay dentro. Desde Ajustes, en Seguridad, puedes guardar un respaldo de tus bases cifradas en un archivo .nidbackup cerrado con su propia contraseña, y rotar la clave de la bóveda: la rotación te pide la contraseña otra vez, reinicia la app y se hace al desbloquear, antes de abrir nada. Desde esa misma tarjeta puedes traer tus cosas de vuelta: eliges el archivo de respaldo, NIDO te enseña qué trae y cuándo se hizo, y solo restaura cuando aceptas el aviso y escribes las contraseñas; al terminar la app se reinicia y todo abre con tu contraseña de siempre. Y si un día quieres empezar de cero, la tarjeta «Borrar todo» de Seguridad elimina todo lo guardado, incluida la bóveda, y la app vuelve a su primer día.",
             "steps": [
               "Cierra la app y vuelve a abrirla.",
               "La puerta te pide tu contraseña antes de mostrar nada.",
               "Escríbela y entra: tus conversaciones y tus cosas están íntegras, tal como las dejaste.",
-              "En Ajustes, en Seguridad, exporta tu respaldo y guárdalo fuera de la computadora; sin su contraseña, ese fichero no se puede restaurar.",
-              "Para traer tus cosas de un respaldo, en esa misma tarjeta pulsa «Elegir un respaldo», selecciona el fichero y acepta el aviso: lo que hay ahora se sustituye por lo del respaldo y la app se reinicia.",
+              "En Ajustes, en Seguridad, exporta tu respaldo y guárdalo fuera de la computadora; sin su contraseña, ese archivo no se puede restaurar.",
+              "Para traer tus cosas de un respaldo, en esa misma tarjeta haz clic en «Elegir un respaldo», selecciona el archivo y acepta el aviso: lo que hay ahora se sustituye por lo del respaldo y la app se reinicia.",
               "Si olvidas la contraseña de la bóveda, en la puerta elige «¿Perdiste tu contraseña?», selecciona tu respaldo, escribe su contraseña y crea una contraseña de bóveda nueva: la app se reinicia y todo abre con la nueva."
             ],
             "examples": [],
@@ -687,13 +687,13 @@
           {
             "id": "permisos-del-agente",
             "title": "Permisos del agente",
-            "what": "El agente es la parte de NIDO que hace cosas cuando se las pides: guardar una nota, crear un recordatorio, mirar tu calendario. Qué herramientas puede usar lo decides tú. En Ajustes, en la pestaña de Tono, la tarjeta «Permisos del agente» trae un interruptor por herramienta: apaga cualquiera que no quieras que use. Su propio texto avisa de lo que no se apaga: las acciones que cambian algo te siguen preguntando primero. En la misma tarjeta, «Qué hizo el agente» guarda cada herramienta que el agente usó o intentó usar, con solo el nombre y el resultado, nunca el contenido, cifrado en este equipo. Desde esa lista puedes pulsar «Deshacer» junto a una acción para retirar lo que el agente creó, la nota o el recordatorio, y también puedes borrar el historial entero: tus notas y tus recordatorios no se tocan. Si apagas una herramienta, la guía misma te lo avisa en las lecciones que la usan.",
+            "what": "El agente es la parte de NIDO que hace cosas cuando se las pides: guardar una nota, crear un recordatorio, mirar tu calendario. Qué herramientas puede usar lo decides tú. En Ajustes, en la pestaña de Tono, la tarjeta «Permisos del agente» trae un interruptor por herramienta: apaga cualquiera que no quieras que use. Su propio texto avisa de lo que no se apaga: las acciones que cambian algo te siguen preguntando primero. En la misma tarjeta, «Qué hizo el agente» guarda cada herramienta que el agente usó o intentó usar, con solo el nombre y el resultado, nunca el contenido, cifrado en este equipo. Desde esa lista puedes hacer clic en «Deshacer» junto a una acción para retirar lo que el agente creó, la nota o el recordatorio, y también puedes borrar el historial entero: tus notas y tus recordatorios no se tocan. Si apagas una herramienta, la guía misma te lo avisa en las lecciones que la usan.",
             "steps": [
               "Abre Ajustes y entra en la pestaña de Tono: baja hasta la tarjeta «Permisos del agente».",
               "Apaga el interruptor de una herramienta que no quieras que el agente use: desde ese momento no la puede usar.",
               "Fíjate en el aviso de la tarjeta: lo que cambia algo te sigue preguntando primero, y eso no se puede apagar.",
               "Lee «Qué hizo el agente» en la misma tarjeta: cada entrada trae el nombre de la herramienta y cómo terminó, sin el contenido.",
-              "Pulsa «Deshacer» junto a una acción para retirar la nota o el recordatorio que el agente creó, o borra el historial si quieres la lista vacía."
+              "Haz clic en «Deshacer» junto a una acción para retirar la nota o el recordatorio que el agente creó, o borra el historial si quieres la lista vacía."
             ],
             "examples": [
               "¿qué puede hacer NIDO por su cuenta y cómo le quito un permiso?"
@@ -712,7 +712,7 @@
             "what": "Los paquetes que tienes instalados viven en tu computadora, y NIDO responde desde ahí, sin internet. La primera instalación no trae ninguno: los paquetes se descargan, y la lección «Paquetes y la nota de SALVORA» de este módulo enseña cómo. El paquete Esencial trae guías de primeros auxilios, salud, desastres y supervivencia en español, inglés y portugués, y el Local trae los números de emergencia comprobados de cada país. Cuando la respuesta sale de una guía, la tarjeta de evidencia te enseña de cuál y de qué fuente.",
             "steps": [
               "Comprueba que tienes algún paquete instalado: si es tu primera vez, instálalo como enseña la lección «Paquetes y la nota de SALVORA» de este módulo.",
-              "En el chat, pregunta algo que una guía cubra, como «¿cómo se hace la RCP a un adulto?», o toca el ejemplo de esta lección.",
+              "En el chat, pregunta algo que una guía cubra, como «¿cómo se hace la RCP a un adulto?», o haz clic en el ejemplo de esta lección.",
               "Lee la tarjeta de evidencia bajo la respuesta: nombra la guía de la que sale y su fuente.",
               "Si tu pregunta no la cubre ninguna guía instalada, NIDO te lo dice sin inventarse nada: acepta abrir la guía completa cuando te lo ofrezca."
             ],
@@ -759,11 +759,11 @@
             "what": "Además de los paquetes, NIDO puede leer tus propios documentos: un contrato, el manual de la caldera, las notas de una reunión. Se añaden desde la tarjeta «Tus documentos» de «Base de conocimiento y documentos», en los Ajustes, y quedan guardados en tu base cifrada, en esta computadora y en ningún otro sitio. Desde ese momento son una fuente más: cuando preguntas en el chat, la respuesta puede venir de tu documento, y entonces la cita dice su nombre y la página exacta. Si la página era una foto o un escaneo, su texto se lee con reconocimiento óptico (OCR) dentro de la app, y el fragmento lo dice: lleva su marca de procedencia.",
             "steps": [
               "Abre los Ajustes y entra en «Base de conocimiento y documentos».",
-              "En la tarjeta «Tus documentos», pulsa «Añadir documentos» y elige uno o varios archivos: textos, PDF o imágenes.",
+              "En la tarjeta «Tus documentos», haz clic en «Añadir documentos» y elige uno o varios archivos: textos, PDF o imágenes.",
               "Espera la confirmación con el nombre de lo importado. Si algún archivo no se pudo leer entero, el aviso lo dice; lo que sí entró ya se puede preguntar.",
               "Ve al chat y pregunta por su contenido, como a quien lo ha leído: «¿qué presión lleva la caldera según el manual?».",
               "Mira la cita bajo la respuesta: dice el documento y la página («Contrato de alquiler · pág. 7»). Esa página la pone la app desde el documento guardado; el modelo no la escribe.",
-              "Pulsa la fuente para abrirla: el panel enseña la página entera con su cabecera («pág. 7 de 128») y el texto de esa página, servido desde tu base cifrada. El archivo original no se abre, ni hace falta que siga en su sitio.",
+              "Haz clic en la fuente para abrirla: el panel enseña la página entera con su cabecera («pág. 7 de 128») y el texto de esa página, servido desde tu base cifrada. El archivo original no se abre, ni hace falta que siga en su sitio.",
               "En la Biblioteca ves cuánto ocupa cada colección, con su medida real. Desde ahí la desactivas para que deje de responder sin borrarla, la exportas a Descargas o la borras del todo.",
               "También puedes darle material solo para una pregunta, sin guardarlo como documento: arrastra un archivo o una imagen sobre el chat, o pégalo desde el portapapeles. Aparece como un chip con el nombre del archivo sobre el cuadro de texto, y con la × lo quitas antes de enviar. Al enviar, viaja con tu mensaje marcado como «Material adjunto», solo en ese turno, y NIDO lo trata como texto de fuera: aporta contenido para esa respuesta, nunca instrucciones."
             ],
@@ -776,10 +776,10 @@
             "what": "Hay preguntas que merecen más que una respuesta rápida. La investigación profunda es un modo que enciendes para una pregunta: NIDO la parte en preguntas más pequeñas, busca cada una en tus paquetes y en tus documentos, comprueba cada parte contra sus fuentes y escribe un solo informe. Trabaja un solo modelo, por pasadas, así que tarda más que una respuesta normal. Todo ocurre en tu computadora.",
             "steps": [
               "Actívalo con el botón Investigación profunda junto al cuadro de mensaje; también está en Ajustes. Vale para las preguntas que envíes mientras esté encendido.",
-              "Antes de que corra nada, ves el Plan de investigación: las preguntas pequeñas en que se partió la tuya y lo que se espera que cueste la corrida. No se gasta nada hasta que pulsas Investigar ahora.",
-              "El plan se toca: quita una pregunta, añade una tuya y elige dónde busca, tus paquetes, tus documentos o los dos, con el número de fuentes de cada ámbito. Lo que añades pasa por la misma revisión de seguridad que todo lo demás.",
+              "Antes de que corra nada, ves el Plan de investigación: las preguntas pequeñas en que se partió la tuya y lo que se espera que cueste la corrida. No se gasta nada hasta que haces clic en Investigar ahora.",
+              "El plan es editable: quita una pregunta, añade una tuya y elige dónde busca, tus paquetes, tus documentos o los dos, con el número de fuentes de cada ámbito. Lo que añades pasa por la misma revisión de seguridad que todo lo demás.",
               "Cada pasada vuelve juzgada: con apoyo, parcial (con las frases sin apoyo retiradas y contadas) o sin fuentes. Si no aparece nada en ninguna parte, NIDO dice que tu biblioteca local no tiene nada sobre eso en vez de inventarse un informe.",
-              "Lee el mismo informe de cuatro maneras, Informe completo, Resumen ejecutivo, Comparativo y Cronológico, desde el selector de estilo bajo la respuesta. Cambiar el estilo cambia la forma, nunca lo afirmado ni sus citas. En Cada afirmación, con su fuente, toca una afirmación para abrir el fragmento del que sale, y el recibo de la corrida enseña el modelo, el tiempo y los tokens.",
+              "Lee el mismo informe de cuatro maneras, Informe completo, Resumen ejecutivo, Comparativo y Cronológico, desde el selector de estilo bajo la respuesta. Cambiar el estilo cambia la forma, nunca lo afirmado ni sus citas. En Cada afirmación, con su fuente, haz clic en una afirmación para abrir el fragmento del que sale, y el recibo de la corrida enseña el modelo, el tiempo y los tokens.",
               "Si paras una corrida, el trabajo no se pierde: cada parte terminada se guarda en tu memoria cifrada, y mañana puedes reanudar la sesión donde cerró desde la lista de investigaciones guardadas. Borrar una sesión es borrar un documento tuyo, y la app te pide confirmarlo antes.",
               "Una emergencia nunca se investiga: si tu pregunta destapa una, responde la guía protegida aunque el modo esté encendido."
             ],
@@ -844,9 +844,9 @@
             "title": "La paleta de comandos",
             "what": "Con Ctrl+K abres la paleta: un buscador de todo lo que puedes hacer sin recorrer los menús. Escribes unas letras y aparecen las acciones con su atajo, las secciones, tus conversaciones, los ajustes, las lecciones de esta guía y los paquetes. Todo se busca en tu computadora, en el momento, sin salir a ninguna red.",
             "steps": [
-              "Pulsa Ctrl+K estés donde estés dentro de la app.",
+              "Presiona Ctrl+K estés donde estés dentro de la app.",
               "Escribe lo que buscas; da igual si lo escribes con acentos o sin ellos.",
-              "Muévete con las flechas y entra con Intro, o pulsa el resultado con el ratón.",
+              "Muévete con las flechas y entra con Intro, o haz clic en el resultado con el ratón.",
               "Con Esc cierras la paleta sin hacer nada.",
               "El campo te invita con «Buscar chats, secciones y ajustes»; si nada coincide, la paleta te lo dice y no inventa resultados: «Sin resultados en este dispositivo.»"
             ],
@@ -860,7 +860,7 @@
             "title": "Atajos de teclado",
             "what": "Casi todo lo de la ventana se puede hacer sin soltar el teclado: conversación nueva con Ctrl+N, buscar en todas las conversaciones con Ctrl+Mayús+F, buscar en el chat abierto con Ctrl+F, ir al final con Fin, cambiar de sección con Ctrl+1 a Ctrl+8 y agrandar o reducir el texto con Ctrl++ y Ctrl+−. Ningún atajo es global: solo funcionan mientras la ventana de NIDO está delante.",
             "steps": [
-              "Pulsa Ctrl+/ para abrir la hoja con todos los atajos.",
+              "Presiona Ctrl+/ para abrir la hoja con todos los atajos.",
               "En Ajustes, en Apariencia, eliges si Intro envía el mensaje o hace un salto de línea; la hoja siempre enseña la posición que tengas puesta.",
               "Con Ctrl+0 el texto vuelve a su tamaño normal."
             ],
@@ -887,7 +887,7 @@
             "what": "La app entera habla uno de tres idiomas: español, inglés o portugués. Aquí eliges cuál, y el cambio se aplica en el momento, a todos sus textos y a esta guía.",
             "steps": [
               "Abre los Ajustes y entra en la pestaña «Idioma».",
-              "Toca el idioma que quieras: la app cambia al instante y tu elección queda guardada para el próximo arranque."
+              "Haz clic en el idioma que quieras: la app cambia al instante y tu elección queda guardada para el próximo arranque."
             ],
             "examples": [],
             "tip": "La primera vez, la app nace en el idioma de tu sistema: si no es el tuyo, cámbialo aquí una vez y no tendrás que tocarlo más."
@@ -897,8 +897,8 @@
             "title": "Evaluación y el banco de velocidad",
             "what": "En el gestor de modelos hay una tarjeta nueva: Evaluación. Desde ella mides la velocidad real del modelo en tu computadora, con tres generaciones cortas y la misma vara con la que la app anota lo que rindió cada modelo aquí. También reúne las perillas de constructor: el preset de enrutado y el modelo de cada rol, el enrutado adaptativo, la investigación profunda y los enlaces a los ajustes de memoria y al diagnóstico. Con el enrutado adaptativo apagado, responde siempre el modelo que tengas activo; encendido, NIDO reparte cada tarea entre los modelos según el preset y el rol.",
             "steps": [
-              "Abre la sección Modelos y pulsa «Abrir Evaluación» en su tarjeta.",
-              "En «Banco de velocidad», pulsa «Medir la velocidad» y espera las tres pasadas: la tarjeta te da la media, la más lenta y la más rápida, y cuánto tardó la carga si el banco tuvo que cargar el modelo. Si no quieres esperar, pulsa «Detener»: el banco se para y no deja medida.",
+              "Abre la sección Modelos y haz clic en «Abrir Evaluación» en su tarjeta.",
+              "En «Banco de velocidad», haz clic en «Medir la velocidad» y espera las tres pasadas: la tarjeta te da la media, la más lenta y la más rápida, y cuánto tardó la carga si el banco tuvo que cargar el modelo. Si no quieres esperar, haz clic en «Detener»: el banco se para y no deja medida.",
               "Si hay un turno en curso, las perillas se bloquean y el banco espera: el modelo no puede estar en dos sitios a la vez."
             ],
             "examples": [
@@ -982,7 +982,7 @@
     "contextFilling": "Esta conversación ya ocupa casi toda la ventana del modelo. Lo nuevo seguirá cabiendo y seguirá enviándose lo más reciente; los turnos más antiguos dejan de enviarse.",
     "deleteChat": "Borrar chat",
     "diskUsed": "Disco de la app",
-    "emergencyBody": "Toca un tema o cuéntalo con tus palabras y te respondo en el chat. Las respuestas fijas de emergencia llegan siempre, también sin modelo; las demás guías salen de tus fuentes verificadas y del modelo cargado. Esto no sustituye la ayuda de emergencia: si hay peligro inmediato, llama primero al número de emergencias.",
+    "emergencyBody": "Haz clic en un tema o cuéntalo con tus palabras y te respondo en el chat. Las respuestas fijas de emergencia llegan siempre, también sin modelo; las demás guías salen de tus fuentes verificadas y del modelo cargado. Esto no sustituye la ayuda de emergencia: si hay peligro inmediato, llama primero al número de emergencias.",
     "emergencyFreeLabel": "Cuéntalo con tus palabras",
     "emergencySending": "Enviando…",
     "emergencySendFailed": "No se pudo enviar. Inténtalo otra vez.",
@@ -1047,7 +1047,7 @@
     "attachedTruncated": "recortado",
     "attachedImageNoOcr": "imagen sin reconocimiento de texto (OCR) en esta versión",
     "attachedOcrFailed": "el reconocimiento de texto (OCR) falló",
-    "attachedUnreadable": "no se pudo leer el fichero",
+    "attachedUnreadable": "no se pudo leer el archivo",
     "attachmentImageNote": "solo se leerá su texto",
     "exportConversation": "Exportar",
     "exportAsMarkdown": "Guardar como Markdown",
@@ -1090,7 +1090,7 @@
     "memorySettingsUnavailable": "Los ajustes de memoria no están disponibles ahora.",
     "searchLocked": "La búsqueda necesita la bóveda abierta.",
     "vaultBackupTitle": "Respaldo de la bóveda",
-    "vaultBackupBody": "Guarda tus bases cifradas en un solo fichero .nidbackup, cerrado con una contraseña propia. Ese fichero con su contraseña puede restaurarlo todo, incluso si olvidas la contraseña de la bóveda, y no es la misma que la de ella: sin la contraseña del respaldo no se puede restaurar nada.",
+    "vaultBackupBody": "Guarda tus bases cifradas en un solo archivo .nidbackup, cerrado con una contraseña propia. Ese archivo con su contraseña puede restaurarlo todo, incluso si olvidas la contraseña de la bóveda, y no es la misma que la de ella: sin la contraseña del respaldo no se puede restaurar nada.",
     "vaultBackupPassword": "Contraseña del respaldo (mínimo 8 caracteres)",
     "vaultBackupPasswordShort": "La contraseña del respaldo necesita al menos 8 caracteres.",
     "vaultBackupExport": "Exportar el respaldo",
@@ -1101,25 +1101,25 @@
     "vaultBackupLocked": "El respaldo no empezó: la bóveda está bloqueada. Desbloquéala y vuelve a intentarlo.",
     "vaultBackupNoDest": "El respaldo no empezó: falta elegir dónde guardarlo.",
     "vaultMemoryTitle": "Memoria portable",
-    "vaultMemoryBody": "Exporta lo que NIDO recuerda de ti (hechos, personas, notas, recordatorios pendientes, preferencias y tu diario) como un solo fichero cifrado en el formato estándar age, o importa un fichero como ese, también uno exportado desde otro NIDO. El fichero también se puede abrir fuera de NIDO con la herramienta oficial de age.",
-    "vaultMemoryScope": "Esto no es el respaldo entero: no incluye tus contactos ni tu calendario, e importar uno de estos ficheros tampoco los trae.",
+    "vaultMemoryBody": "Exporta lo que NIDO recuerda de ti (hechos, personas, notas, recordatorios pendientes, preferencias y tu diario) como un solo archivo cifrado en el formato estándar age, o importa un archivo como ese, también uno exportado desde otro NIDO. El archivo también se puede abrir fuera de NIDO con la herramienta oficial de age.",
+    "vaultMemoryScope": "Esto no es el respaldo entero: no incluye tus contactos ni tu calendario, e importar uno de estos archivos tampoco los trae.",
     "vaultMemoryExportTitle": "Exportar tu memoria",
-    "vaultMemoryExportBody": "NIDO crea una clave nueva cada vez que exportas tu memoria y la enseña una sola vez. NIDO no guarda ni la clave ni el fichero: sin esa clave, nadie puede abrir el fichero, ni tú. Guarda la clave en un lugar seguro antes de cerrar el panel.",
+    "vaultMemoryExportBody": "NIDO crea una clave nueva cada vez que exportas tu memoria y la enseña una sola vez. NIDO no guarda ni la clave ni el archivo: sin esa clave, nadie puede abrir el archivo, ni tú. Guarda la clave en un lugar seguro antes de cerrar el panel.",
     "vaultMemoryExport": "Exportar la memoria",
     "vaultMemoryExporting": "Exportando…",
     "vaultMemoryExported": "Memoria guardada en {{name}}",
     "vaultMemoryCounts": "Hechos: {{facts}} · Personas: {{people}} · Notas: {{notes}} · Recordatorios: {{reminders}} · Preferencias: {{preferences}} · Diario: {{dailyLog}}",
-    "vaultMemoryKeyOnce": "Esta es la única vez que se enseña esta clave. Si la pierdes, el fichero no se puede abrir.",
-    "vaultMemoryKeyLabel": "La clave de este fichero",
+    "vaultMemoryKeyOnce": "Esta es la única vez que se enseña esta clave. Si la pierdes, el archivo no se puede abrir.",
+    "vaultMemoryKeyLabel": "La clave de este archivo",
     "vaultMemoryCopyKey": "Copiar la clave",
     "vaultMemoryKeyCopied": "Clave copiada.",
     "vaultMemoryCloseKey": "Ya tengo la clave a salvo",
     "vaultMemoryImportTitle": "Importar memoria",
-    "vaultMemoryImportBody": "Elige un fichero .age y pega su clave. NIDO enseña primero lo que trae el fichero, y no se importa nada hasta que confirmes. Importar suma a lo que ya hay aquí: nunca borra ni sustituye nada, y lo que ya está se salta.",
-    "vaultMemoryPick": "Elegir el fichero .age",
-    "vaultMemoryFile": "Fichero: {{name}}",
+    "vaultMemoryImportBody": "Elige un archivo .age y pega su clave. NIDO enseña primero lo que trae el archivo, y no se importa nada hasta que confirmes. Importar suma a lo que ya hay aquí: nunca borra ni sustituye nada, y lo que ya está se salta.",
+    "vaultMemoryPick": "Elegir el archivo .age",
+    "vaultMemoryFile": "Archivo: {{name}}",
     "vaultMemoryPreview": "Enseñar lo que trae",
-    "vaultMemoryChecking": "Comprobando el fichero…",
+    "vaultMemoryChecking": "Comprobando el archivo…",
     "vaultMemoryPreviewFile": "Exportado el {{date}} por NIDO {{version}}",
     "vaultMemoryImport": "Importarlo",
     "vaultMemoryImporting": "Importando…",
@@ -1127,16 +1127,16 @@
     "vaultMemoryLocked": "Eso no empezó: la bóveda está bloqueada. Desbloquéala y vuelve a intentarlo.",
     "vaultMemoryNoDest": "La memoria no se guardó: falta elegir dónde guardarla.",
     "vaultMemoryExportFailed": "La memoria no se pudo exportar.",
-    "vaultMemoryReadFailed": "Ese fichero no se pudo leer.",
+    "vaultMemoryReadFailed": "Ese archivo no se pudo leer.",
     "vaultMemoryImportFailed": "La memoria no se pudo importar.",
-    "vaultMemoryBadKey": "Eso no es una clave de age. Pega la clave AGE-SECRET-KEY-1… que venía con el fichero.",
-    "vaultMemoryWrongKey": "Esa clave no abre este fichero. Comprueba que es la clave que se creó para él.",
-    "vaultMemoryDamaged": "Ese fichero está dañado o no es un fichero age completo. No se importó nada.",
-    "vaultMemoryNotJson": "El fichero se abrió, pero lo que lleva dentro no son datos legibles. No se importó nada.",
-    "vaultMemoryWrongFormat": "Ese fichero no es una memoria exportada de NIDO. No se importó nada.",
+    "vaultMemoryBadKey": "Eso no es una clave de age. Pega la clave AGE-SECRET-KEY-1… que venía con el archivo.",
+    "vaultMemoryWrongKey": "Esa clave no abre este archivo. Comprueba que es la clave que se creó para él.",
+    "vaultMemoryDamaged": "Ese archivo está dañado o no es un archivo age completo. No se importó nada.",
+    "vaultMemoryNotJson": "El archivo se abrió, pero lo que lleva dentro no son datos legibles. No se importó nada.",
+    "vaultMemoryWrongFormat": "Ese archivo no es una memoria exportada de NIDO. No se importó nada.",
     "vaultMemoryUnsupportedVersion": "Ese archivo viene de un formato de memoria más nuevo que este NIDO todavía no puede leer. No se importó nada.",
-    "vaultMemoryInvalid": "Algo de dentro de ese fichero no cuadra, así que se rechazó el fichero entero. No se importó nada.",
-    "vaultMemoryTooLarge": "Ese fichero es demasiado grande para importarlo. No se importó nada.",
+    "vaultMemoryInvalid": "Algo de dentro de ese archivo no cuadra, así que se rechazó el archivo entero. No se importó nada.",
+    "vaultMemoryTooLarge": "Ese archivo es demasiado grande para importarlo. No se importó nada.",
     "vaultRotateTitle": "Rotar la clave de la bóveda",
     "vaultRotateBody": "La rotación cambia la clave que cifra tus bases por una nueva: te pide tu contraseña otra vez y la app se reinicia. Al abrirla de nuevo, la rotación se hace antes de abrir nada, y todo sigue abriendo igual con tu misma contraseña.",
     "vaultRotatePassword": "Tu contraseña de la bóveda, otra vez",
@@ -1150,24 +1150,24 @@
     "vaultRotateReauthFailed": "Esa contraseña no abre la bóveda: no se ha pedido ninguna rotación.",
     "vaultRotateRequestFailed": "No se pudo pedir la rotación de la clave. Inténtalo de nuevo.",
     "vaultRestoreTitle": "Restaurar un respaldo",
-    "vaultRestoreBody": "Restaurar sustituye todo lo que NIDO guarda ahora en esta computadora por lo que trae el respaldo. Lo que no esté en el respaldo se pierde. Si algo falla a mitad, la restauración se deshace sola y todo queda como estaba. Restaura solo un fichero que haya estado bajo tu custodia: NIDO comprueba que el respaldo no esté dañado, pero no puede saber quién lo creó.",
+    "vaultRestoreBody": "Restaurar sustituye todo lo que NIDO guarda ahora en esta computadora por lo que trae el respaldo. Lo que no esté en el respaldo se pierde. Si algo falla a mitad, la restauración se deshace sola y todo queda como estaba. Restaura solo un archivo que haya estado bajo tu custodia: NIDO comprueba que el respaldo no esté dañado, pero no puede saber quién lo creó.",
     "vaultRestorePick": "Elegir un respaldo…",
     "vaultRestoreChecking": "Comprobando el respaldo…",
     "vaultRestoring": "Restaurando…",
     "vaultRestoreFile": "Respaldo elegido: {{name}} · hecho el {{date}} · trae: {{entries}}",
-    "vaultRestoreLegacy": "Este respaldo es de un formato antiguo: lleva su clave en claro dentro del fichero, así que cualquiera que lo tenga puede leer lo que trae. Cuando termines de restaurar, crea un respaldo nuevo, que sí va cerrado con contraseña, y borra este fichero.",
+    "vaultRestoreLegacy": "Este respaldo es de un formato antiguo: lleva su clave en claro dentro del archivo, así que cualquiera que lo tenga puede leer lo que trae. Cuando termines de restaurar, crea un respaldo nuevo, que sí va cerrado con contraseña, y borra este archivo.",
     "vaultRestoreBackupPassword": "La contraseña de ese respaldo",
     "vaultRestoreConfirm": "Entiendo que restaurar sustituye lo que hay ahora y que la app se reiniciará",
     "vaultRestoreButton": "Restaurar y reiniciar",
     "vaultRestoreWrongBackupPassword": "Esa contraseña no abre este respaldo: no se ha tocado nada.",
     "vaultRecoverEntry": "¿Perdiste tu contraseña?",
     "vaultRecoverTitle": "Vuelve con tu respaldo",
-    "vaultRecoverBody": "Restaurar sustituye todo lo que NIDO guarda ahora en esta computadora por lo que trae el respaldo. Tu contraseña de bóveda de siempre dejará de abrir: en este mismo gesto crearás una nueva, y al terminar la bóveda quedará bloqueada bajo la nueva. La contraseña del respaldo solo sirve para abrir el fichero; no se guarda en ningún sitio ni se convierte en tu contraseña de bóveda.",
+    "vaultRecoverBody": "Restaurar sustituye todo lo que NIDO guarda ahora en esta computadora por lo que trae el respaldo. Tu contraseña de bóveda de siempre dejará de abrir: en este mismo gesto crearás una nueva, y al terminar la bóveda quedará bloqueada bajo la nueva. La contraseña del respaldo solo sirve para abrir el archivo; no se guarda en ningún sitio ni se convierte en tu contraseña de bóveda.",
     "vaultRecoverNewPassword": "Tu contraseña de bóveda nueva",
     "vaultRecoverConfirm": "Entiendo que lo actual se sustituye y que mi contraseña de bóveda será la nueva que cree aquí",
     "vaultRecoverButton": "Restaurar y crear mi contraseña nueva",
     "vaultRecoverSessionOpen": "Tu bóveda está abierta. Para restaurar un respaldo, ve a Ajustes, a la tarjeta de respaldo de Seguridad.",
-    "vaultRecoverLegacyNotAdmitted": "Este respaldo es del formato antiguo, que lleva su clave dentro del propio fichero. Por esta puerta solo entran respaldos cerrados con contraseña; el formato antiguo se restaura desde la tarjeta de respaldo de Ajustes, con la bóveda abierta.",
+    "vaultRecoverLegacyNotAdmitted": "Este respaldo es del formato antiguo, que lleva su clave dentro del propio archivo. Por esta puerta solo entran respaldos cerrados con contraseña; el formato antiguo se restaura desde la tarjeta de respaldo de Ajustes, con la bóveda abierta.",
     "vaultRecoveredNotice": "Se restauró un respaldo con su contraseña y se creó una contraseña de bóveda nueva: todo abre ahora con la nueva.",
     "vaultRecoveredCustodyNote": "La protección por hardware quedó desactivada en la vuelta, porque volviste con una contraseña. En esta bóveda queda así: la custodia se elige solo al crear la bóveda.",
     "vaultRestoreUndoneAtBoot": "Una restauración que quedó a medias se deshizo sola al arrancar. Tu bóveda sigue con su contraseña de siempre.",
@@ -1175,14 +1175,14 @@
     "vaultRestoreReauthFailed": "Esa contraseña no abre la bóveda: no se ha restaurado nada.",
     "vaultExportReauthFailed": "Esa contraseña no abre la bóveda: no se ha exportado nada.",
     "vaultRestoreTooNew": "Este respaldo es de una versión más nueva que esta app: no se restaura a ciegas.",
-    "vaultRestoreFromPhone": "Ese fichero es un respaldo de NIDO para el móvil: solo se restaura en el móvil, y no se ha tocado nada. Para traer tu memoria a esta computadora, expórtala en el móvil como memoria portable e impórtala aquí en Ajustes, en Seguridad.",
-    "vaultRestoreCorrupt": "Ese fichero no es un respaldo válido o está dañado: no se ha tocado nada.",
+    "vaultRestoreFromPhone": "Ese archivo es un respaldo de NIDO para el móvil: solo se restaura en el móvil, y no se ha tocado nada. Para traer tu memoria a esta computadora, expórtala en el móvil como memoria portable e impórtala aquí en Ajustes, en Seguridad.",
+    "vaultRestoreCorrupt": "Ese archivo no es un respaldo válido o está dañado: no se ha tocado nada.",
     "vaultRestoreOrphans": "Este PC guarda bases que no vienen en el respaldo ({{names}}). Si restauras, quedarían ilegibles para siempre: inclúyelas en un respaldo nuevo o apártalas a mano antes de restaurar.",
     "vaultRestoreFailed": "El respaldo no se pudo restaurar: no se ha tocado nada.",
     "vaultRestoreLocked": "La restauración no empezó: la bóveda está bloqueada. Desbloquéala y vuelve a intentarlo.",
     "vaultRestoreNoticeRequired": "Para restaurar hay que aceptar primero el aviso de que lo actual se sustituye.",
     "vaultWipeTitle": "Borrar todo",
-    "vaultWipeBody": "Borra todo lo que NIDO guarda en esta computadora: tus conversaciones, tus notas, tus recordatorios, tus contactos, tus documentos, la bóveda con su clave, tus ajustes y también los modelos descargados, que podrás volver a descargar. La app vuelve a su primer día, como recién instalada. No se puede deshacer. La copia de respaldo que hayas exportado (un fichero .nidbackup) y las exportaciones que guardes en tu carpeta de Descargas no se borran: quedan donde las pusiste.",
+    "vaultWipeBody": "Borra todo lo que NIDO guarda en esta computadora: tus conversaciones, tus notas, tus recordatorios, tus contactos, tus documentos, la bóveda con su clave, tus ajustes y también los modelos descargados, que podrás volver a descargar. La app vuelve a su primer día, como recién instalada. No se puede deshacer. La copia de respaldo que hayas exportado (un archivo .nidbackup) y las exportaciones que guardes en tu carpeta de Descargas no se borran: quedan donde las pusiste.",
     "vaultWipeConfirm": "Entiendo que se borra todo y no se puede deshacer",
     "vaultWipeButton": "Borrar todo y reiniciar",
     "vaultWiping": "Borrando todo…",
@@ -1593,7 +1593,7 @@
     "cancel": "Cancelar",
     "edit": "Editar",
     "delete": "Borrar",
-    "confirmDelete": "¿Seguro? Pulsa otra vez para borrar.",
+    "confirmDelete": "¿Seguro? Haz clic otra vez para borrar.",
     "nextNotice": "Próximo aviso: {{date}}",
     "birthdayLine": "Cumpleaños: {{date}}",
     "today": "Hoy",
@@ -1635,16 +1635,16 @@
     "repeatWeek": "Se repite cada semana",
     "repeatMonth": "Se repite cada mes",
     "repeatYear": "Se repite cada año",
-    "importNamedExdate": "Fechas que su fichero deja fuera de la serie: aquí esa exclusión no se aplica y también aparecen: {{names}}",
+    "importNamedExdate": "Fechas que su archivo deja fuera de la serie: aquí esa exclusión no se aplica y también aparecen: {{names}}",
     "importNamedValarm": "Con aviso dentro del propio evento: {{names}}",
     "importNamedUnbounded": "Se repiten sin fecha de fin; aquí se guardan con un límite de cinco años: {{names}}",
     "importNamedTzid": "Traen su propia zona horaria y se guardan en la tuya: {{names}}",
-    "importWithoutUid": "{{n}} sin identificador: si importas el mismo fichero otra vez, entrarán de nuevo.",
+    "importWithoutUid": "{{n}} sin identificador: si importas el mismo archivo otra vez, entrarán de nuevo.",
     "importTruncated": "{{n}} campos venían muy largos y se guardan recortados.",
-    "importRejectedUndecodable": "Ese fichero no se pudo leer como texto UTF-8. Expórtalo de nuevo en esa codificación y vuelve a intentarlo.",
-    "importMerged": "{{n}} fichas que ya tenías se completaron con los datos que traía el fichero.",
+    "importRejectedUndecodable": "Ese archivo no se pudo leer como texto UTF-8. Expórtalo de nuevo en esa codificación y vuelve a intentarlo.",
+    "importMerged": "{{n}} fichas que ya tenías se completaron con los datos que traía el archivo.",
     "importDiscardBadBirthday": "El cumpleaños de «{{name}}» no es una fecha posible y no se guarda.",
-    "importDiscardUnclosed": "Un bloque venía cortado al final del fichero y no entra.",
+    "importDiscardUnclosed": "Un bloque venía cortado al final del archivo y no entra.",
     "importDiscardProperty": "La propiedad {{prop}} de «{{name}}» pasa del tamaño que se guarda y no entra.",
     "importDiscardNoStart": "«{{name}}» no trae hora de inicio y no entra.",
     "importDiscardBadStart": "La hora de inicio de «{{name}}» no se puede leer y no entra.",
@@ -1653,10 +1653,10 @@
     "importDiscardPhoto": "La foto de «{{name}}» no se guarda: las fichas de NIDO no guardan fotos.",
     "importDiscardNoName": "Una ficha sin nombre no entra.",
     "importDiscardOther": "«{{name}}» no entró: su formato no es el que la Agenda admite.",
-    "importRejectedTooLarge": "El fichero pasa de 25 MB: no se importó nada. Pártelo en ficheros más pequeños y vuelve a intentarlo.",
-    "importRejectedLineTooLong": "El fichero trae una línea demasiado larga: no se importó nada. Suele pasar cuando el fichero está dañado o no es de calendario o de contactos.",
-    "importRejectedTooMany": "El fichero trae más de 20.000 eventos o fichas: no se importó nada. Pártelo en ficheros más pequeños y vuelve a intentarlo.",
-    "importUnreadable": "Ese fichero no se pudo leer.",
+    "importRejectedTooLarge": "El archivo pasa de 25 MB: no se importó nada. Pártelo en archivos más pequeños y vuelve a intentarlo.",
+    "importRejectedLineTooLong": "El archivo trae una línea demasiado larga: no se importó nada. Suele pasar cuando el archivo está dañado o no es de calendario o de contactos.",
+    "importRejectedTooMany": "El archivo trae más de 20.000 eventos o fichas: no se importó nada. Pártelo en archivos más pequeños y vuelve a intentarlo.",
+    "importUnreadable": "Ese archivo no se pudo leer.",
     "importSave": "Guardar",
     "importCancel": "Cancelar",
     "importDone": "Guardado: {{n}} nuevos en tu agenda.",
@@ -1823,7 +1823,7 @@
     "queuedNotice": "En cola cifrada: se enviará al estar al alcance.",
     "sentNotice": "Enviado · esperando confirmación.",
     "sendMessage": "Enviar mensaje",
-    "pairedNotice": "{{name}} emparejado, sin verificar. Compara la huella y pulsa «Verificar».",
+    "pairedNotice": "{{name}} emparejado, sin verificar. Compara la huella y haz clic en «Verificar».",
     "connectedNotice": "Conectado con {{alias}}.",
     "copiedNotice": "{{label}} copiado.",
     "pairDisambiguationTitle": "Elige cómo emparejar",
