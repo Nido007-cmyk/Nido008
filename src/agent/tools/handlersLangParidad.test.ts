@@ -31,7 +31,8 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { setAppStoreDekProvider, setAppStoreDir } from "../../security/appStore.js";
 import { closeDatabase } from "../../security/databaseManager.js";
-import { buildToolHandlers, setHandlerLangForTest, fmtDateTime } from "./handlers.js";
+import { buildToolHandlers, setHandlerLangForTest, fmtDateTime, calcErrorText } from "./handlers.js";
+import { CalcError } from "./calc.js";
 import {
   listNotes,
   listReminders,
@@ -384,6 +385,21 @@ describe("paridad de salidas · memoria y personas", () => {
 });
 
 // ------------------------------------------------------------- Fase B y D
+
+describe("I-11 (gemela PC) · el error de la calculadora se dice en el idioma de la app", () => {
+  it("por código, en los tres idiomas, con el literal interpolado", () => {
+    setHandlerLangForTest("en");
+    expect(calcErrorText(new CalcError("división entre cero", "divByZero"))).toBe("division by zero");
+    expect(calcErrorText(new CalcError("x", "unknownName", "foo"))).toBe("unknown function or constant: \"foo\"");
+    setHandlerLangForTest("pt");
+    expect(calcErrorText(new CalcError("división entre cero", "divByZero"))).toBe("divisão por zero");
+    expect(calcErrorText(new CalcError("x", "unclosedParen"))).toBe("falta fechar um parêntese");
+    setHandlerLangForTest("es");
+    expect(calcErrorText(new CalcError("división entre cero", "divByZero"))).toBe("división entre cero");
+    // Sin código, el mensaje de siempre.
+    expect(calcErrorText(new Error("boom"))).toBe("boom");
+  });
+});
 
 describe("paridad de salidas · calcular, convertir", () => {
   const CALC_NO_EXPR: Tri = {
