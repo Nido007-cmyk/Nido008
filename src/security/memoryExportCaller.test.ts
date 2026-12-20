@@ -88,7 +88,13 @@ describe("memoryExportCaller (H-P6)", () => {
     const destPath = join(dir, "respaldo.age");
     const out = await caller.exportPortableMemory({ destPath });
     expect(existsSync(destPath)).toBe(true);
-    expect(statSync(destPath).mode & 0o777).toBe(0o600);
+    // El 0600 es un hecho POSIX: en Windows el stat no
+    // expone los bits (lee 0o666 pase lo que pase al crear),
+    // como ya asientan photoPrep y plaintextScrub en este
+    // repo; la aserción muerde donde el sistema la sostiene.
+    if (process.platform !== "win32") {
+      expect(statSync(destPath).mode & 0o777).toBe(0o600);
+    }
     expect(out.fileName).toBe("respaldo.age");
     expect(out.identity).toMatch(/^AGE-SECRET-KEY-1[0-9A-Z]+$/);
     expect(out.counts).toEqual({ facts: 2, people: 0, notes: 1, reminders: 0, preferences: 0, dailyLog: 0 });
