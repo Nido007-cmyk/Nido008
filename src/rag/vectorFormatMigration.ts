@@ -39,6 +39,7 @@ import {
   getEmbeddingStamp,
   listFloat32VectorBatch,
   sealVectorStorageInt8,
+  stampKnowledgeVectorEra,
   storeQuantizedVectorBatch,
 } from "./db.js";
 import { quantizeVectorInt8 } from "./pure.js";
@@ -87,7 +88,8 @@ async function run(): Promise<VectorFormatMigrationProgress> {
     typeof countFloat32VectorRows !== "function" ||
     typeof listFloat32VectorBatch !== "function" ||
     typeof storeQuantizedVectorBatch !== "function" ||
-    typeof sealVectorStorageInt8 !== "function"
+    typeof sealVectorStorageInt8 !== "function" ||
+    typeof stampKnowledgeVectorEra !== "function"
   ) {
     return last;
   }
@@ -100,6 +102,15 @@ async function run(): Promise<VectorFormatMigrationProgress> {
   try {
     remaining = await countFloat32VectorRows();
     emit({ remaining, running: true });
+    // MIG-01 (W2): con filas float32 por convertir y la base
+    // aún en v1, la era se estampa ANTES de convertir la
+    // primera fila, en su propia escritura. Si el estampado
+    // falla, el catch de la corrida la detiene sin haber
+    // convertido nada y la siguiente apertura reintenta: lo
+    // que no puede pasar es convertir primero y estampar
+    // después, que dejaría filas int8 bajo un sello que un
+    // lector anterior acepta.
+    if (remaining > 0) await stampKnowledgeVectorEra();
     for (;;) {
       // Clear All Data desde que empezamos: parar; la base nueva no
       // hereda trabajo del ciclo anterior (y sus writes fallarían por

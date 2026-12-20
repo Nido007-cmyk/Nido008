@@ -63,8 +63,9 @@ import {
 } from "../security/secureDatabase.js";
 import {
   KNOWLEDGE_DB_SCHEMA_VERSION,
+  KNOWLEDGE_DB_VECTOR_ERA_VERSION,
   KnowledgeDbVersionError,
-  checkFormatVersion,
+  checkKnowledgeDbVersion,
 } from "../security/formatVersion.js";
 import { quantizeVectorInt8 } from "./pure.js";
 import type { ChunkRecord } from "./retrieve.types.js";
@@ -709,12 +710,30 @@ async function openAndMigrate(): Promise<KnowledgeDbHandle> {
         String(KNOWLEDGE_DB_SCHEMA_VERSION),
       ]);
     } else {
-      checkFormatVersion({
-        formatId: "nido_knowledge.db",
-        found: schemaVer.value,
-        supportedMajor: KNOWLEDGE_DB_SCHEMA_VERSION,
-        ErrorClass: KnowledgeDbVersionError,
-      });
+      // MIG-01: la puerta de esta base acepta el major base (1)
+      // y la era de vectores (2); checkFormatVersion, de major
+      // exacto, ya no es su puerta (los demás formatos la
+      // conservan).
+      const version = checkKnowledgeDbVersion(schemaVer.value);
+      // MIG-01 (W1): si la base sigue en v1 pero la era int8 ya
+      // se cruzó en ella (una build anterior a esta cura la
+      // drenó o la dejó a mitad), el estampado se cobra en esta
+      // misma apertura: desde aquí, un lector anterior rechaza
+      // la base en su puerta en vez de puntuar sus filas int8
+      // como basura. La era se considera cruzada si el sello de
+      // escritura dice int8 o si existe alguna fila int8 (la
+      // guarda dim > 0 excluye la fila degenerada de longitud
+      // 0, que la casa ya trata como float32).
+      if (version === KNOWLEDGE_DB_SCHEMA_VERSION) {
+        let eraCrossed = (await readVectorStorageFormat(db)) === "int8";
+        if (!eraCrossed) {
+          const int8Row = await db.getFirstAsync<{ one: number }>(
+            "SELECT 1 AS one FROM chunk_embeddings WHERE dim > 0 AND length(embedding) = dim LIMIT 1;",
+          );
+          eraCrossed = int8Row != null;
+        }
+        if (eraCrossed) await stampVectorEra(db);
+      }
     }
 
     // Verificar identidad del modelo de embeddings. Si cambió el
@@ -1087,6 +1106,30 @@ async function readVectorStorageFormat(db: KnowledgeDbHandle): Promise<VectorSto
 export async function getVectorStorageFormat(): Promise<VectorStorageFormat> {
   const db = await getDb();
   return readVectorStorageFormat(db);
+}
+
+/** MIG-01: el estampado de era sobre un handle abierto (un solo UPDATE a valor fijo). */
+async function stampVectorEra(db: KnowledgeDbHandle): Promise<void> {
+  await db.runAsync("UPDATE meta SET value = ? WHERE key = 'schema_version';", [
+    String(KNOWLEDGE_DB_VECTOR_ERA_VERSION),
+  ]);
+}
+
+/**
+ * MIG-01 (W2): estampa la era en la base abierta si sigue en
+ * v1. Lo llama la migración de formato ANTES de convertir la
+ * primera fila, en su propia escritura: si el estampado falla,
+ * la corrida para sin haber convertido nada. Sobre una base
+ * ya en v2 no hace nada (idempotente).
+ */
+export async function stampKnowledgeVectorEra(): Promise<void> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM meta WHERE key = 'schema_version';",
+  );
+  if (row && row.value === String(KNOWLEDGE_DB_SCHEMA_VERSION)) {
+    await stampVectorEra(db);
+  }
 }
 
 /**

@@ -145,8 +145,14 @@ describe("knowledge DB version contract (nido_knowledge.db)", () => {
     expect(stampLogged()).toBe(false);
   });
 
-  it("schema_version=2 (más nueva) falla cerrada con KnowledgeDbVersionError", async () => {
+  it("schema_version=2 (la era int8 de MIG-01) abre sin re-estampar: es un estampado de era, no una versión futura", async () => {
     fx.versions.set("nido_knowledge.db", "2");
+    await expect(getDb()).resolves.toBeDefined();
+    expect(stampLogged()).toBe(false);
+  });
+
+  it("schema_version=3 (futura) falla cerrada con KnowledgeDbVersionError", async () => {
+    fx.versions.set("nido_knowledge.db", "3");
     const err = await getDb().catch((e) => e);
     expect(err).toBeInstanceOf(KnowledgeDbVersionError);
     expect((err as Error).name).toBe("KnowledgeDbVersionError");
@@ -159,7 +165,7 @@ describe("knowledge DB version contract (nido_knowledge.db)", () => {
   });
 
   it("tras un rechazo, la promesa no queda envenenada: con v1 la siguiente apertura funciona", async () => {
-    fx.versions.set("nido_knowledge.db", "2");
+    fx.versions.set("nido_knowledge.db", "3");
     await expect(getDb()).rejects.toBeInstanceOf(KnowledgeDbVersionError);
     fx.versions.set("nido_knowledge.db", "1");
     await expect(getDb()).resolves.toBeDefined();
