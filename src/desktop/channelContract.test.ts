@@ -468,7 +468,11 @@ describe("IPC channel contract census (tanda 14)", () => {
   });
 
   it("services install before the shell boots (R-2)", () => {
-    const install = indexSrc.indexOf("await installServices()");
+    // ARR-P3: la instalación se partió en dos bloques; el
+    // que la carcasa espera es la cabeza (el bloque B se
+    // instala tras la puerta por startServicesTail, y su
+    // orden lo cobra el contrato de la partición).
+    const install = indexSrc.indexOf("await installServicesHead()");
     const boot = indexSrc.indexOf("bootShell(");
     expect(install).toBeGreaterThan(-1);
     expect(boot).toBeGreaterThan(install);

@@ -97,6 +97,10 @@ vi.mock("./services.ts", () => ({
   },
   prefs: { lang: "es", theme: "system", fontScaleStep: "standard" },
   conversations: [],
+  // EV-P3: la marca de los datos no leídos al
+  // desbloquear; el doble la trae en su valor de daño
+  // para que el caso con sesión la vea viajar a la foto.
+  conversationsDataNotice: "corrupt",
   pendingDeletes: new Map(),
   restoreUndoneAtBoot: false,
   rotationOutcome: null,
@@ -171,6 +175,10 @@ describe("ARR-P2 · la foto del bootstrap", () => {
     expect(photo.emergencyLocked).toEqual({ fixed: true });
     expect(photo.emergency).toBeNull();
     expect(photo.noticesResident).toBe(true);
+    // EV-P3: sin sesión la marca va null aunque el
+    // servicio la tenga: con la bóveda cerrada las
+    // listas vacías son la verdad y no hay aviso.
+    expect(photo.dataNotice).toBeNull();
   });
 
   it("con sesión: todos los getters se lanzan antes de que el primero resuelva y la foto trae cada campo", async () => {
@@ -197,6 +205,9 @@ describe("ARR-P2 · la foto del bootstrap", () => {
     expect(photo.library).toEqual({ packs: [], factCount: 0 });
     expect(photo.emergency).toEqual({ region: "US" });
     expect(photo.emergencyLocked).toBeNull();
+    // EV-P3: la marca del servicio viaja a la foto con
+    // sesión, con su valor intacto.
+    expect(photo.dataNotice).toBe("corrupt");
     expect(photo.memorySettings).toEqual({ a: 1 });
     expect(photo.maxTokens).toBe(1024);
     expect((photo.stats as Record<string, unknown>).diskUsedBytes).toBe(1);

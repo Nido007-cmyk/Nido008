@@ -211,7 +211,11 @@ describe("tanda del rojo · paso 3 · el freno selectivo y la segunda letra (CM-
     // evalSpeculativeEffect, evalSpeculativeLabel, evalSpeculativePair,
     // evalSpeculativePairs, evalSpeculativeStats, ×3) lo deja en 580
     // (574 de la visión más estas 6).
-    expect(counts[0]).toBe(580);
+    // Nota de sucesión (2026-12-19, tanda J · EV-P3): las tres
+    // claves del aviso de datos no leídos al desbloquear
+    // (dataNoticeTitle, dataNoticeUnreadable, dataNoticeCorrupt,
+    // ×3) lo dejan en 583.
+    expect(counts[0]).toBe(583);
     expect(counts[1]).toBe(counts[0]);
     expect(counts[2]).toBe(counts[0]);
   });

@@ -102,7 +102,7 @@ describe("La puerta de la excepción del principal · cableado", () => {
     expect(rejectionAt).toBeGreaterThanOrEqual(0);
     expect(uncaughtAt).toBeLessThan(iife);
     expect(rejectionAt).toBeLessThan(iife);
-    expect(uncaughtAt).toBeLessThan(indexSource.indexOf("installServices();"));
+    expect(uncaughtAt).toBeLessThan(indexSource.indexOf("installServicesHead();"));
   });
 
   it("4 · los dos eventos se rutan a la misma puerta", () => {

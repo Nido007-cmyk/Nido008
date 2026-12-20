@@ -158,8 +158,12 @@ describe("AJ-2 · el aviso de ajustes restablecidos servido por la foto", () => 
     const appSource = await readAppSource();
     // El servicio consume el marcador con la expresión
     // gobernada, bajo la guarda de sesión de la foto.
+    // ARR-P2: el consumo se lanza en paralelo con los
+    // demás getters (sin await en el literal) y el campo
+    // se sirve desde la variable desestructurada; el
+    // consumo sigue siendo uno por foto y solo con sesión.
     expect(servicesSource).toContain(
-      "settingsRecoveredAt: session ? await takeSettingsRecoveryNotice()",
+      "session ? takeSettingsRecoveryNotice().catch(() => null) : null",
     );
     // La raíz pinta la tarjeta del aviso desde la foto,
     // con el título y el cuerpo que ya existen en los
