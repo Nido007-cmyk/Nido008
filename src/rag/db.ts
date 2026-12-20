@@ -541,8 +541,32 @@ async function openAndMigrate(): Promise<KnowledgeDbHandle> {
   // del close de limpieza nunca lo enmascara. Sin fallback silencioso
   // a otra base.
   try {
+    // MIG-03: la puerta de versión se lee y se exige ANTES de
+    // cualquier DDL o ALTER. Hasta esta cura corría primero
+    // todo el bloque de esquema (con sus ALTER que re-añaden
+    // columnas y sus UPDATE que reescriben banderas) y solo al
+    // final se exigía schema_version: si una versión futura
+    // retira o renombra una de esas columnas, un lector viejo
+    // que abriera esa base la mutaba antes de rechazarla. La
+    // única escritura previa inocua es la tabla meta en
+    // solitario, sin la cual la lectura de versión fallaría
+    // sobre una base nueva. Si la puerta salta, no se ha
+    // ejecutado ninguna otra escritura.
     await db.execAsync(`
     PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  `);
+    const schemaVer = await db.getFirstAsync<{ value: string }>(
+      "SELECT value FROM meta WHERE key = 'schema_version';",
+    );
+    // MIG-01: la puerta de esta base acepta el major base (1)
+    // y la era de vectores (2); checkFormatVersion, de major
+    // exacto, ya no es su puerta (los demás formatos la
+    // conservan). Sin fila no hay puerta que exigir: el
+    // estampado va tras el esquema, con su censo (MIG-05).
+    const version = schemaVer ? checkKnowledgeDbVersion(schemaVer.value) : null;
+
+    await db.execAsync(`
 
     CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
       chunk_id UNINDEXED,
@@ -699,9 +723,10 @@ async function openAndMigrate(): Promise<KnowledgeDbHandle> {
       );
     }
 
-    const schemaVer = await db.getFirstAsync<{ value: string }>(
-      "SELECT value FROM meta WHERE key = 'schema_version';",
-    );
+    // MIG-03: la zona de versión tras el esquema. La puerta ya
+    // se exigió arriba, antes del DDL; lo que queda aquí son
+    // las dos escrituras de la zona sobre bases ACEPTADAS: el
+    // estampado de primera apertura y el de era de MIG-01.
     if (!schemaVer) {
       // Primera apertura de esta base (instalación nueva o base
       // heredada sin stamp): se estampa v1. Las bases creadas a
@@ -709,12 +734,7 @@ async function openAndMigrate(): Promise<KnowledgeDbHandle> {
       await db.runAsync("INSERT INTO meta (key, value) VALUES ('schema_version', ?);", [
         String(KNOWLEDGE_DB_SCHEMA_VERSION),
       ]);
-    } else {
-      // MIG-01: la puerta de esta base acepta el major base (1)
-      // y la era de vectores (2); checkFormatVersion, de major
-      // exacto, ya no es su puerta (los demás formatos la
-      // conservan).
-      const version = checkKnowledgeDbVersion(schemaVer.value);
+    } else if (version === KNOWLEDGE_DB_SCHEMA_VERSION) {
       // MIG-01 (W1): si la base sigue en v1 pero la era int8 ya
       // se cruzó en ella (una build anterior a esta cura la
       // drenó o la dejó a mitad), el estampado se cobra en esta
@@ -724,16 +744,14 @@ async function openAndMigrate(): Promise<KnowledgeDbHandle> {
       // escritura dice int8 o si existe alguna fila int8 (la
       // guarda dim > 0 excluye la fila degenerada de longitud
       // 0, que la casa ya trata como float32).
-      if (version === KNOWLEDGE_DB_SCHEMA_VERSION) {
-        let eraCrossed = (await readVectorStorageFormat(db)) === "int8";
-        if (!eraCrossed) {
-          const int8Row = await db.getFirstAsync<{ one: number }>(
-            "SELECT 1 AS one FROM chunk_embeddings WHERE dim > 0 AND length(embedding) = dim LIMIT 1;",
-          );
-          eraCrossed = int8Row != null;
-        }
-        if (eraCrossed) await stampVectorEra(db);
+      let eraCrossed = (await readVectorStorageFormat(db)) === "int8";
+      if (!eraCrossed) {
+        const int8Row = await db.getFirstAsync<{ one: number }>(
+          "SELECT 1 AS one FROM chunk_embeddings WHERE dim > 0 AND length(embedding) = dim LIMIT 1;",
+        );
+        eraCrossed = int8Row != null;
       }
+      if (eraCrossed) await stampVectorEra(db);
     }
 
     // Verificar identidad del modelo de embeddings. Si cambió el
