@@ -69,7 +69,9 @@ export type RotationFaultPoint =
   | "custodySave"
   | "afterCustodySave"
   | "duringRevert"
-  | "duringFileReseal";
+  | "duringFileReseal"
+  // Un ERROR (no un apagón) en el rekey de la segunda base.
+  | "rekeyError";
 
 export interface RotateOptions {
   /** Directorio de la bóveda (donde viven el blob y el staging). */
@@ -229,20 +231,60 @@ export async function rotateDatabaseKeys(opts: RotateOptions): Promise<{ rotated
       },
       providers,
     );
-    // 3 · Rekey base a base.
-    for (const dbPath of dbPaths) {
-      rekeyDatabaseFile(dbPath, currentDek, newDek);
-      rekeyed.push(dbPath);
-      if (opts.faultAt === "duringRekey") throw new SimulatedCrashError("duringRekey");
-    }
-    // 3b · Resellado fichero a fichero (ESC-P1 §4): desellar
-    // con la vieja, sellar con la nueva, escribir durable.
-    // Un corte aquí lo dirime la recuperación por la
-    // custodia, fichero a fichero, como con las bases.
-    for (const filePath of sealedFiles) {
-      resealFile(filePath, currentDek, newDek);
-      resealed.push(filePath);
-      if (opts.faultAt === "duringFileReseal") throw new SimulatedCrashError("duringFileReseal");
+    try {
+      // 3 · Rekey base a base.
+      for (const dbPath of dbPaths) {
+        if (opts.faultAt === "rekeyError" && rekeyed.length === 1) {
+          throw new Error("fallo simulado de rekey");
+        }
+        rekeyDatabaseFile(dbPath, currentDek, newDek);
+        rekeyed.push(dbPath);
+        if (opts.faultAt === "duringRekey") throw new SimulatedCrashError("duringRekey");
+      }
+      // 3b · Resellado fichero a fichero (ESC-P1 §4): desellar
+      // con la vieja, sellar con la nueva, escribir durable.
+      // Un corte aquí lo dirime la recuperación por la
+      // custodia, fichero a fichero, como con las bases.
+      for (const filePath of sealedFiles) {
+        resealFile(filePath, currentDek, newDek);
+        resealed.push(filePath);
+        if (opts.faultAt === "duringFileReseal") throw new SimulatedCrashError("duringFileReseal");
+      }
+    } catch (err) {
+      // Un corte simulado es un apagón: no corre nada más, y lo
+      // dirime la recuperación del arranque.
+      if (err instanceof SimulatedCrashError) throw err;
+      // Un ERROR a mitad (una base que no deja recifrarse, un
+      // fichero que no se puede escribir) no es un apagón: el
+      // proceso sigue vivo y la custodia aún envuelve la DEK vieja.
+      // Lo ya rotado vuelve a la vieja aquí mismo, con la guarda
+      // por fichero de PC-09; antes quedaba con la nueva mientras
+      // la sesión seguía con la vieja, y esas bases no abrían hasta
+      // la recuperación del siguiente desbloqueo. Si todo vuelve,
+      // el staging sobra; si algo no vuelve, se conserva y la
+      // recuperación (la custodia manda: vieja) termina la vuelta.
+      const revertFailures: string[] = [];
+      for (const dbPath of rekeyed) {
+        try {
+          rekeyDatabaseFile(dbPath, newDek, currentDek);
+        } catch {
+          revertFailures.push(dbPath);
+        }
+      }
+      for (const filePath of resealed) {
+        try {
+          resealFile(filePath, newDek, currentDek);
+        } catch {
+          revertFailures.push(filePath);
+        }
+      }
+      if (revertFailures.length > 0) {
+        throw new RotationError(
+          `la rotación falló a mitad y la reversión no pudo con ${revertFailures.join(", ")}: la recuperación quedó delegada al arranque (el staging sellado se conserva): ${(err as Error).message}`,
+        );
+      }
+      clearRotationStaging(dir);
+      throw new RotationError(`la rotación falló a mitad y lo rotado se revirtió: ${(err as Error).message}`);
     }
     // 4 · Custodia con la DEK nueva, VERIFICADA desenvolviendo lo
     // recién guardado (ATAQUE4-P3, de D-4/E-06). Si el guardado o su
