@@ -80,7 +80,7 @@ import {
   MEMORY_DB_SCHEMA_VERSION,
   MemoryDbVersionError,
 } from "./formatVersion.js";
-import { applyMigrations } from "./dbMigrations.js";
+import { applyMigrations, type MigrationDb } from "./dbMigrations.js";
 import { MEMORY_MIGRATIONS } from "./memoryMigrations.js";
 
 /** Error de ciclo de vida: el handle es de un ciclo ya terminado (wipe/close). */
@@ -519,6 +519,88 @@ CREATE TABLE IF NOT EXISTS notices (
 CREATE INDEX IF NOT EXISTS idx_notices_next_fire ON notices(next_fire_at) WHERE state = 'armed';
 `;
 
+/**
+ * MIG-05: el censo de forma de la base de memoria heredada sin
+ * estampar. Las columnas esperadas de cada tabla: las de su
+ * CREATE en UNIFIED_DDL (esta base no gana columnas por ALTER:
+ * sus pasos de migración añaden tablas, no columnas). La deriva
+ * entre esta constante y el DDL la caza la batería, no la
+ * memoria de nadie: el censo corrido sobre una base recién
+ * creada por el propio DDL pasa entero (caso C3 de
+ * databaseManager.mig05.test.ts). Columnas de más se toleran
+ * (la misma tolerancia que settings aplica a las claves
+ * desconocidas); tipos y afinidades no se comprueban, y ese
+ * límite queda declarado aquí.
+ */
+const MEMORY_SHAPE_CENSUS: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ["meta", ["key", "value"]],
+  ["facts", ["id", "content", "category", "confidence", "source", "created_at", "updated_at"]],
+  ["preferences", ["key", "value", "updated_at"]],
+  ["people", ["id", "name", "relationship", "notes", "updated_at"]],
+  ["daily_log", ["id", "day", "entry", "created_at"]],
+  ["agent_notes", ["id", "title", "body", "created_at", "updated_at"]],
+  ["agent_reminders", ["id", "text", "due_at", "done", "created_at"]],
+  ["agent_reminder_repeat", ["reminder_id", "every"]],
+  ["agent_reminder_repeat_cal", ["reminder_id", "every"]],
+  [
+    "scheduled_tasks",
+    ["id", "name", "schedule", "instruction", "enabled", "created_at", "last_run_at", "next_run_at", "allowed_tools", "notify_on_complete"],
+  ],
+  [
+    "scheduled_task_runs",
+    ["id", "task_id", "started_at", "completed_at", "success", "summary", "tools_used", "policy_decisions", "error"],
+  ],
+  ["agent_action_log", ["id", "ts", "tool", "outcome", "confirmed", "undo_kind", "undo_id", "undone"]],
+  ["network_audit", ["id", "ts", "entry"]],
+  [
+    "learned_skills",
+    ["name", "description", "instructions", "learned_at", "use_count", "total_uses", "learned_from", "refinements"],
+  ],
+  ["research_reports", ["id", "query", "style", "created_at", "document"]],
+  [
+    "research_sessions",
+    ["id", "query", "lang", "scope", "style", "stage", "snapshot", "created_at", "updated_at"],
+  ],
+  [
+    "calendar_events",
+    ["id", "uid", "title", "notes", "location", "starts_at", "ends_at", "all_day", "rrule", "rrule_until", "alert_offset_min", "origin", "created_at", "updated_at"],
+  ],
+  [
+    "contacts",
+    ["id", "name", "relation", "birthday_month", "birthday_day", "birthday_year", "phones", "emails", "notes", "alert_lead_days", "origin", "created_at", "updated_at"],
+  ],
+  [
+    "notices",
+    ["id", "kind", "ref_id", "body_json", "base_local", "repeat", "next_fire_at", "ends_at", "state", "snooze_until", "last_fired_at", "missed_count", "source_chat", "created_at"],
+  ],
+];
+
+/**
+ * MIG-05: el censo que el motor invoca antes de estampar una
+ * base de memoria heredada sin fila de versión. Solo lee: por
+ * cada tabla del censo compara las columnas presentes (PRAGMA
+ * table_info) contra las esperadas y nombra la primera pieza
+ * que falta en la razón del error nombrado del formato, con
+ * `found` ausente. Una tabla ausente no se cobra aquí: el DDL
+ * unificado ya la creó antes de llegar a esta sede; lo que el
+ * DDL no repara es una tabla vieja con columnas que le falten.
+ */
+async function verifyMemoryUnstampedShape(db: MigrationDb): Promise<void> {
+  for (const [table, columns] of MEMORY_SHAPE_CENSUS) {
+    const info = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`);
+    if (info.length === 0) continue;
+    const present = new Set(info.map((r) => r.name));
+    for (const col of columns) {
+      if (!present.has(col)) {
+        throw new MemoryDbVersionError(
+          undefined,
+          `unstamped legacy database with unexpected shape: ${table}.${col} missing`,
+        );
+      }
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Estado del singleton
 // ---------------------------------------------------------------------------
@@ -600,7 +682,12 @@ async function openAndMigrate(): Promise<SQLiteDatabase> {
     // de sesiones de investigación), así que el comportamiento
     // servido es (MIG-06: este comentario decía «con
     // MEMORY_MIGRATIONS vacío», falso desde E10):
-    // - Sin schema_version → lo estampa con SCHEMA_VERSION (first-open)
+    // - Sin schema_version → lo estampa con SCHEMA_VERSION (first-open);
+    //   si la base ya tiene tablas (heredada, no alta nueva), antes de
+    //   estampar corre el censo de forma de MIG-05
+    //   (verifyMemoryUnstampedShape): una tabla vieja sin una columna
+    //   que los almacenes seleccionan rechaza con MemoryDbVersionError
+    //   y la base queda sin estampar, exactamente como estaba.
     // - Con la versión vigente → no-op
     // - Con versión corrupta o futura → MemoryDbVersionError (fail-closed)
     // - Más vieja con camino → corre la cadena, y antes del primer
@@ -614,6 +701,7 @@ async function openAndMigrate(): Promise<SQLiteDatabase> {
       ErrorClass: MemoryDbVersionError,
       migrations: MEMORY_MIGRATIONS,
       beforeMigrationChain: makePreMigrationCopy,
+      verifyUnstampedShape: verifyMemoryUnstampedShape,
     });
     // MIG-02: tras una cadena completada, el aviso de un solo
     // uso para la pantalla principal (la copia quedó guardada

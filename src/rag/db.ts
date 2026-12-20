@@ -559,6 +559,19 @@ async function openAndMigrate(): Promise<KnowledgeDbHandle> {
     const schemaVer = await db.getFirstAsync<{ value: string }>(
       "SELECT value FROM meta WHERE key = 'schema_version';",
     );
+    // MIG-05: si la base ya tenía tablas de usuario ANTES de que
+    // el DDL de abajo la pusiera al día, es una heredada y no un
+    // alta nueva: su forma se comprueba contra lo que el código
+    // va a seleccionar antes de estamparla (el censo va en la
+    // zona del estampado, tras el DDL, que es quien repara las
+    // tablas que falten enteras y las columnas de sus ALTER; lo
+    // que el DDL no repara es una tabla vieja sin una columna
+    // que ningún ALTER añade). La foto se toma aquí porque tras
+    // el DDL ya no se distinguen la heredada de la nueva.
+    const preTables = await db.getAllAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'meta'",
+    );
+    const hadUserTables = preTables.length > 0;
     // MIG-01: la puerta de esta base acepta el major base (1)
     // y la era de vectores (2); checkFormatVersion, de major
     // exacto, ya no es su puerta (los demás formatos la
@@ -728,6 +741,13 @@ async function openAndMigrate(): Promise<KnowledgeDbHandle> {
     // las dos escrituras de la zona sobre bases ACEPTADAS: el
     // estampado de primera apertura y el de era de MIG-01.
     if (!schemaVer) {
+      // MIG-05: la heredada con tablas pasa el censo de forma
+      // antes de estampar; si le falta una columna que el código
+      // selecciona, la apertura rechaza con
+      // KnowledgeDbVersionError y la base queda sin fila de
+      // versión, exactamente como estaba. El alta nueva (sin
+      // tablas al llegar) estampa sin censo, como siempre.
+      if (hadUserTables) await verifyKnowledgeUnstampedShape(db);
       // Primera apertura de esta base (instalación nueva o base
       // heredada sin stamp): se estampa v1. Las bases creadas a
       // partir de aquí ya la traen.
@@ -1127,6 +1147,59 @@ export async function getVectorStorageFormat(): Promise<VectorStorageFormat> {
 }
 
 /** MIG-01: el estampado de era sobre un handle abierto (un solo UPDATE a valor fijo). */
+/**
+ * MIG-05: el censo de forma de la base de conocimiento heredada
+ * sin estampar. Las columnas esperadas de cada tabla: las de su
+ * CREATE en el bloque de esquema de openAndMigrate más las que
+ * añaden sus ALTER (chunks: collection_id, page, origen;
+ * custom_collections: last_accessed, page_count,
+ * import_complete). La deriva entre esta constante y el DDL la
+ * caza la batería, no la memoria de nadie: el censo corrido
+ * sobre una base recién creada por el propio DDL pasa entero
+ * (caso C3 de db.fixture.test.ts). Columnas de más se toleran;
+ * tipos y afinidades no se comprueban, y ese límite queda
+ * declarado aquí. Las tablas de chat que comparten el fichero
+ * no son de este DDL y no entran en el censo.
+ */
+const KNOWLEDGE_SHAPE_CENSUS: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ["meta", ["key", "value"]],
+  ["chunks", ["chunk_id", "doc_id", "title", "body", "source", "collection_id", "page", "origen"]],
+  ["chunk_embeddings", ["chunk_id", "embedding", "dim"]],
+  [
+    "custom_collections",
+    ["id", "name", "source_filename", "doc_count", "chunk_count", "size_bytes", "active", "created_at", "last_accessed", "page_count", "import_complete"],
+  ],
+  ["custom_collection_docs", ["collection_id", "doc_id", "fingerprint", "file_name", "kind"]],
+  [
+    "custom_collection_warnings",
+    ["collection_id", "file_name", "reason", "ocr_code", "ocr_message", "detail", "previous_name", "created_at"],
+  ],
+];
+
+/**
+ * MIG-05: el censo de la sede a mano, invocado desde la zona
+ * del estampado de openAndMigrate solo cuando la base ya tenía
+ * tablas al llegar. Solo lee: nombra la primera pieza que falta
+ * en la razón del error nombrado del formato, con `found`
+ * ausente. Una tabla ausente no se cobra: el DDL ya la creó
+ * antes de llegar aquí.
+ */
+async function verifyKnowledgeUnstampedShape(db: KnowledgeDbHandle): Promise<void> {
+  for (const [table, columns] of KNOWLEDGE_SHAPE_CENSUS) {
+    const info = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`);
+    if (info.length === 0) continue;
+    const present = new Set(info.map((r) => r.name));
+    for (const col of columns) {
+      if (!present.has(col)) {
+        throw new KnowledgeDbVersionError(
+          undefined,
+          `unstamped legacy database with unexpected shape: ${table}.${col} missing`,
+        );
+      }
+    }
+  }
+}
+
 async function stampVectorEra(db: KnowledgeDbHandle): Promise<void> {
   await db.runAsync("UPDATE meta SET value = ? WHERE key = 'schema_version';", [
     String(KNOWLEDGE_DB_VECTOR_ERA_VERSION),

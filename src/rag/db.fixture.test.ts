@@ -279,3 +279,46 @@ describe("MIG-03 · la puerta se exige antes que cualquier DDL o ALTER", () => {
     expect(dump).toContain("collection_id");
   });
 });
+
+describe("MIG-05 · sin fila de versión no se estampa a ciegas: el censo de forma", () => {
+  it("C1 · el no-meta vigente (forma completa, sin fila) acepta y estampa, ahora pasando por el censo", async () => {
+    const dbPath = useFixture("knowledge.no-meta.db");
+    await expect(getDb()).resolves.toBeDefined();
+    expect(readStamp(dbPath)).toBe("1");
+  });
+
+  it("C2 · heredada sin fila y sin chunks.body: REJECT nombrando la pieza, sin estampar, dos veces", async () => {
+    const dbPath = useFixture("knowledge.no-meta-broken.db");
+    for (let intento = 0; intento < 2; intento++) {
+      const err = await getDb().catch((e) => e);
+      expect(err).toBeInstanceOf(KnowledgeDbVersionError);
+      expect((err as Error).message).toContain("chunks.body");
+      expect((err as Error).message).toContain("unstamped legacy database with unexpected shape");
+      expect(readStamp(dbPath)).toBeNull();
+      await resetDatabase();
+    }
+  });
+
+  it("C3 · el censo sobre la base recién creada por el propio DDL pasa entero (la guarda de deriva)", async () => {
+    // Alta nueva: abre y estampa sin censo. Después se le quita
+    // la fila a mano y se reabre: ahora SÍ es «heredada con
+    // tablas y sin fila», el censo corre por el camino de
+    // producción y tiene que pasar entero sobre la forma que el
+    // propio DDL crea; si la constante del censo y el DDL se
+    // separan, este caso cae.
+    const dir = mkdtempSync(join(tmpdir(), "nido-l2-c3-"));
+    tmpDirs.push(dir);
+    const dbPath = join(dir, "fixture.db");
+    writeFileSync(dbPath, Buffer.alloc(0));
+    usePath(dbPath);
+    await expect(getDb()).resolves.toBeDefined();
+    expect(readStamp(dbPath)).toBe("1");
+    await resetDatabase();
+    const raw = new DatabaseSync(dbPath);
+    raw.exec("DELETE FROM meta WHERE key = 'schema_version'");
+    raw.close();
+    expect(readStamp(dbPath)).toBeNull();
+    await expect(getDb()).resolves.toBeDefined();
+    expect(readStamp(dbPath)).toBe("1");
+  });
+});
