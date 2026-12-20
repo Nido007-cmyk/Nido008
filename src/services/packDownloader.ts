@@ -292,6 +292,17 @@ export async function removeCatalogPack(entry: PackCatalogEntry): Promise<void> 
 const packDownloadAborts = new Set<AbortController>();
 let packDownloadsHalted = false;
 
+/**
+ * PC-03: el plazo de inactividad de una descarga de paquete,
+ * el mismo del gestor de modelos (DOWNLOAD_INACTIVITY_TIMEOUT_MS,
+ * A-U4): 60 s sin progreso y el vigilante de downloadPack
+ * aborta el controlador de la descarga. Sin él, un servidor
+ * que manda las cabeceras y luego calla (o gotea un byte cada
+ * pocos minutos) dejaba la instalación colgada para siempre:
+ * las únicas salidas eran bloquear la bóveda o cerrar la app.
+ */
+export const PACK_DOWNLOAD_INACTIVITY_TIMEOUT_MS = 60_000;
+
 /** Arma la compuerta y aborta toda descarga en vuelo: cada una se asienta como pausa. */
 export function pauseAllPackDownloads(): void {
   packDownloadsHalted = true;
@@ -320,10 +331,14 @@ export function resumeAllPackDownloads(): void {
  * del bloqueo armada, la descarga se detiene como pausa
  * (DownloadPaused) y el `.part` queda intacto: es la forma de
  * parada de la casa, la misma del descargador de modelos.
+ * Y con el vigilante de atasco (PC-03): si la transferencia
+ * calla el plazo de inactividad entero, el vigilante aborta
+ * el mismo controlador y la parada es esa misma pausa, con
+ * el `.part` intacto para reanudar.
  */
 export async function downloadPack(
   entry: PackCatalogEntry,
-  opts?: { signal?: AbortSignal },
+  opts?: { signal?: AbortSignal; inactivityTimeoutMs?: number },
 ): Promise<PackDownloadResult> {
   // La compuerta y la señal mandan antes de tocar disco
   // ni red: negada la salida, no se crea fichero alguno.
@@ -337,9 +352,25 @@ export async function downloadPack(
   const onCallerAbort = () => controller.abort();
   opts?.signal?.addEventListener("abort", onCallerAbort, { once: true });
   packDownloadAborts.add(controller);
+  // El vigilante de atasco (PC-03), en la forma del gestor
+  // de modelos (A-U4): se arma al arrancar y se rearma en
+  // cada progreso (las cabeceras, cada tramo del cuerpo);
+  // solo vence si la transferencia calla el plazo entero.
+  // Al vencer aborta el controlador, y las salidas de la
+  // transferencia ya asientan ese aborto como la pausa de
+  // siempre. El plazo se puede acortar por opts solo para
+  // las baterías; producción usa los 60 s de la constante.
+  const inactivityMs = opts?.inactivityTimeoutMs ?? PACK_DOWNLOAD_INACTIVITY_TIMEOUT_MS;
+  let stallTimer: ReturnType<typeof setTimeout> | undefined;
+  const armStallWatchdog = () => {
+    if (stallTimer) clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => controller.abort(), inactivityMs);
+  };
+  armStallWatchdog();
   try {
-    return await downloadPackTransfer(entry, controller.signal);
+    return await downloadPackTransfer(entry, controller.signal, armStallWatchdog);
   } finally {
+    if (stallTimer) clearTimeout(stallTimer);
     packDownloadAborts.delete(controller);
     opts?.signal?.removeEventListener("abort", onCallerAbort);
   }
@@ -348,6 +379,7 @@ export async function downloadPack(
 async function downloadPackTransfer(
   entry: PackCatalogEntry,
   signal: AbortSignal,
+  noteProgress: () => void,
 ): Promise<PackDownloadResult> {
   const finalPath = packsDataPath(entry.filename);
   const partPath = `${finalPath}.part`;
@@ -393,7 +425,7 @@ async function downloadPackTransfer(
   });
   const audit = { received: 0 };
   try {
-    return await downloadPackTransferBody(entry, signal, finalPath, partPath, audit);
+    return await downloadPackTransferBody(entry, signal, finalPath, partPath, audit, noteProgress);
   } catch (err) {
     if (!(err instanceof DownloadPaused)) {
       networkAudit.log({
@@ -415,6 +447,7 @@ async function downloadPackTransferBody(
   finalPath: string,
   partPath: string,
   audit: { received: number },
+  noteProgress: () => void,
 ): Promise<PackDownloadResult> {
   let resumeFrom = 0;
   const part = await stat(partPath).catch(() => null);
@@ -462,6 +495,8 @@ async function downloadPackTransferBody(
     if (signal.aborted) throw new DownloadPaused(entry.id);
     throw err;
   });
+  // Las cabeceras son progreso: el vigilante se rearma.
+  noteProgress();
   if (!response.ok || !response.body) {
     throw new LoadRefusal(
       `download failed for ${entry.id}: HTTP ${response.status} from the publisher. The partial file is kept for resume.`,
@@ -495,6 +530,8 @@ async function downloadPackTransferBody(
     transform(chunk: Buffer, _encoding, callback) {
       received += chunk.length;
       audit.received = received;
+      // Cada tramo es progreso: el vigilante se rearma.
+      noteProgress();
       if (received > entry.sizeBytes) {
         capBreached = true;
         callback(new Error("download cap breached"));
@@ -519,6 +556,10 @@ async function downloadPackTransferBody(
     throw err;
   }
 
+  // La transferencia entera es progreso: la verificación
+  // que sigue es trabajo local, no silencio del servidor,
+  // y el vigilante se rearma antes de entrar en ella.
+  noteProgress();
   // Pausa tras la transferencia y antes de verificar:
   // un .part completo pero sin verificar no se renombra
   // por una descarga ya detenida; la siguiente llamada
