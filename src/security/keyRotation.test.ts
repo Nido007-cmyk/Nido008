@@ -150,6 +150,17 @@ describe("R-2 · cortes a mitad de rotación", () => {
     expect(session.dek.equals(oldDek)).toBe(true);
   });
 
+  it("un error a mitad del rekey (no un apagón): lo rotado vuelve a la DEK vieja al momento y no queda staging", { timeout: HEAVY }, async () => {
+    await expect(
+      rotateDatabaseKeys({ dir, dbNames: DBS, session, providers: providers(), faultAt: "rekeyError" }),
+    ).rejects.toThrow(/se revirtió/);
+    expect(hasRotationStaging(dir)).toBe(false);
+    // Sin esperar a ninguna recuperación: las dos bases abren ya con la vieja.
+    for (const name of DBS) expect(opensWith(name, oldDek)).toBe(true);
+    expect(contentOf("a.db", oldDek)).toBe(CANARIO_A);
+    expect(session.dek.equals(oldDek)).toBe(true);
+  });
+
   it("PC-09: una reversión que falla en una base no aborta las demás, y la recuperación del arranque la completa", { timeout: HEAVY }, async () => {
     // La custodia falla y la reversión de la PRIMERA base
     // también: la segunda se revierte igual, el error nombra
