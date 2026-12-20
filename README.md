@@ -120,7 +120,7 @@ in this repo's first issue.
    ```
 
    The value must match the `.sha256` file exactly. The
-   SHA-256 of the installer is `PENDING: copied from the v0.1.10-alpha release's .sha256 before merging`. If the
+   SHA-256 of the installer is `6ea9da9dbe0f3ae540ffee2580612dd811ac365651931d85c89848ff27ff5d8b`. If the
    value does not match, delete the download and get it again
    from the release page.
 3. Run the installer. Windows will show a SmartScreen notice
@@ -176,7 +176,7 @@ reminders, calendar and contact import and export in .ics and
 reports, the built-in guide, the optional local API for other
 apps on this computer and MCP tools with a yes for every call.
 
-At the last verified milestone (the CI run on main, run 50646356113 on 238dca59, the commit v0.1.9-alpha was built from), the test battery passed with no failures, on Windows and on Linux: 780 test files passing and 18 skipped; 14410 tests passing on Linux and 14405 on Windows, 10 expected failures and 154 (Linux) to 159 (Windows) skipped (the suites that need the house's own model files declare their skip by name).
+At the last verified milestone (the CI run on main, run 50676404415 on 7263949e, the commit v0.1.10-alpha was built from), the test battery passed with no failures, on Windows and on Linux: 782 test files passing and 18 skipped; 14533 tests passing on Linux and 14528 on Windows, 10 expected failures and 154 (Linux) to 159 (Windows) skipped (the suites that need the house's own model files declare their skip by name).
 
 The public CI runs the full battery, on Windows and on Linux,
 on what this repository ships: the suites that need the house's own model files
