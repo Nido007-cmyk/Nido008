@@ -4,6 +4,44 @@ All notable changes to NIDO PC are recorded here. Versions are
 early alphas while the app matures; each one promises fewer
 failures than the one before it.
 
+## 0.1.9-alpha (2026-12-20)
+
+- **Crisis help that understands more ways of saying it**, the
+  same as the phone. In Spanish, English and Portuguese, NIDO now
+  recognises a decision announced, a method named, preparation,
+  chat spelling ("kiero morir") and phrases where the help used to
+  stay silent ("nunca había pensado en suicidarme hasta ahora").
+  When you worry about someone else ("my brother is going to kill
+  himself"), NIDO treats it as a crisis. Everyday sayings no
+  longer raise the alarm. Every change is checked against more
+  than 13,000 test phrases, and the phone and the computer give
+  the same answer on each of them.
+- **Your data is safer when NIDO updates its storage.** Before
+  the memory database changes format, NIDO makes a checked copy,
+  and if the copy fails nothing changes. Packs are checked again
+  when they open, and a pack download that stops answering no
+  longer hangs forever.
+- **Faster start and lighter on memory.** The window opens before
+  the slow work is done, chat history is stored one conversation
+  at a time, and only the 12 most recently used packs stay open.
+- **A NIDO contact can no longer make this computer place a
+  call.**
+- **Spanish reads the same everywhere** (one American Spanish,
+  "archivo", "haz clic"), Portuguese says "baixar", and pairing
+  accepts its answer in Spanish and Portuguese too.
+- **The NIDO voice reads numbers and doses right**: "2.500,5 mg"
+  is "dos mil quinientos coma cinco miligramos", and "1,250 mg" in
+  Spanish is read digit by digit so it cannot be mistaken. Plus
+  the calculator, contacts and dates fixes from the 19 December
+  audit: February with its year, contacts sorted before they are
+  cut, "no name" translated, calculator errors in your language.
+- **The built-in guide tells the truth** about the vault
+  password (it can be changed) and has lessons for NIDO messages
+  and for the local API and MCP tools.
+- **Places near you** search the whole radius you ask for, and a
+  photo description that stops responding ends after 15 minutes
+  instead of hanging.
+
 ## 0.1.8-alpha (2026-12-16)
 
 - **An optional local API for your other apps.** Other apps on
