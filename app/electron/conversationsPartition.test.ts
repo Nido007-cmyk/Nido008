@@ -72,6 +72,7 @@ import {
   saveConversations,
   conversationSealedFiles,
   managedDbNamesFromBase,
+  dismantleVaultForSurgery,
   session,
 } from "./services.ts";
 import {
@@ -420,11 +421,11 @@ describe("ESC-P1 · la partición del historial", () => {
     // El destino pierde su historial y lo recupera del
     // respaldo: la carga sirve las dos conversaciones con
     // sus turnos, desde las partes restauradas. La
-    // restauración corre con la bóveda bloqueada, como por
-    // su puerta (con la sesión viva, Windows no deja
-    // sustituir la base de memoria abierta).
+    // restauración corre tras el desmontaje de cirugía,
+    // como por su puerta (con mangos vivos sobre la base
+    // de memoria, Windows no deja sustituirla).
+    await dismantleVaultForSurgery();
     wipeStore();
-    await call("nido:vault-lock");
     await restoreVaultBackup({
       dir: dirs().base,
       vaultDir: dirs().vault,
