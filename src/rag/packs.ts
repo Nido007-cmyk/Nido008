@@ -551,14 +551,14 @@ async function openPack(pack: CatalogModel): Promise<OpenPack | null> {
     const parsed = Number(rawFormatVersion);
     if (!Number.isInteger(parsed) || parsed <= 0) {
       console.warn(`[packs] ${pack.filename} declares an unreadable formatVersion (${rawFormatVersion}); skipping it`);
-      await db.closeAsync().catch(() => {});
+      await db.closeAsync().catch(() => {}); // silencio-justificado: cierra la base de un pack que se salta por su versión; la causa ya va en el aviso y un fallo al cerrar no debe enmascararla
       return null;
     }
     if (parsed > MAX_PACK_FORMAT_VERSION) {
       console.warn(
         `[packs] ${pack.filename} declares formatVersion ${parsed}, newer than this reader understands (max ${MAX_PACK_FORMAT_VERSION}); skipping`,
       );
-      await db.closeAsync().catch(() => {});
+      await db.closeAsync().catch(() => {}); // silencio-justificado: cierra la base de un pack que se salta por su versión; la causa ya va en el aviso y un fallo al cerrar no debe enmascararla
       return null;
     }
     formatVersion = parsed;
