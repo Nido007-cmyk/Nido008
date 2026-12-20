@@ -204,6 +204,20 @@ export const lessons: GuideLessonDecl[] = [
     examples: [],
   },
   {
+    // G-P1: la sección NIDO (mensajes entre aparatos) no
+    // tenía lección y la guía callaba una superficie entera
+    // de la navegación. Nace en cada-dia tras la de la voz:
+    // es uso diario y su puerta es la bóveda abierta, como
+    // la voz. Sin ejemplos de chat: su ejemplo es la propia
+    // sección (emparejar con el código y conectar), una ruta
+    // real de la app; sus etiquetas son las de las tarjetas
+    // que la lección recorre.
+    id: "mensajes-nido",
+    module: "cada-dia",
+    labels: ["pcSurface.navNido", "nido.termsAccept", "nido.myCodeTitle", "pcNido.fingerprintLabel", "nido.pairTitle", "nido.pairButton", "nido.nearbyTitle", "pcNido.linkStart", "nido.connect", "nido.verify"],
+    examples: [],
+  },
+  {
     id: "emergencias",
     module: "seguridad",
     labels: ["pcSurface.navEmergency"],
@@ -272,6 +286,20 @@ export const lessons: GuideLessonDecl[] = [
     module: "seguridad",
     labels: ["agentPermissions.toolsTitle", "agentPermissions.historyTitle", "agentPermissions.undo"],
     examples: [{ route: "model-judged" }],
+  },
+  {
+    // G-P2: la API local y los servidores MCP no tenían
+    // lección: dos puertas reales de la app (una hacia
+    // fuera, otra hacia dentro) sin letra en la guía. Nace
+    // en seguridad tras la de permisos, su pariente: las
+    // dos tratan de quién puede pedirle qué a NIDO. Sin
+    // ejemplos de chat: su ejemplo son las dos tarjetas de
+    // Ajustes; sin `tools` declaradas, como la de permisos,
+    // para no encender avisos sobre la propia lección.
+    id: "api-local-y-mcp",
+    module: "seguridad",
+    labels: ["pcLocalApi.title", "pcLocalApi.toggle", "pcLocalApi.keyShow", "pcLocalApi.keyRotate", "pcMcp.title", "pcMcp.addTitle", "pcMcp.add", "pcMcp.reconnect", "pcMcp.remove"],
+    examples: [],
   },
   {
     id: "preguntar-sin-internet",

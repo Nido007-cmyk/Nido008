@@ -14,10 +14,13 @@
  * La unidad de juicio es el CAMPO de la lección (`title`, `what`,
  * cada `steps[i]`, cada `examples[i]`, `tip`), identificado como
  * `modules[m].lessons[l]#<id>.<campo>`, y cada cadena de la carcasa
- * como unidad `carcasa.<clave>`: 249 unidades por idioma, 747 en
+ * como unidad `carcasa.<clave>`: 266 unidades por idioma, 798 en
  * total (234 y 702 al nacer la guarda en F-19; los 45 pasos de
  * las cuatro lecciones que los traían vacíos, pegados por la
- * unidad de los pasos de la guía, suman 15 por idioma). Nivel 1 (GG-1 a GG-10): marcos prohibidos en todo el
+ * unidad de los pasos de la guía, suman 15 por idioma; la
+ * guía-verdad del 2026-12-19 suma 17 por idioma: las lecciones
+ * mensajes-nido y api-local-y-mcp, 8 unidades cada una, y el
+ * paso de la memoria portable de GR-PC1). Nivel 1 (GG-1 a GG-10): marcos prohibidos en todo el
  * subárbol, ejemplos y carcasa incluidos; ninguna negación los
  * salva. Nivel 2 (GM-1 a GM-6): menciones que solo pasan con
  * negación gobernada en el MISMO campo (la lista cerrada de
@@ -316,19 +319,19 @@ function patternsFor(
 
 describe("guarda de promesas de la guía (F-19 · D-6)", () => {
   // El alambre de disparo de la enumeración (§2 del diseño):
-  // 29 lecciones por idioma, el conjunto de ids del catálogo y
+  // 31 lecciones por idioma, el conjunto de ids del catálogo y
   // el censo entero de unidades, para que la guarda no barra en
   // silencio una guía encogida el día que un local pierda una
   // lección por accidente.
-  it("la enumeración cobra las 29 lecciones del catálogo y las 747 unidades", () => {
+  it("la enumeración cobra las 31 lecciones del catálogo y las 798 unidades", () => {
     const catalogIds = CATALOG_LESSONS.map((l) => l.id).sort();
-    expect(catalogIds).toHaveLength(29);
+    expect(catalogIds).toHaveLength(31);
     for (const lang of LOCALES) {
       const { units, lessonIds } = guideUnits(lang);
       expect([...lessonIds].sort(), `ids de la guía en ${lang}`).toEqual(catalogIds);
-      expect(units.length, `unidades de juicio en ${lang}`).toBe(249);
+      expect(units.length, `unidades de juicio en ${lang}`).toBe(266);
     }
-    expect(ALL_UNITS).toHaveLength(747);
+    expect(ALL_UNITS).toHaveLength(798);
   });
 
   // Nivel 1: prohibido en todo el subárbol, ejemplos y carcasa
