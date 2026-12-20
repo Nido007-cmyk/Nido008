@@ -607,6 +607,20 @@
             ],
             "examples": [],
             "tip": "If NIDO's voice is not downloaded, reading can use your operating system's voice when the fallback is on: it sounds different, and the Voice section always tells you which one is speaking."
+          },
+          {
+            "id": "mensajes-nido",
+            "title": "NIDO messages",
+            "what": "From the “NIDO” section you can write to another NIDO over your local Wi-Fi, with no internet and no servers, with your messages encrypted end to end. On the PC there is no other path between the two devices: both NIDOs have to be on the same Wi-Fi. You only talk with people you pair with a code, and the section works only while the vault is unlocked, because your contacts' keys live encrypted with it.",
+            "steps": [
+              "Open the “NIDO” section in the main navigation. The first time, NIDO shows you the terms of the messages: read them and tap “I understand and accept”. If Windows asks whether NIDO may use private networks, allow it on private networks: that is what lets another NIDO on your Wi-Fi find you.",
+              "In the “My code” card you have your code and, under “Your fingerprint:”, your fingerprint. Give the code to your contact (they can paste it, or read it as a QR in their NIDO) and read the fingerprint aloud to each other before trusting it.",
+              "In the “Pair contact” card, paste your contact's code (the text of their QR; it starts with NIDO1:) and tap “Pair”. If that name is already one of your contacts but the code is a different identity, NIDO asks you to choose: replace it, keep it as a different person with a new name, or cancel. Nothing is replaced unless you say so.",
+              "In the “Nearby devices” card, tap “Turn the link on”: the NIDOs on your same Wi-Fi show up, and on a paired contact you tap “Connect”. A stranger who is not paired is rejected on its own.",
+              "Tap a contact's name to open the conversation and write. If your contact is out of reach, the message stays in an encrypted queue and is sent when they show up on the same network. Each contact also has “Verify”, to compare the fingerprints again, and buttons to block, report or delete them, and each one asks you first."
+            ],
+            "examples": [],
+            "tip": "If nobody shows up under “Nearby devices”, check that the other NIDO has its messages open, that both are on the same Wi-Fi and that your link is on."
           }
         ]
       },
@@ -659,12 +673,12 @@
           {
             "id": "bloquear-la-boveda",
             "title": "Locking the vault",
-            "what": "The first card on the Security tab in Settings tells you the state of your vault: it locks with your password and, while it is open, your data lives only on this device. Its “Lock” button locks it right away, without closing the app: the gate asks for your password again and nothing opens until you type it. The card also restates what is fixed: the password was set when the vault was created and cannot be changed or recovered. The backup, the key rotation, the restore and the erase live on the cards below, and the next lesson, “The encrypted memory and its gate”, teaches them.",
+            "what": "The first card on the Security tab in Settings tells you the state of your vault: it locks with your password and, while it is open, your data lives only on this device. Its “Lock” button locks it right away, without closing the app: the gate asks for your password again and nothing opens until you type it. The card also restates what is fixed: the password is set when the vault is created and cannot be changed in place, and if you forget it nobody can give it back: the way back is a backup with its password, on the card below. The backup, the key rotation, the restore and the erase live on the cards below, and the next lesson, “The encrypted memory and its gate”, teaches them.",
             "steps": [
               "Open Settings and go to Security: the first card is the vault's status card.",
               "Read what it says: your vault locks with your password and, while it is open, your data lives only on this device.",
               "Choose “Lock” to lock it right away, without closing the app: the gate asks for your password again.",
-              "Remember the card's note: the password was set when the vault was created and cannot be changed or recovered; the backup and the erase are on the cards below."
+              "Remember the card's note: the password was set when the vault was created and cannot be changed in place; if you forget it, the way back is a backup with its password. The backup, the key rotation, the restore and the erase are on the cards below."
             ],
             "examples": [],
             "tip": "Locking does not close the app or delete anything: it only puts the gate back. It is the gesture for stepping away from the computer for a moment without leaving your things open."
@@ -679,6 +693,7 @@
               "Type it and come in: your conversations and your things are intact, just as you left them.",
               "In Settings, under Security, export your backup and keep it off the computer; without its password, that file cannot be restored.",
               "To bring your things back from a backup, on that same card tap \"Choose a backup\", select the file and accept the notice: what is here now is replaced by what the backup holds and the app restarts.",
+              "You can also carry just your memory to another NIDO: on the “Portable memory” card, in Security, you export what NIDO remembers about you (facts, people, notes, pending reminders, preferences and your journal) as one encrypted .age file. NIDO shows you the file's key only once and keeps neither the key nor the file: keep the key safe before you close the panel. Importing adds to what is already here and never replaces anything.",
               "If you forget your vault password, at the gate choose \"Forgot your password?\", select your backup, type its password and create a new vault password: the app restarts and everything opens with the new one."
             ],
             "examples": [],
@@ -699,6 +714,20 @@
               "What can NIDO do on its own, and how do I take a permission away?"
             ],
             "tip": "Turning a tool off does not erase anything the agent already did: that is what the history is for, with its “Undo” and its delete."
+          },
+          {
+            "id": "api-local-y-mcp",
+            "title": "Local API and MCP",
+            "what": "Two cards in Settings let other programs on this same computer work with your NIDO, each in its own way, and both are quiet until you do something. The local API lets an app ask NIDO questions the way apps use the OpenAI API: it listens only on this computer, never on your network, and only while NIDO is unlocked, and a key you control decides which apps may ask. MCP goes the other way: you add the programs yourself (none comes with NIDO), NIDO starts them when you open the vault and closes them when you lock it, and their tools can only be used in the chat, asking you first every time.",
+            "steps": [
+              "For the API: open Settings, the Security tab, and find the “Local API” card. Turn on “Turn on the local API”: the card shows the address for the other app and its key, hidden until you tap “Show”. Copy both into the app you trust; the model name it should use is nido.",
+              "To close the door, turn the switch off: nothing is listening. With “Change key” you cut off every app that had the old key: the old one stops working right away.",
+              "When an app asks NIDO through the API to do or save something (save a note, create a reminder, read your NIDO messages), a card covers the screen saying where the request came from, and nothing happens until you approve it. If you don't answer, the answer is no.",
+              "For MCP: open Settings, the Tone tab, and find the “Tools from other programs (MCP)” card. Under “Add a program” write a short name, the program and its arguments, one per line, and tap “Add”. Each program you add has its own switch, its list of tools, and “Connect again” and “Remove”.",
+              "When NIDO wants to use one of those tools in the chat, it asks you first and shows you the exact data it would send. Without your yes, the tool is not used."
+            ],
+            "examples": [],
+            "tip": "Give the key only to apps you trust: with it, an app can ask NIDO about your documents and what it remembers, and NIDO cannot control what the app does with the answers. And only add MCP programs you trust: a program runs with your permissions, and what it does on its own (use the internet, open your files) is outside NIDO's sight and doesn't appear in its network log."
           }
         ]
       },

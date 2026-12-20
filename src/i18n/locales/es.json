@@ -607,6 +607,20 @@
             ],
             "examples": [],
             "tip": "Si la voz de NIDO no está descargada, la lectura puede sonar con la voz de tu sistema operativo si dejas encendida la reserva: suena distinta y la sección Voz te dice siempre cuál está sonando."
+          },
+          {
+            "id": "mensajes-nido",
+            "title": "Mensajes NIDO",
+            "what": "Desde la sección «NIDO» te escribes con otro NIDO por tu Wi-Fi local, sin internet ni servidores, con los mensajes cifrados de extremo a extremo. En el PC no hay otro camino entre los dos aparatos: tienen que estar en la misma Wi-Fi. Solo hablas con quien emparejas con un código, y la sección funciona solo con la bóveda desbloqueada, porque las claves de tus contactos viven cifradas con ella.",
+            "steps": [
+              "Abre la sección «NIDO» en la navegación principal. La primera vez, NIDO te enseña los términos de los mensajes: léelos y haz clic en «Entiendo y acepto». Si Windows pregunta si NIDO puede usar las redes privadas, permítelo en redes privadas: es lo que deja que otro NIDO de tu Wi-Fi te encuentre.",
+              "En la tarjeta «Mi código» tienes tu código y, bajo «Tu huella:», tu huella. Pásale el código a tu contacto (puede pegarlo o leerlo como QR en su NIDO) y verifiquen la huella leyéndola en voz alta antes de confiar.",
+              "En la tarjeta «Emparejar contacto», pega el código de tu contacto (el texto de su QR; empieza por NIDO1:) y haz clic en «Emparejar». Si ese nombre ya es uno de tus contactos pero el código es una identidad distinta, NIDO te pide elegir: reemplazarla, guardarla como otra persona con un nombre nuevo o cancelar. Nada se reemplaza sin que lo digas.",
+              "En la tarjeta «Dispositivos cercanos», haz clic en «Activar el enlace»: aparecen los NIDO de tu misma Wi-Fi y, en un contacto emparejado, haces clic en «Conectar». Un desconocido que no esté emparejado se rechaza solo.",
+              "Haz clic en el nombre de un contacto para abrir la conversación y escribir. Si tu contacto está fuera de alcance, el mensaje queda en una cola cifrada y se envía cuando aparezca en la misma red. Cada contacto tiene además «Verificar», para comparar las huellas otra vez, y botones para bloquearlo, denunciarlo o eliminarlo, y cada uno pregunta antes."
+            ],
+            "examples": [],
+            "tip": "Si no aparece nadie en «Dispositivos cercanos», comprueba que el otro NIDO tenga sus mensajes abiertos, que los dos estén en la misma Wi-Fi y que tu enlace esté activado."
           }
         ]
       },
@@ -659,12 +673,12 @@
           {
             "id": "bloquear-la-boveda",
             "title": "Bloquear la bóveda",
-            "what": "La primera tarjeta de la pestaña «Seguridad» de los Ajustes dice el estado de tu bóveda: se bloquea con tu contraseña y, mientras está abierta, tus datos solo viven en este dispositivo. Su botón «Bloquear» la bloquea en el momento, sin cerrar la app: la puerta vuelve a pedir tu contraseña y nada se abre hasta que la escribas. La tarjeta también recuerda lo que es fijo: la contraseña se fijó al crear la bóveda y no se puede cambiar ni recuperar. El respaldo, la rotación de la clave, la restauración y el borrado viven en las tarjetas de abajo, y los enseña la lección siguiente, «La memoria cifrada y su puerta».",
+            "what": "La primera tarjeta de la pestaña «Seguridad» de los Ajustes dice el estado de tu bóveda: se bloquea con tu contraseña y, mientras está abierta, tus datos solo viven en este dispositivo. Su botón «Bloquear» la bloquea en el momento, sin cerrar la app: la puerta vuelve a pedir tu contraseña y nada se abre hasta que la escribas. La tarjeta también recuerda lo que es fijo: la contraseña se fija al crear la bóveda, no se puede cambiar sobre la marcha, y si la olvidas nadie te la puede devolver: la vuelta es un respaldo con su contraseña, en la tarjeta de abajo. El respaldo, la rotación de la clave, la restauración y el borrado viven en las tarjetas de abajo, y los enseña la lección siguiente, «La memoria cifrada y su puerta».",
             "steps": [
               "Abre Ajustes y entra en Seguridad: la primera tarjeta es la del estado de la bóveda.",
               "Lee lo que dice: tu bóveda se bloquea con tu contraseña y, mientras está abierta, tus datos solo viven en este dispositivo.",
               "Haz clic en «Bloquear» para bloquearla en el momento, sin cerrar la app: la puerta vuelve a pedir la contraseña.",
-              "Recuerda la nota de la tarjeta: la contraseña se fijó al crear la bóveda, no se puede cambiar ni recuperar; el respaldo y el borrado están en las tarjetas de abajo."
+              "Recuerda la nota de la tarjeta: la contraseña se fijó al crear la bóveda y no se puede cambiar sobre la marcha; si la olvidas, la vuelta es un respaldo con su contraseña. El respaldo, la rotación de la clave, la restauración y el borrado están en las tarjetas de abajo."
             ],
             "examples": [],
             "tip": "Bloquear no cierra la app ni borra nada: solo vuelve a poner la puerta. Es el gesto para apartarte un momento de la computadora sin dejar tus cosas abiertas."
@@ -679,6 +693,7 @@
               "Escríbela y entra: tus conversaciones y tus cosas están íntegras, tal como las dejaste.",
               "En Ajustes, en Seguridad, exporta tu respaldo y guárdalo fuera de la computadora; sin su contraseña, ese archivo no se puede restaurar.",
               "Para traer tus cosas de un respaldo, en esa misma tarjeta haz clic en «Elegir un respaldo», selecciona el archivo y acepta el aviso: lo que hay ahora se sustituye por lo del respaldo y la app se reinicia.",
+              "También puedes llevarte solo tu memoria a otro NIDO: en la tarjeta «Memoria portable», en Seguridad, exportas lo que NIDO recuerda de ti (hechos, personas, notas, recordatorios pendientes, preferencias y tu diario) como un solo archivo .age cifrado. NIDO te enseña la clave del archivo una sola vez y no guarda ni la clave ni el archivo: guarda la clave a salvo antes de cerrar el panel. Al importar, se suma a lo que ya hay y nunca sustituye nada.",
               "Si olvidas la contraseña de la bóveda, en la puerta elige «¿Perdiste tu contraseña?», selecciona tu respaldo, escribe su contraseña y crea una contraseña de bóveda nueva: la app se reinicia y todo abre con la nueva."
             ],
             "examples": [],
@@ -699,6 +714,20 @@
               "¿qué puede hacer NIDO por su cuenta y cómo le quito un permiso?"
             ],
             "tip": "Apagar una herramienta no borra nada de lo que el agente ya hizo: para eso está el historial, con su «Deshacer» y su borrado."
+          },
+          {
+            "id": "api-local-y-mcp",
+            "title": "API local y MCP",
+            "what": "Dos tarjetas de Ajustes dejan que otros programas de este mismo equipo trabajen con tu NIDO, cada una a su manera, y las dos están quietas hasta que haces algo. La API local deja que una app le haga preguntas a NIDO como las apps usan la API de OpenAI: escucha solo en este equipo, nunca en tu red, y solo mientras NIDO está desbloqueado, y una clave que controlas tú decide qué apps pueden preguntar. MCP va al revés: los programas los añades tú (ninguno viene con NIDO), NIDO los arranca al abrir la bóveda y los cierra al bloquearla, y sus herramientas solo se pueden usar en el chat, preguntándote antes cada vez.",
+            "steps": [
+              "Para la API: abre Ajustes, la pestaña de Seguridad, y busca la tarjeta «API local». Enciende «Encender la API local»: la tarjeta enseña la dirección para la otra app y su clave, oculta hasta que haces clic en «Mostrar». Copia las dos en la app en la que confías; el nombre de modelo que debe usar es nido.",
+              "Para cerrar la puerta, apaga el interruptor: ya no escucha nada. Con «Cambiar clave» cortas el paso a toda app que tuviera la clave vieja: la antigua deja de funcionar al momento.",
+              "Cuando una app le pide a NIDO por la API que haga o guarde algo (guardar una nota, crear un recordatorio, leer tus mensajes NIDO), una tarjeta cubre la pantalla diciendo de dónde viene la petición, y no pasa nada hasta que la apruebas. Si no respondes, la respuesta es no.",
+              "Para MCP: abre Ajustes, la pestaña de Tono, y busca la tarjeta «Herramientas de otros programas (MCP)». En «Añadir un programa» escribe un nombre corto, el programa y sus argumentos, uno por línea, y haz clic en «Añadir». Cada programa que añades tiene su propio interruptor, su lista de herramientas, y «Volver a conectar» y «Quitar».",
+              "Cuando NIDO quiere usar una de esas herramientas en el chat, te pregunta antes y te enseña los datos exactos que enviaría. Sin tu sí, la herramienta no se usa."
+            ],
+            "examples": [],
+            "tip": "Pásale la clave solo a apps en las que confíes: con ella, una app puede preguntarle a NIDO por tus documentos y por lo que recuerda, y NIDO no puede controlar qué hace la app con las respuestas. Y añade solo programas MCP en los que confíes: un programa corre con tus permisos, y lo que haga por su cuenta (usar internet, abrir tus archivos) queda fuera de la vista de NIDO y no aparece en su registro de red."
           }
         ]
       },

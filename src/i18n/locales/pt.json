@@ -607,6 +607,20 @@
             ],
             "examples": [],
             "tip": "Se a voz do NIDO não estiver baixada, a leitura pode soar com a voz do seu sistema operacional se a reserva estiver ligada: ela soa diferente, e a seção Voz sempre diz qual está falando."
+          },
+          {
+            "id": "mensajes-nido",
+            "title": "Mensagens NIDO",
+            "what": "Na seção «NIDO» você escreve para outro NIDO pelo seu Wi-Fi local, sem internet nem servidores, com as mensagens criptografadas de ponta a ponta. No PC não há outro caminho entre os dois aparelhos: os dois NIDO precisam estar no mesmo Wi-Fi. Você só conversa com quem emparelha com um código, e a seção só funciona com o cofre desbloqueado, porque as chaves dos seus contatos ficam criptografadas com ele.",
+            "steps": [
+              "Abra a seção «NIDO» na navegação principal. Na primeira vez, o NIDO mostra os termos das mensagens: leia e clique em «Entendo e aceito». Se o Windows perguntar se o NIDO pode usar as redes privadas, permita nas redes privadas: é isso que deixa outro NIDO do seu Wi-Fi encontrar você.",
+              "No cartão «Meu código» estão o seu código e, em «Sua impressão digital:», a sua impressão digital. Passe o código ao seu contato (ele pode colar ou ler como QR no NIDO dele) e confiram a impressão digital lendo-a em voz alta antes de confiar.",
+              "No cartão «Emparelhar contato», cole o código do seu contato (o texto do QR dele; começa com NIDO1:) e clique em «Emparelhar». Se esse nome já for um dos seus contatos, mas o código for uma identidade diferente, o NIDO pede que você escolha: substituir, guardar como outra pessoa com um nome novo ou cancelar. Nada é substituído sem você dizer.",
+              "No cartão «Dispositivos próximos», clique em «Ativar o enlace»: os NIDO do mesmo Wi-Fi aparecem e, em um contato emparelhado, você clica em «Conectar». Um desconhecido que não esteja emparelhado é rejeitado sozinho.",
+              "Clique no nome de um contato para abrir a conversa e escrever. Se o seu contato estiver fora de alcance, a mensagem fica em uma fila criptografada e é enviada quando ele aparecer na mesma rede. Cada contato tem ainda «Verificar», para comparar as impressões digitais outra vez, e botões para bloquear, denunciar ou excluir, e cada um pergunta antes."
+            ],
+            "examples": [],
+            "tip": "Se não aparecer ninguém em «Dispositivos próximos», confira se o outro NIDO está com as mensagens abertas, se os dois estão no mesmo Wi-Fi e se o seu enlace está ativado."
           }
         ]
       },
@@ -659,12 +673,12 @@
           {
             "id": "bloquear-la-boveda",
             "title": "Bloquear o cofre",
-            "what": "O primeiro cartão da aba «Segurança» dos Ajustes diz o estado do seu cofre: ele se bloqueia com a sua senha e, enquanto está aberto, os seus dados vivem só neste computador. O botão «Bloquear» bloqueia na hora, sem fechar o app: a porta volta a pedir a sua senha e nada abre até você digitá-la. O cartão também lembra o que é fixo: a senha foi definida ao criar o cofre e não pode ser trocada nem recuperada. A cópia, a troca da chave, a restauração e o apagamento ficam nos cartões de baixo, e quem ensina todos eles é a lição seguinte, «A memória cifrada e a sua porta».",
+            "what": "O primeiro cartão da aba «Segurança» dos Ajustes diz o estado do seu cofre: ele se bloqueia com a sua senha e, enquanto está aberto, os seus dados vivem só neste computador. O botão «Bloquear» bloqueia na hora, sem fechar o app: a porta volta a pedir a sua senha e nada abre até você digitá-la. O cartão também lembra o que é fixo: a senha é definida ao criar o cofre, não pode ser trocada no lugar, e se você a esquecer ninguém pode devolvê-la: a volta é uma cópia com a senha dela, no cartão abaixo. A cópia, a troca da chave, a restauração e o apagamento ficam nos cartões de baixo, e quem ensina todos eles é a lição seguinte, «A memória cifrada e a sua porta».",
             "steps": [
               "Abra os Ajustes e entre em Segurança: o primeiro cartão é o do estado do cofre.",
               "Leia o que ele diz: o seu cofre se bloqueia com a sua senha e, enquanto está aberto, os seus dados vivem só neste computador.",
               "Toque em «Bloquear» para bloquear na hora, sem fechar o app: a porta volta a pedir a senha.",
-              "Lembre o aviso do cartão: a senha foi definida ao criar o cofre, não pode ser trocada nem recuperada; a cópia e o apagamento estão nos cartões de baixo."
+              "Lembre o aviso do cartão: a senha foi definida ao criar o cofre e não pode ser trocada no lugar; se você a esquecer, a volta é uma cópia com a senha dela. A cópia, a troca da chave, a restauração e o apagamento estão nos cartões de baixo."
             ],
             "examples": [],
             "tip": "Bloquear não fecha o app nem apaga nada: só coloca a porta de volta. É o gesto para sair do computador por um momento sem deixar as suas coisas abertas."
@@ -679,6 +693,7 @@
               "Escreva-a e entre: as suas conversas e as suas coisas estão íntegras, tal como você as deixou.",
               "Em Ajustes, em Segurança, exporte a sua cópia e guarde ela fora do computador; sem a senha dela, esse arquivo não pode ser restaurado.",
               "Para trazer as suas coisas de uma cópia, nesse mesmo cartão toque em \"Escolher uma cópia\", selecione o arquivo e aceite o aviso: o que está aqui agora é substituído pelo que está na cópia e o app reinicia.",
+              "Você também pode levar só a sua memória para outro NIDO: no cartão «Memória portátil», em Segurança, você exporta o que o NIDO lembra de você (fatos, pessoas, notas, lembretes pendentes, preferências e o seu diário) como um único arquivo .age criptografado. O NIDO mostra a chave do arquivo uma única vez e não guarda nem a chave nem o arquivo: guarde a chave em segurança antes de fechar o painel. Ao importar, ele soma ao que já existe e nunca substitui nada.",
               "Se você esquecer a senha do cofre, na porta escolha «Esqueceu sua senha?», selecione a sua cópia, escreva a senha dela e crie uma nova senha do cofre: o app reinicia e tudo abre com a nova."
             ],
             "examples": [],
@@ -699,6 +714,20 @@
               "o que o NIDO pode fazer por conta própria e como tiro uma permissão dele?"
             ],
             "tip": "Desligar uma ferramenta não apaga nada do que o agente já fez: para isso existe o histórico, com o seu «Desfazer» e a sua limpeza."
+          },
+          {
+            "id": "api-local-y-mcp",
+            "title": "API local e MCP",
+            "what": "Dois cartões dos Ajustes permitem que outros programas deste mesmo computador trabalhem com o seu NIDO, cada um do seu jeito, e os dois ficam quietos até você fazer algo. A API local permite que um app faça perguntas ao NIDO do jeito que os apps usam a API da OpenAI: ela escuta só neste computador, nunca na sua rede, e só enquanto o NIDO está desbloqueado, e uma chave que você controla decide quais apps podem perguntar. O MCP vai no sentido contrário: os programas são adicionados por você (nenhum vem com o NIDO), o NIDO os inicia quando você abre o cofre e os fecha quando você o bloqueia, e as ferramentas deles só podem ser usadas no chat, perguntando a você antes a cada vez.",
+            "steps": [
+              "Para a API: abra os Ajustes, a aba de Segurança, e procure o cartão «API local». Ligue «Ligar a API local»: o cartão mostra o endereço para o outro app e a chave dele, escondida até você clicar em «Mostrar». Copie os dois no app em que você confia; o nome do modelo que ele deve usar é nido.",
+              "Para fechar a porta, desligue o interruptor: nada fica escutando. Com «Trocar chave» você corta o caminho de todo app que tinha a chave antiga: a antiga para de funcionar na hora.",
+              "Quando um app pede ao NIDO pela API que faça ou guarde algo (salvar uma nota, criar um lembrete, ler suas mensagens NIDO), um cartão cobre a tela dizendo de onde vem o pedido, e nada acontece até você aprovar. Se você não responder, a resposta é não.",
+              "Para o MCP: abra os Ajustes, a aba de Tom, e procure o cartão «Ferramentas de outros programas (MCP)». Em «Adicionar um programa» escreva um nome curto, o programa e os argumentos dele, um por linha, e clique em «Adicionar». Cada programa adicionado tem seu próprio interruptor, sua lista de ferramentas, e «Conectar de novo» e «Remover».",
+              "Quando o NIDO quer usar uma dessas ferramentas no chat, ele pergunta antes e mostra os dados exatos que enviaria. Sem o seu sim, a ferramenta não é usada."
+            ],
+            "examples": [],
+            "tip": "Passe a chave só para apps em que você confia: com ela, um app pode perguntar ao NIDO sobre os seus documentos e sobre o que ele lembra, e o NIDO não pode controlar o que o app faz com as respostas. E adicione só programas MCP em que você confia: um programa roda com as suas permissões, e o que ele fizer por conta própria (usar a internet, abrir os seus arquivos) fica fora da vista do NIDO e não aparece no registro de rede dele."
           }
         ]
       },
