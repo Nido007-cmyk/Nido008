@@ -260,16 +260,18 @@ describe("ESC-P1 · la partición del historial", () => {
     const quarantined = readdirSync(convDir()).filter((n) => n.includes(".corrupt-"));
     expect(quarantined).toHaveLength(1);
     expect(readIndex().parts.map((p) => p.id).sort()).toEqual(["alfa", "gamma"]);
-    // Y la cuarentena que no puede ni moverse (un
-    // directorio con el nombre de una parte huérfana: no se
-    // lee y su renombrado durable tampoco aterriza) no
-    // cierra la bóveda: la carga sirve las demás y la
-    // huérfana queda donde está, con su marca.
+    // Y la cuarentena inmóvil no cierra la bóveda: un
+    // directorio con el nombre de una parte huérfana no se
+    // lee, y su renombrado durable no aterriza en Linux
+    // (en Windows la cuarentena sí lo mueve: las dos
+    // salidas son la misma conducta, la carga sigue con
+    // las demás y la huérfana no se sirve, con su marca).
+    // Antes de la guarda, este caso lanzaba fuera de la
+    // carga y el desbloqueo entero caía.
     mkdirSync(path.join(convDir(), partFileFor("huerfana")), { recursive: true });
     const photo2 = await lockUnlock();
     expect(photo2.conversations.map((c) => c.id).sort()).toEqual(["alfa", "gamma"]);
     expect(photo2.dataNotice).toBe("corrupt");
-    expect(existsSync(path.join(convDir(), partFileFor("huerfana")))).toBe(true);
     rmSync(path.join(convDir(), partFileFor("huerfana")), { recursive: true, force: true });
   });
 
@@ -417,8 +419,12 @@ describe("ESC-P1 · la partición del historial", () => {
     expect(entryPaths).toContain(`store/conversations/${partFileFor("beta")}`);
     // El destino pierde su historial y lo recupera del
     // respaldo: la carga sirve las dos conversaciones con
-    // sus turnos, desde las partes restauradas.
+    // sus turnos, desde las partes restauradas. La
+    // restauración corre con la bóveda bloqueada, como por
+    // su puerta (con la sesión viva, Windows no deja
+    // sustituir la base de memoria abierta).
     wipeStore();
+    await call("nido:vault-lock");
     await restoreVaultBackup({
       dir: dirs().base,
       vaultDir: dirs().vault,
