@@ -120,7 +120,7 @@ in this repo's first issue.
    ```
 
    The value must match the `.sha256` file exactly. The
-   SHA-256 of the installer is `PENDING: copied from the v0.1.9-alpha release's .sha256 before merging`. If the
+   SHA-256 of the installer is `c99c94960342e3b62bd221b85ef88a6ae5abc52ab40d79815d54e7c229c6ef6e`. If the
    value does not match, delete the download and get it again
    from the release page.
 3. Run the installer. Windows will show a SmartScreen notice
@@ -176,7 +176,7 @@ reminders, calendar and contact import and export in .ics and
 reports, the built-in guide, the optional local API for other
 apps on this computer and MCP tools with a yes for every call.
 
-At the last verified milestone (the CI run on main, run 50583955423 on b8fbc052), the test battery passed with no failures, on Windows and on Linux: 761 test files passing and 18 skipped; 13935 tests passing on Linux and 13930 on Windows, 10 expected failures and 154 (Linux) to 159 (Windows) skipped (the suites that need the house's own model files declare their skip by name).
+At the last verified milestone (the CI run on main, run 50646356113 on 238dca59, the commit v0.1.9-alpha was built from), the test battery passed with no failures, on Windows and on Linux: 780 test files passing and 18 skipped; 14410 tests passing on Linux and 14405 on Windows, 10 expected failures and 154 (Linux) to 159 (Windows) skipped (the suites that need the house's own model files declare their skip by name).
 
 The public CI runs the full battery, on Windows and on Linux,
 on what this repository ships: the suites that need the house's own model files
@@ -192,7 +192,7 @@ better.
 NIDO also lives on Android, with the same promise: fully
 offline, private, no accounts. Get the current Android
 release,
-[v0.1.151-alpha](https://github.com/Nido007-cmyk/Nido/releases/tag/v0.1.151-alpha),
+[v0.1.152-alpha](https://github.com/Nido007-cmyk/Nido/releases/tag/v0.1.152-alpha),
 from the mobile repository.
 
 ## Build from source
