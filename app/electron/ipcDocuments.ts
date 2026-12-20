@@ -34,9 +34,23 @@ export function registerDocumentIpc(): void {
       : [];
     if (paths.length === 0) return { ok: false, reason: "no-paths" };
     const files: PickedDocumentFile[] = [];
+    // H-P7: el fichero que no se puede medir no entra en
+    // la tanda como un fichero sin tamaño (size: null y a
+    // ver qué pasa dentro): la respuesta lo marca ilegible
+    // con su nombre, y si ninguno se puede medir la tanda
+    // entera es ese fallo, nombrado.
+    const unreadable: string[] = [];
     for (const p of paths) {
+      const name = p.split(/[\\/]/).pop() ?? p;
       const st = await stat(p).catch(() => null);
-      files.push({ uri: p, name: p.split(/[\\/]/).pop() ?? p, size: st ? st.size : null });
+      if (!st) {
+        unreadable.push(name);
+        continue;
+      }
+      files.push({ uri: p, name, size: st.size });
+    }
+    if (files.length === 0) {
+      return { ok: false, reason: "unreadable", unreadable };
     }
     const fallback = files[0].name.replace(/\.[^.]+$/, "");
     const explicit = typeof args?.name === "string" && args.name.trim().length > 0 ? args.name.trim() : null;
@@ -90,6 +104,7 @@ export function registerDocumentIpc(): void {
           warnings: [...createdAll.flatMap((c) => c.importWarnings ?? []), ...failedWarnings],
           searchPending: createdAll.some((c) => c.searchPending),
           evictedNames: createdAll.flatMap((c) => c.evictedNames ?? []),
+          unreadable,
         };
       }
       const name = explicit ?? fallback;
@@ -108,6 +123,7 @@ export function registerDocumentIpc(): void {
         // presupuesto expulsó para hacer sitio a esta
         // importación, nombradas en la misma respuesta.
         evictedNames: created.evictedNames ?? [],
+        unreadable,
       };
     } catch (e) {
       const code = (e as { code?: unknown })?.code;

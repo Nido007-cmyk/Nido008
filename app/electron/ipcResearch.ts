@@ -107,7 +107,15 @@ export function registerResearchIpc(): void {
   // de colecciones. Nada se exporta solo.
   handle("nido:research-report-export", async (_event, args: { id: string }) => {
     if (!session) return { ok: false, reason: "locked" };
-    const report = await getResearchReport(args.id).catch(() => null);
+    // H-P7: «no existe» y «no se pudo leer» no son la misma
+    // respuesta: el catch viejo convertía el fallo en null
+    // y un informe que existe se leía como si no existiera.
+    let readFailed = false;
+    const report = await getResearchReport(args.id).catch(() => {
+      readFailed = true;
+      return null;
+    });
+    if (readFailed) return { ok: false, reason: "read-failed" };
     if (!report) return { ok: false, reason: "not-found" };
     const downloads = app.getPath("downloads");
     const stamp = report.createdAt.slice(0, 10);

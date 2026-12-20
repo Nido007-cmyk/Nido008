@@ -17,7 +17,13 @@ export function registerLibraryIpc(): void {
       return { ok: false, reason: "bad-key" };
     }
     await markGuideVisited(args.key);
-    return { ok: true, guideVisited: await getGuideVisited().catch(() => []) };
+    // H-P7: la lectura de vuelta distingue «vacío» de
+    // «falló»: un catch que devuelve [] enseñaría la guía
+    // como nunca visitada con el estado olvidado en
+    // silencio.
+    const visited = await getGuideVisited().catch(() => null);
+    if (visited === null) return { ok: false, reason: "read-failed" };
+    return { ok: true, guideVisited: visited };
   });
 
   // El espejo de lectura de la marca (A-U3): la foto del
@@ -27,7 +33,11 @@ export function registerLibraryIpc(): void {
   // almacén al montar su pantalla de la guía.
   handle("nido:guide-visited", async () => {
     if (!session) return { ok: false, reason: "locked" };
-    return { ok: true, guideVisited: await getGuideVisited().catch(() => []) };
+    // H-P7: como en la marca, «sin visitas» y «no se pudo
+    // leer» no son la misma respuesta.
+    const visited = await getGuideVisited().catch(() => null);
+    if (visited === null) return { ok: false, reason: "read-failed" };
+    return { ok: true, guideVisited: visited };
   });
 
   // La sección de paquetes de Ajustes (paso 8 de E5): la lista
