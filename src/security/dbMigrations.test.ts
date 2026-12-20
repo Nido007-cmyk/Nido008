@@ -263,3 +263,135 @@ describe("MEMORY_MIGRATIONS (E10 paso 6: la primera migración real)", () => {
     ).rejects.toBeInstanceOf(MigrationPathMissingError);
   });
 });
+
+describe("MIG-02 · el gancho beforeMigrationChain del motor", () => {
+  /** El error que el gancho de la copia previa lanza en su sede viva. */
+  class PreMigrationCopyError extends Error {
+    constructor() {
+      super("la copia previa a la migración no se pudo hacer");
+      this.name = "PreMigrationCopyError";
+    }
+  }
+
+  const paso = (from: number, to: number, order: string[]): DbMigration => ({
+    from,
+    to,
+    up: async () => {
+      order.push(`up:${from}->${to}`);
+    },
+  });
+
+  it("E1 · con cadena, el gancho se invoca una vez, tras resolverla y antes del primer paso", async () => {
+    const db = makeFakeDb("1");
+    const order: string[] = [];
+    const seen: Array<{ formatId: string; from: number; to: number }> = [];
+    const res = await applyMigrations(db, {
+      formatId: "test.db",
+      supportedMajor: 2,
+      ErrorClass: TestVersionError,
+      migrations: [paso(1, 2, order)],
+      beforeMigrationChain: async (info) => {
+        seen.push(info);
+        order.push("gancho");
+      },
+    });
+    expect(seen).toEqual([{ formatId: "test.db", from: 1, to: 2 }]);
+    expect(order).toEqual(["gancho", "up:1->2"]);
+    expect(res).toEqual({ migrated: true, from: 1, to: 2 });
+    expect(db.getVersion()).toBe("2");
+  });
+
+  it("E2 · si el gancho lanza, ningún paso corre, la versión no se mueve y el reintento parte del mismo estado", async () => {
+    const db = makeFakeDb("1");
+    const order: string[] = [];
+    await expect(
+      applyMigrations(db, {
+        formatId: "test.db",
+        supportedMajor: 2,
+        ErrorClass: TestVersionError,
+        migrations: [paso(1, 2, order)],
+        beforeMigrationChain: async () => {
+          throw new PreMigrationCopyError();
+        },
+      }),
+    ).rejects.toBeInstanceOf(PreMigrationCopyError);
+    expect(order).toEqual([]);
+    expect(db.getVersion()).toBe("1");
+    const res = await applyMigrations(db, {
+      formatId: "test.db",
+      supportedMajor: 2,
+      ErrorClass: TestVersionError,
+      migrations: [paso(1, 2, order)],
+      beforeMigrationChain: async () => {},
+    });
+    expect(res.migrated).toBe(true);
+    expect(db.getVersion()).toBe("2");
+  });
+
+  it("E3 · con la versión vigente, el gancho no se invoca", async () => {
+    const db = makeFakeDb("2");
+    let calls = 0;
+    const res = await applyMigrations(db, {
+      formatId: "test.db",
+      supportedMajor: 2,
+      ErrorClass: TestVersionError,
+      migrations: [paso(1, 2, [])],
+      beforeMigrationChain: async () => {
+        calls += 1;
+      },
+    });
+    expect(res.migrated).toBe(false);
+    expect(calls).toBe(0);
+  });
+
+  it("E4 · con una versión futura, el gancho no se invoca y salta el error nombrado de siempre", async () => {
+    const db = makeFakeDb("9");
+    let calls = 0;
+    await expect(
+      applyMigrations(db, {
+        formatId: "test.db",
+        supportedMajor: 2,
+        ErrorClass: TestVersionError,
+        migrations: [paso(1, 2, [])],
+        beforeMigrationChain: async () => {
+          calls += 1;
+        },
+      }),
+    ).rejects.toBeInstanceOf(TestVersionError);
+    expect(calls).toBe(0);
+  });
+
+  it("E5 · sin camino registrado, MigrationPathMissingError y el gancho no se invoca", async () => {
+    const db = makeFakeDb("1");
+    let calls = 0;
+    await expect(
+      applyMigrations(db, {
+        formatId: "test.db",
+        supportedMajor: 3,
+        ErrorClass: TestVersionError,
+        migrations: [],
+        beforeMigrationChain: async () => {
+          calls += 1;
+        },
+      }),
+    ).rejects.toBeInstanceOf(MigrationPathMissingError);
+    expect(calls).toBe(0);
+  });
+
+  it("E6 · sin fila de versión (alta nueva), el gancho no se invoca y el estampado es el de siempre", async () => {
+    const db = makeFakeDb();
+    let calls = 0;
+    const res = await applyMigrations(db, {
+      formatId: "test.db",
+      supportedMajor: 2,
+      ErrorClass: TestVersionError,
+      migrations: [paso(1, 2, [])],
+      beforeMigrationChain: async () => {
+        calls += 1;
+      },
+    });
+    expect(res).toEqual({ migrated: false, from: 2, to: 2 });
+    expect(db.getVersion()).toBe("2");
+    expect(calls).toBe(0);
+  });
+});

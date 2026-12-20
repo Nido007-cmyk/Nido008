@@ -224,7 +224,8 @@
   "voiceInputAlert": {},
   "settings": {
     "recoveredTitle": "Settings reset",
-    "recoveredNotice": "Your settings were damaged and went back to the factory defaults. For safety, the agent's tools stay off until you review them in Settings, in the agent permissions."
+    "recoveredNotice": "Your settings were damaged and went back to the factory defaults. For safety, the agent's tools stay off until you review them in Settings, in the agent permissions.",
+    "migratedNotice": "Your data was updated to the new format. We kept a copy of the previous version on this device. If you need to go back to the previous version of NIDO, that copy holds your data as it was."
   },
   "networkLog": {
     "title": "NETWORK LOG",

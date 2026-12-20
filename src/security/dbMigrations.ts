@@ -120,6 +120,20 @@ export interface ApplyMigrationsOptions {
   ErrorClass: new (found: unknown, reason: string) => FormatVersionError;
   /** Registro de migraciones del formato. Vacío = comportamiento L1 puro. */
   migrations: DbMigration[];
+  /**
+   * MIG-02: gancho opcional invocado DESPUÉS de leer la versión
+   * y de resolver la cadena completa, y ANTES de la transacción
+   * del primer paso. Si el gancho lanza, ningún paso corre y el
+   * error se propaga tal cual: la base queda en su versión y el
+   * siguiente arranque reintenta desde el mismo estado. Sin
+   * fila de versión (alta nueva), con la versión vigente o con
+   * una versión futura o corrupta, el gancho nunca se invoca:
+   * solo se prepara lo que de verdad va a migrar. Su sede
+   * viva es la copia previa sellada de la base de memoria
+   * (databaseManager la compone); sin gancho, el comportamiento
+   * del motor es byte a byte el de siempre.
+   */
+  beforeMigrationChain?: (info: { formatId: string; from: number; to: number }) => Promise<void>;
 }
 
 export interface MigrationResult {
@@ -245,6 +259,14 @@ export async function applyMigrations(
     }
     chain.push(step);
     cursor = step.to; // to > from garantizado por validateRegistry: termina.
+  }
+
+  // MIG-02: la cadena existe y va a correr; el gancho se
+  // invoca aquí, con la cadena ya resuelta y antes del primer
+  // paso. Si lanza, el error se propaga sin envolver y ningún
+  // paso ha corrido.
+  if (opts.beforeMigrationChain) {
+    await opts.beforeMigrationChain({ formatId, from: current, to: supportedMajor });
   }
 
   for (const step of chain) {

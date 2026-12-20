@@ -65,12 +65,16 @@ interface SQLiteDatabase {
   withTransactionAsync(task: () => Promise<void>): Promise<void>;
   closeAsync(): Promise<void>;
 }
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { getDatabaseKey } from "../privacy/keyManager.js";
 import {
+  copyEncryptedDatabaseVerified,
   deleteManagedDatabase,
   ensureEncryptedDatabase,
   type SecureDb,
 } from "./secureDatabase.js";
+import { writeFileDurable } from "./durableFs.js";
 import { appStoreDir } from "./appStore.js";
 import {
   MEMORY_DB_SCHEMA_VERSION,
@@ -85,6 +89,132 @@ export class DbLifecycleEndedError extends Error {
     super(`${name}: el ciclo de vida de la base terminó (borrado o cierre); reabre con getDatabase().`);
     this.name = "DbLifecycleEndedError";
   }
+}
+
+/**
+ * MIG-02: la copia previa a una cadena de migraciones no se
+ * pudo hacer o no acreditó su huella. La apertura rechaza con
+ * este nombre y la base queda intacta en su versión: proceder
+ * sin copia cruzaría la puerta de un sentido en silencio, y
+ * las causas reales de un fallo de copia (disco lleno,
+ * corrupción) son las mismas que pondrían en riesgo la propia
+ * migración. El siguiente arranque reintenta copia y cadena.
+ */
+export class PreMigrationCopyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PreMigrationCopyError";
+  }
+}
+
+/** El marcador del aviso de migración (MIG-02), junto a los datos. */
+const MIGRATION_NOTICE_NAME = "nido-memory-migrated.json";
+
+/** La forma del aviso que takeMemoryMigrationNotice devuelve. */
+export interface MemoryMigrationNotice {
+  from: number;
+  to: number;
+  copyKept: true;
+}
+
+/**
+ * Costura de prueba de la copia previa: en producción es null
+ * y la copia la hace el ayudante de secureDatabase; la batería
+ * del gestor la sustituye para inyectar el fallo de M3. Sin
+ * costura no hay forma honesta de forzar ese fallo (la copia
+ * real sobre un directorio sano no falla a petición).
+ */
+let preMigrationCopierForTest: ((info: { from: number; to: number }) => Promise<void>) | null = null;
+export function setPreMigrationCopierForTest(
+  fn: ((info: { from: number; to: number }) => Promise<void>) | null,
+): void {
+  preMigrationCopierForTest = fn;
+}
+
+/**
+ * MIG-02: hace la copia previa sellada de la base viva antes
+ * de que la cadena de migraciones corra, y deja exactamente
+ * una generación: tras colocar la copia de esta cadena, las
+ * de versiones anteriores se borran (nunca antes de que la
+ * nueva esté en su sitio). Cualquier fallo sale como
+ * PreMigrationCopyError.
+ */
+async function makePreMigrationCopy(info: { from: number; to: number }): Promise<void> {
+  if (preMigrationCopierForTest) {
+    await preMigrationCopierForTest(info);
+    return;
+  }
+  const dir = appStoreDir();
+  const srcPath = join(dir, DB_NAME);
+  const destPath = join(dir, `${DB_NAME}.bak-v${info.from}`);
+  const dek = await getDatabaseKey();
+  try {
+    copyEncryptedDatabaseVerified(srcPath, destPath, dek);
+  } catch (err) {
+    throw new PreMigrationCopyError(
+      `la copia previa de ${DB_NAME} (v${info.from}) no se pudo hacer o no acreditó su huella: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+  } finally {
+    dek.fill(0);
+  }
+  // Una sola generación: las copias de versiones anteriores
+  // salen solo ahora, con la nueva ya renombrada en su sitio.
+  try {
+    for (const name of readdirSync(dir)) {
+      const m = new RegExp(`^${DB_NAME.replace(/\./g, "\\.")}\\.bak-v(\\d+)$`).exec(name);
+      if (m && Number(m[1]) < info.from) {
+        rmSync(join(dir, name), { force: true });
+      }
+    }
+  } catch {
+    // La limpieza de generaciones viejas nunca tumba la apertura.
+  }
+}
+
+/**
+ * MIG-02: escribe el marcador del aviso tras una cadena
+ * completada. Como el marcador de settings: lo escribe la capa
+ * que migra, lo consume una sola vez takeMemoryMigrationNotice
+ * y su escritura jamás rompe el flujo principal (si falla, el
+ * aviso se pierde; los datos y la copia están en su sitio).
+ */
+function noteMemoryMigrated(from: number, to: number): void {
+  try {
+    const notice: MemoryMigrationNotice & { at: string } = {
+      from,
+      to,
+      copyKept: true,
+      at: new Date().toISOString(),
+    };
+    writeFileDurable(join(appStoreDir(), MIGRATION_NOTICE_NAME), JSON.stringify(notice));
+  } catch {
+    // El aviso es letra, no datos: su fallo no abre ni cierra nada.
+  }
+}
+
+/**
+ * MIG-02: consume el aviso de migración, una sola vez. La
+ * pantalla principal lo enseña con su letra en los tres
+ * idiomas. Sin marcador (o ilegible) devuelve null; un
+ * marcador ilegible se consume igual, para que no tape los
+ * siguientes.
+ */
+export function takeMemoryMigrationNotice(): MemoryMigrationNotice | null {
+  const path = join(appStoreDir(), MIGRATION_NOTICE_NAME);
+  if (!existsSync(path)) return null;
+  let parsed: Partial<MemoryMigrationNotice> | null = null;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<MemoryMigrationNotice>;
+  } catch {
+    parsed = null;
+  }
+  rmSync(path, { force: true });
+  if (parsed && typeof parsed.from === "number" && typeof parsed.to === "number" && parsed.copyKept === true) {
+    return { from: parsed.from, to: parsed.to, copyKept: true };
+  }
+  return null;
 }
 
 /** Barrera de wipe: mientras dura un borrado, nada atraviesa (ver wipeDatabase). */
@@ -465,17 +595,30 @@ async function openAndMigrate(): Promise<SQLiteDatabase> {
     await db.execAsync("PRAGMA journal_mode = WAL;");
     await db.execAsync(UNIFIED_DDL);
 
-    // FASE 1 RISK-3 (2026-10-09): usar el framework de migraciones versionadas.
-    // Con MEMORY_MIGRATIONS vacío, el comportamiento es idéntico al anterior:
+    // FASE 1 RISK-3 (2026-10-09): usar el framework de migraciones
+    // versionadas. El registro trae el paso 1→2 de E10 (la tabla
+    // de sesiones de investigación), así que el comportamiento
+    // servido es (MIG-06: este comentario decía «con
+    // MEMORY_MIGRATIONS vacío», falso desde E10):
     // - Sin schema_version → lo estampa con SCHEMA_VERSION (first-open)
-    // - Con versión actual → no-op
+    // - Con la versión vigente → no-op
     // - Con versión corrupta o futura → MemoryDbVersionError (fail-closed)
-    await applyMigrations(db, {
+    // - Más vieja con camino → corre la cadena, y antes del primer
+    //   paso el gancho de MIG-02 hace la copia previa sellada de la
+    //   base (nido_memory.db.bak-v{from}); si la copia falla, la
+    //   apertura rechaza con PreMigrationCopyError y la base queda
+    //   intacta en su versión.
+    const result = await applyMigrations(db, {
       formatId: "nido_memory.db",
       supportedMajor: SCHEMA_VERSION,
       ErrorClass: MemoryDbVersionError,
       migrations: MEMORY_MIGRATIONS,
+      beforeMigrationChain: makePreMigrationCopy,
     });
+    // MIG-02: tras una cadena completada, el aviso de un solo
+    // uso para la pantalla principal (la copia quedó guardada
+    // y la letra lo declara).
+    if (result.migrated) noteMemoryMigrated(result.from, result.to);
   } catch (err) {
     try {
       await db.closeAsync();

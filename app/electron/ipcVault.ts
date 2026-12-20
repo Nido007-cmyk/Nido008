@@ -15,7 +15,7 @@ import { initializeVault, PasswordCustodyProvider, VaultBlobError } from "../../
 import { VaultSession } from "../../src/security/vaultSession.js";
 import { DEFAULT_MAX_TOKENS, getCustomSystemPrompt, getDeepResearchMode, getGuideVisited, getHidePromptIdeas, getMaxTokens, getPersonalityId, getMemorySettings, getRoutingPreset, getModelRoleAssignments, getAdaptiveRoutingEnabled, getSpeculativeEnabled, getNoticesResident, getNoticesShowText, getFontScale, getReadAloudEnabled, getSendOnEnter, getVoiceInputEnabled, getVoiceSystemReserveEnabled, takeSettingsRecoveryNotice, setLanguageId } from "../../src/models/settings.js";
 import { getDisabledTools, getToolPermissionsState, getToolPermissionsUnreadableKind } from "../../src/agent/tools/toolPermissions.js";
-import { IDLE_TIMEOUT_MS, type Prefs, aboutData, conversations, conversationsDataNotice, dirs, diskStats, emergencyPhoto, handle, lastContextFraction, lastGenRate, libraryData, lockedEmergencyPhoto, modelList, onLocked, onUnlocked, pendingDeletes, prefs, recommendation, restoreUndoneAtBoot, rotationOutcome, savePrefs, servicesTailSettled, session, settlePendingRotation, stringsFor, takeSurgeryOutcome, vaultExists } from "./services.ts";
+import { IDLE_TIMEOUT_MS, type Prefs, aboutData, conversations, conversationsDataNotice, dirs, diskStats, emergencyPhoto, handle, lastContextFraction, lastGenRate, libraryData, lockedEmergencyPhoto, modelList, onLocked, onUnlocked, pendingDeletes, prefs, recommendation, restoreUndoneAtBoot, rotationOutcome, savePrefs, servicesTailSettled, session, settlePendingRotation, stringsFor, takeMemoryMigrationNotice, takeSurgeryOutcome, vaultExists } from "./services.ts";
 
 /** Registra estos canales; installServices() la llama en su sitio de siempre. */
 /** PS11: el desbloqueo en vuelo (vuelo único). */
@@ -65,6 +65,7 @@ export function registerVaultIpc(): void {
       guideVisited,
       customSystemPrompt,
       settingsRecoveredAt,
+      memoryMigrated,
       maxTokens,
       hidePromptIdeas,
       disk,
@@ -130,6 +131,20 @@ export function registerVaultIpc(): void {
       // servirlo): la foto es el «al montar» de PC, así que
       // el aviso se sirve una sola vez, como en el móvil.
       session ? takeSettingsRecoveryNotice().catch(() => null) : null,
+      // MIG-02: el aviso de la migración de la base de
+      // memoria, consumido al servirlo como el de ajustes:
+      // la foto lo sirve una sola vez y la pantalla
+      // principal lo enseña con su letra. Es síncrono y un
+      // fallo suyo jamás tumba la foto.
+      session
+        ? (() => {
+            try {
+              return takeMemoryMigrationNotice();
+            } catch {
+              return null;
+            }
+          })()
+        : null,
       session ? getMaxTokens().catch(() => DEFAULT_MAX_TOKENS) : DEFAULT_MAX_TOKENS,
       session ? getHidePromptIdeas().catch(() => false) : false,
       diskStats(),
@@ -224,6 +239,7 @@ export function registerVaultIpc(): void {
     disabledToolsUnreadableKind: session ? getToolPermissionsUnreadableKind() : null,
     customSystemPrompt,
     settingsRecoveredAt,
+    memoryMigrated,
     maxTokens,
     hidePromptIdeas,
     stats: {

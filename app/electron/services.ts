@@ -149,6 +149,10 @@ import { buildPressPdf, composeTurnMaterial, stringsFor, surfaceString, sweepShe
 import { modelManagerData, packsData } from "./surfaceData.ts";
 import { runInBackground } from "./background.ts";
 export { stringsFor, sweepShellTempDirs } from "./turnMaterial.ts";
+// MIG-02: el consumo del aviso de migración de la base de
+// memoria, re-exportado para la foto del bootstrap (su sede
+// es databaseManager, que ya es dependencia de este módulo).
+export { takeMemoryMigrationNotice } from "../../src/security/databaseManager.js";
 export { plainModelLabel, modelList, recommendation } from "./modelListData.ts";
 export { modelManagerData, aboutData, packsData, packGuideSections, libraryData } from "./surfaceData.ts";
 export { lockedEmergencyPhoto, emergencyPhoto, diskStats, EXTERNAL_ALLOWLIST, agendaDiscardedDto, agendaImportSummaryDto, runAgendaImport } from "./emergencyAgendaData.ts";

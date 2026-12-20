@@ -224,7 +224,8 @@
   "voiceInputAlert": {},
   "settings": {
     "recoveredTitle": "Ajustes redefinidos",
-    "recoveredNotice": "Suas configurações estavam danificadas e voltaram aos padrões de fábrica. Por segurança, as ferramentas do agente ficam desligadas até que você as revise nos Ajustes, nas permissões do agente."
+    "recoveredNotice": "Suas configurações estavam danificadas e voltaram aos padrões de fábrica. Por segurança, as ferramentas do agente ficam desligadas até que você as revise nos Ajustes, nas permissões do agente.",
+    "migratedNotice": "Os seus dados foram atualizados para o novo formato. Guardámos uma cópia da versão anterior neste dispositivo. Se precisar de voltar à versão anterior do NIDO, essa cópia guarda os seus dados tal como estavam."
   },
   "networkLog": {
     "title": "REGISTRO DE REDE",

@@ -224,7 +224,8 @@
   "voiceInputAlert": {},
   "settings": {
     "recoveredTitle": "Ajustes restablecidos",
-    "recoveredNotice": "Tus ajustes estaban dañados y volvieron a los valores de fábrica. Por seguridad, las herramientas del agente quedan apagadas hasta que las revises en Ajustes, en los permisos del agente."
+    "recoveredNotice": "Tus ajustes estaban dañados y volvieron a los valores de fábrica. Por seguridad, las herramientas del agente quedan apagadas hasta que las revises en Ajustes, en los permisos del agente.",
+    "migratedNotice": "Tus datos se actualizaron al nuevo formato. Guardamos una copia de la versión anterior en este dispositivo. Si necesitas volver a la versión anterior de NIDO, esa copia conserva tus datos tal como estaban."
   },
   "networkLog": {
     "title": "REGISTRO DE RED",
