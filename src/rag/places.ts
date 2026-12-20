@@ -251,9 +251,21 @@ export function resolveOrigin(handle: PlacesPackHandle, originName: string): Ori
 
 /**
  * La caja con distancias: los lugares de la categoría en la
- * caja de ±0,3° alrededor del origen, acotados por el radio,
- * con su distancia haversiana y su rumbo, ordenados por
- * distancia ascendente. El orden servido es el de este cálculo.
+ * caja alrededor del origen, acotados por el radio, con su
+ * distancia haversiana y su rumbo, ordenados por distancia
+ * ascendente. El orden servido es el de este cálculo.
+ *
+ * PC-01: la caja es un prefiltro dimensionado por el radio
+ * pedido, no una medida fija. Con la caja fija de ±0,3°, un
+ * lugar a 29 km al este con radio 30 quedaba fuera antes del
+ * filtro haversiano (0,3° de longitud en Arizona son unos
+ * 27,7 km) y la respuesta afirmaba que no había ninguno en
+ * 30 km; a latitudes altas ni el radio por defecto cabía
+ * hacia el este o el oeste. El semiancho de latitud es el
+ * radio en grados y el de longitud el mismo dividido por el
+ * coseno de la latitud, con un margen del 2 %; la caja
+ * sellada de 0,3° queda como suelo, así que el camino de
+ * siempre no cambia, y el haversiano sigue mandando.
  */
 export function searchNearby(
   handle: PlacesPackHandle,
@@ -261,13 +273,15 @@ export function searchNearby(
   cat: PlacesCategory,
   radiusKm: number,
 ): NearbyPlace[] {
-  const box = PLACES_BOX_DEGREES;
+  const latHalf = Math.max(PLACES_BOX_DEGREES, (radiusKm / 111.32) * 1.02);
+  const cosLat = Math.max(Math.cos((origin.lat * Math.PI) / 180), 0.01);
+  const lonHalf = Math.max(PLACES_BOX_DEGREES, (radiusKm / (111.32 * cosLat)) * 1.02);
   const rows = handle.db
     .prepare(
       "SELECT name, cat, lat, lon FROM places " +
         "WHERE cat = ? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
     )
-    .all(cat, origin.lat - box, origin.lat + box, origin.lon - box, origin.lon + box) as unknown as Array<{
+    .all(cat, origin.lat - latHalf, origin.lat + latHalf, origin.lon - lonHalf, origin.lon + lonHalf) as unknown as Array<{
     name: string | null;
     cat: PlacesCategory;
     lat: number;
