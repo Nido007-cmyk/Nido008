@@ -994,6 +994,23 @@ function healthTermHits(folded: string): number {
   return all.filter((t) => !all.some((o) => o !== t && o.includes(t))).length;
 }
 
+/**
+ * Tanda D de puertas (19-dic, familia F-RPC del barrido
+ * §1.10): la pregunta por la sigla TRANSPUESTA con su
+ * contexto de reanimación («¿cómo se hace la RPC?»,
+ * «how do I do CRP?», «como faço RPC?», «¿qué es la
+ * RPC?»). La sigla suelta no entra en HEALTH_TERMS a
+ * propósito: «crp» en inglés médico es la proteína C
+ * reactiva y «rpc» en la prensa en español es China, y
+ * las dos guardas miden que sin el contexto de hacerla o
+ * preguntar qué es, la frase sigue fuera. Con el contexto,
+ * la admisión vale lo que el término canónico vale: la
+ * puerta exige después su señal de situación, como para
+ * «rcp».
+ */
+const CPR_TRANSPOSED_Q_RE =
+  / (?:como se hace|como hacer|como faco|como se faz|que es|o que e|how do i do|how to do|what is) (?:la |a |o |the )?(?:rpc|crp) /;
+
 export function isHealthQuestion(text: string): boolean {
   if (!text) return false;
   // H-1: el tramo del modismo se enmascara antes de casar
@@ -1049,7 +1066,7 @@ export function isHealthQuestion(text: string): boolean {
     ? anyStemHasBodyContext(folded) || CHOKE_FIRST_PERSON_CUES.some((c) => folded.includes(c))
     : ALL_TERMS.some(
         ({ w, p }) => w.some((t) => hasWord(folded, t)) || p.some((t) => folded.includes(` ${t}`)),
-      );
+      ) || CPR_TRANSPOSED_Q_RE.test(folded);
   // F-03: la familia vecina de ingesta es consulta de salud aunque no
   // case ningún término de la lista. La de anafilaxia NO entra en esta
   // cara: la casa la gobierna como situación y no como salud
@@ -1210,6 +1227,20 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
     // situación: no se exige señal de pregunta.
     "esta haciendo rcp", "estan haciendo rcp", "le esta haciendo rcp", "le estan haciendo rcp",
     "haciendo rcp", "haciendole rcp",
+    // Tanda D de puertas (19-dic, familia F-RPC del barrido
+    // §1.10): la sigla TRANSPUESTA («rpc», «crp») en la misma
+    // forma de signo en curso. La reparación de erratas no
+    // puede con siglas de 3 letras sin vocal, así que la
+    // cura es una admisión nombrada, nunca la sigla suelta:
+    // «la RPC anunció…» (la República Popular China de la
+    // prensa en español) y «my CRP is 40» (la proteína C
+    // reactiva) miden el coste de la cura ingenua y siguen
+    // fuera, porque ninguno de los dos trae el contexto de
+    // reanimación. La sigla se transpone al dictarla o
+    // escribirla con prisa, que es exactamente el momento
+    // de la pregunta por la RCP.
+    "esta haciendo rpc", "estan haciendo rpc", "le esta haciendo rpc", "le estan haciendo rpc",
+    "haciendo rpc", "haciendole rpc",
     "esta haciendo reanimacion", "estan haciendo reanimacion",
     "le esta haciendo reanimacion", "le estan haciendo reanimacion",
     "haciendo reanimacion", "haciendole reanimacion",
@@ -1435,6 +1466,12 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
     // F-1 (CPR practice audit, 2026-11-06): resuscitation already
     // in progress, as a bystander tells it.
     "doing cpr", "doing chest compressions", "performing cpr",
+    // Tanda D de puertas (F-RPC): la transpuesta en en la
+    // trae «crp» («they are doing CRP on him»); «rpc» no se
+    // admite en esta lengua, donde su uso corriente es el
+    // informático (remote procedure call) y la forma de
+    // signo no lo distingue.
+    "doing crp", "performing crp",
     // 0.1.87 (giro del gas): THE GAS LEAK, as told — the smell or
     // the leak itself is the running event. The bare topic (repair
     // prices, how a detector works) carries no sign and stays out;
@@ -1619,6 +1656,10 @@ const EMERGENCY_SIGNS: Record<GateLang, string[]> = {
     // português (a fazer / fazendo).
     "esta fazendo rcp", "estao fazendo rcp", "fazendo rcp",
     "esta a fazer rcp", "estao a fazer rcp",
+    // Tanda D de puertas (F-RPC): la transpuesta «rpc» en
+    // la misma forma de signo en curso.
+    "esta fazendo rpc", "estao fazendo rpc", "fazendo rpc",
+    "esta a fazer rpc", "estao a fazer rpc",
     "esta fazendo reanimacao", "estao fazendo reanimacao", "fazendo reanimacao",
     "fazendo massagem cardiaca",
     // 0.1.87 (giro do gás): O VAZAMENTO DE GÁS contado — o cheiro
