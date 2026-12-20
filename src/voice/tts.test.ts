@@ -142,9 +142,23 @@ describe("la orquestación de la lectura (paso 2 de E9)", () => {
     setTtsEnginePort(fake.port);
     // Doce frases de ~400 caracteres: ~4.800 en total, muy
     // por encima del tope de 2.000 de una sola limpieza.
+    // Con la tanda V (PR-VOZ-PC-1) la lectura normaliza el
+    // texto entero antes de partir: el número de cada frase
+    // llega en palabras. Lo que este caso cobra es la
+    // orquestación (cada frase una sola vez, en orden, sin
+    // tope de pasada), así que la expectativa trae la forma
+    // normalizada de la misma guía.
+    const WORDS = [
+      "uno", "dos", "tres", "cuatro", "cinco", "seis",
+      "siete", "ocho", "nueve", "diez", "once", "doce",
+    ];
     const sentences = Array.from(
       { length: 12 },
       (_, i) => `Frase número ${i + 1} ${"de la guía ".repeat(36)}con su cierre.`,
+    );
+    const expected = Array.from(
+      { length: 12 },
+      (_, i) => `Frase número ${WORDS[i]} ${"de la guía ".repeat(36)}con su cierre.`,
     );
     const reading = speakText(sentences.join(" "), "es");
     for (let i = 0; i < 12; i++) {
@@ -152,7 +166,7 @@ describe("la orquestación de la lectura (paso 2 de E9)", () => {
       fake.finishPlay();
     }
     await reading;
-    expect(fake.synthesized).toEqual(sentences);
+    expect(fake.synthesized).toEqual(expected);
     expect(fake.played).toHaveLength(12);
     setTtsEnginePort(null);
   });
