@@ -481,7 +481,10 @@ export interface Boot {
   noticesResident?: boolean | null;
   noticesAutostart?: boolean;
   noticesCustody?: string;
-  about: AboutData;
+  /** ARR-P2: sin sesión la foto es mínima y el Acerca de va null (su censo se paga tras el desbloqueo). */
+  about: AboutData | null;
+  /** EV-P3: la marca de los datos guardados que no se pudieron leer al desbloquear; null cuando la lista vacía es la verdad. */
+  dataNotice: "unreadable" | "corrupt" | null;
   stats: {
     ramUsedBytes: number;
     ramTotalBytes: number;

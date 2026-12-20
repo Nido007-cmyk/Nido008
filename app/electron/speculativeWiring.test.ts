@@ -66,7 +66,12 @@ describe("decodificación especulativa: el cableado de PC", () => {
 
   it("la foto sirve si se ofrece, el ajuste, el borrador residente, la aceptación y las parejas", () => {
     expect(ipcVault).toContain("speculativeOffered: speculativeOffered(totalmem(), DESKTOP_CATALOG)");
-    expect(ipcVault).toContain("speculativeEnabled: session ? await getSpeculativeEnabled().catch(() => false) : false");
+    // ARR-P2: la lectura del ajuste se lanza en paralelo
+    // con los demás getters de la foto (sin await en el
+    // literal) y el campo se sirve desde la variable
+    // desestructurada; la expresión gobernada es la misma:
+    // bajo sesión, con su defecto en falso si la lectura cae.
+    expect(ipcVault).toContain("session ? getSpeculativeEnabled().catch(() => false) : false");
     expect(ipcVault).toContain("speculativeDraftId: session ? llamaEngine.getSpeculativeState().draftId : null");
     expect(ipcVault).toContain("speculativeStats: session ? llamaEngine.lastSpeculativeStats : null");
     expect(ipcVault).toContain("speculativePairs: speculativePairNames(DESKTOP_CATALOG)");

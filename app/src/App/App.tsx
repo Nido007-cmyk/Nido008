@@ -133,6 +133,11 @@ export function App() {
   // en la sesión ni entre sesiones; este estado solo la
   // esconde tras el cierre).
   const [recoveryDismissedAt, setRecoveryDismissedAt] = useState<string | null>(null);
+  // EV-P3: la marca local de datos ilegibles (la sustitución
+  // defensiva de refresh la asienta cuando el DTO llega sin
+  // listas) y el descarte de su tarjeta en esta pantalla.
+  const [localDataNotice, setLocalDataNotice] = useState<"unreadable" | "corrupt" | null>(null);
+  const [dataNoticeDismissed, setDataNoticeDismissed] = useState(false);
   const lastLinkSeq = useRef(0);
   // E11 (paso 9): el salto pedido por el buscador global:
   // la vista del chat lo cobra al montar o al cambiar.
@@ -236,8 +241,24 @@ export function App() {
     // H-M2, la mitad del renderizador: un bootstrap que vuelve
     // sin sus listas no puede tumbar la app en blanco; se lee
     // con las listas vacías y la puerta de la bóveda manda.
-    if (!Array.isArray(b.conversations)) b.conversations = [];
-    if (!Array.isArray(b.models)) b.models = [];
+    // EV-P3: la sustitución se conserva, pero ya no disfraza:
+    // si salta, la carcasa asienta la misma marca «unreadable»
+    // (un DTO malformado ES un «no se pudo leer») y la tarjeta
+    // de datos lo dice en contexto.
+    let dtoMalformed = false;
+    if (!Array.isArray(b.conversations)) {
+      b.conversations = [];
+      dtoMalformed = true;
+    }
+    if (!Array.isArray(b.models)) {
+      b.models = [];
+      dtoMalformed = true;
+    }
+    setLocalDataNotice(dtoMalformed ? "unreadable" : null);
+    // EV-P3: el descarte es de la sesión de pantalla: un
+    // refresco que traiga la marca otra vez la vuelve a
+    // enseñar.
+    if (b.dataNotice || dtoMalformed) setDataNoticeDismissed(false);
     setBoot(b);
     if (b.conversations.length > 0 && currentId == null) {
       setCurrentId(b.conversations[0].id);
@@ -743,6 +764,18 @@ export function App() {
               onClick={() => setRecoveryDismissedAt(boot.settingsRecoveredAt ?? null)}
               aria-label={lookup(s, "common", "close")}
             >
+              ×
+            </button>
+          </div>
+        )}
+        {(boot.dataNotice ?? localDataNotice) != null && !dataNoticeDismissed && (
+          <div className="link-notice" role="alert">
+            <span>
+              <strong>{P("dataNoticeTitle")}</strong>{" "}
+              {P((boot.dataNotice ?? localDataNotice) === "corrupt" ? "dataNoticeCorrupt" : "dataNoticeUnreadable")}
+            </span>
+            <button onClick={() => void refresh()}>{P("actionRetry")}</button>
+            <button onClick={() => setDataNoticeDismissed(true)} aria-label={P("toastDismiss")}>
               ×
             </button>
           </div>

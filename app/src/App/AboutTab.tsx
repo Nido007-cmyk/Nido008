@@ -75,6 +75,11 @@ export function AboutTab({ boot, goLibrary }: { boot: Boot; goLibrary: () => voi
       setUpdateNote(fill(P("updatesChecked"), { version: r.version }));
     else setUpdateNote(P("updatesCheckFailed"));
   };
+  // ARR-P2: la foto sin sesión trae el Acerca de en null;
+  // esta pestaña solo se monta con sesión, donde la foto lo
+  // trae entero. La guarda deja el tipo honesto sin cambiar
+  // ningún camino alcanzable.
+  if (!about) return null;
   return (
     <>
       <div className="card card-centered" data-search-anchor="pc:about">

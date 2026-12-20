@@ -70,9 +70,9 @@ const between = (source: string, from: string, to: string): string => {
 };
 
 describe("ronda 17 · H-1 — la cerradura en un paso temprano", () => {
-  it("R · la entrada invoca el paso antes de installServices y termina si el paso devuelve falso", () => {
+  it("R · la entrada invoca el paso antes de installServicesHead y termina si el paso devuelve falso", () => {
     const claimAt = indexSource.indexOf("claimSingleInstanceEarly(");
-    const servicesAt = indexSource.indexOf("await installServices()");
+    const servicesAt = indexSource.indexOf("await installServicesHead()");
     expect(claimAt, "la entrada no invoca el paso temprano").toBeGreaterThanOrEqual(0);
     expect(claimAt).toBeLessThan(servicesAt);
     // Entre la invocación y la instalación, la IIFE

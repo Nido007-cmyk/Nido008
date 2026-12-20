@@ -108,11 +108,18 @@ describe("H-3 · el contrato de la superficie de emergencias bloqueada", () => {
 
   it("5 · la biyección IPC no cambia: la foto bloqueada viaja solo por el bootstrap", () => {
     expect(bootstrap).toContain("emergencyLocked");
-    expect(bootstrap).toContain("session ? null : await lockedEmergencyPhoto(prefs.lang)");
+    // ARR-P2: la composición se lanza en paralelo con
+    // los demás getters de la foto (sin await en el
+    // literal, con su guarda de caída a null) y el campo
+    // se sirve desde la variable desestructurada; la
+    // guarda de sesión es la misma: solo sin sesión.
+    expect(bootstrap).toContain("session ? null : lockedEmergencyPhoto(prefs.lang).catch(() => null)");
     // La composición se define una vez y se llama una
-    // vez: ningún otro manejador la sirve, y el campo
-    // de la foto se nombra una sola vez en el principal.
+    // vez: ningún otro manejador la sirve. El nombre del
+    // campo aparece dos veces en la forma nueva (la
+    // desestructuración de la foto y el campo servido),
+    // y la foto lo sirve una sola vez, en este manejador.
     expect(count(servicesSrc, "lockedEmergencyPhoto")).toBe(2);
-    expect(count(servicesSrc, "emergencyLocked")).toBe(1);
+    expect(count(servicesSrc, "emergencyLocked")).toBe(2);
   });
 });
