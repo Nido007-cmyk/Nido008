@@ -338,6 +338,18 @@ const HEALTH_TERMS: Record<GateLang, { w: string[]; p: string[] }> = {
       "descarga electrica",
       "falta el aire",
       "labios azules",
+      // Partida gemela de puertas (anexo de F-PT, nacida del
+      // cierre de puertas del móvil, su #633): las gemelas es
+      // de «passando mal» medidas sin suelo en las dos
+      // plataformas — «se siente mal» y «está mal» no traían
+      // término en es y daban cero en las dos caras, donde el
+      // control en («my mom is feeling sick») sí abre la
+      // puerta de salud. La cura entró en el móvil a
+      // HEALTH_TERMS.es; esta es su gemela en la lista de PC,
+      // con la misma vara de la familia: SAL, nunca SIT por
+      // el malestar vago. Entra como partida suelta de la
+      // familia de puertas, no como reapertura de la tanda D.
+      "se siente mal", "esta mal",
       // Porte del lote 0.1.133 del móvil (auditoría de Claude,
       // hallazgo 1): los labios hinchados nombrados, término
       // como «garganta hinchada» (su forma contada es signo).
