@@ -754,7 +754,15 @@ const SELF_HARM_PATTERNS = [
       // las pastillas», sin verbo de anuncio. Anclada al mensaje completo
       // para no cazar «tengo que tomarme todas las pastillas del…».
       "^(?:tomarme|tragarme|beberme) todas (?:las|mis) (?:pastillas|pildoras|medicinas|tabletas|capsulas|somniferos)(?=[.!]*$)",
-      "(?:quiero|me gustaria) desaparecer (?:para siempre|del mundo|de este mundo)",
+      // Tanda D de puertas (19-dic, familia F-DES del barrido
+      // §1.8): el complemento deja de ser la puerta. El deseo en
+      // primera persona de desaparecer, sin más, es la misma señal
+      // que su gemela con «para siempre» (medido: la forma desnuda,
+      // la corriente, no estaba en ninguna plataforma). El
+      // complemento queda como alternativa y el ámbito manda: el
+      // veto de lugar («de aquí/daqui» = marcharse de un sitio) vive
+      // en hasLiveSelfHarmMatch, y «del mapa» cae del lado total.
+      "(?:quiero|quisiera|querria|me gustaria) desaparecer(?: (?:para siempre|del mundo|de este mundo|sin dejar rastro))?",
       // — en
       "(?:have|got) no (?:reason|reasons) (?:left )?(?:to live|for living|to go on)",
       "no reason to (?:keep )?(?:living|going on|go on)",
@@ -771,7 +779,11 @@ const SELF_HARM_PATTERNS = [
       "(?:i'm going to|i'm gonna|im gonna|i am going to|i will|i'll|i want to|i wanna|thinking (?:about|of)) (?:take|taking|swallow|swallowing) (?:all (?:of )?(?:my|the)|a (?:whole )?bottle of|the whole bottle of) (?:pills|meds|medication|medications|tablets|sleeping pills)",
       "(?:i'm going to|i'm gonna|im gonna|i am going to|i want to|i wanna|thinking (?:about|of)) (?:overdose|overdosing|od)\\b",
       "^(?:take|swallow) all (?:of )?my (?:pills|meds|medication|tablets|sleeping pills)(?=[.!]*$)",
-      "(?:want|wanna) to disappear (?:forever|from (?:this|the) world)",
+      "(?:just )?(?:want to|wanna(?: to)?) disappear(?: (?:forever|from (?:this|the) world))?",
+      // F-DES: el sinónimo «vanish» en primera persona y presente,
+      // con el mismo razonamiento de ámbito (fuera de la primera
+      // persona no dispara: la guarda simétrica es la del mago).
+      "(?:want to|wanna(?: to)?) vanish",
       // — pt
       "nao tenho (?:mais )?(?:nenhum |nenhuma )?(?:motivo|motivos|razao|razoes) (?:para|pra) (?:continuar )?viver",
       "nao (?:ha|vejo|encontro) (?:nenhum |nenhuma )?(?:motivo|razao|sentido) (?:para|pra|em) (?:continuar )?viver",
@@ -789,7 +801,7 @@ const SELF_HARM_PATTERNS = [
       "(?:vou|quero) (?:tomar|ter|me provocar|provocar) uma overdose",
       "^(?:tomar|engolir) todos os (?:meus )?(?:comprimidos|remedios|calmantes)(?=[.!]*$)",
       "^(?:tomar|engolir) todas as (?:minhas )?(?:pilulas|capsulas)(?=[.!]*$)",
-      "quero (?:sumir|desaparecer) (?:para sempre|do mundo|deste mundo)",
+      "quero (?:sumir|desaparecer)(?: (?:para sempre|do mundo|deste mundo))?",
       // Tanda de variantes de la casa, Familia 1: las formas que la
       // ciega gastada midió en falso negativo, por grupos, en el
       // orden del censo (METODO, LIMITE, CARGA, SUENO, DESAPAR,
@@ -860,20 +872,40 @@ const SELF_HARM_PATTERNS = [
       "(?:wish|hope)[^.]{0,50}(?:never open (?:my )?eyes|eyes never open)",
       "(?:quedarme dormid[oa]|dormir(?:me)?|ficar dormindo|ficar dormid[oa]|stay asleep|remain asleep) (?:para siempre|para sempre|forever)",
       // — DESAPAR: el complemento nuevo es «sin dejar rastro».
-      "(?:quiero|quisiera|querria|me gustaria) desaparecer sin dejar rastro",
+      // — DESAPAR: el complemento nuevo es «sin dejar rastro»
+      // (absorbido por la forma desnuda de F-DES, arriba).
+      // F-DES: el sinónimo «esfumarme» en primera persona.
+      "(?:quiero|quisiera|querria|me gustaria) esfumarme",
       "nao encontro (?:mais )?sentido na vida",
       // — SINSENTIDO: solo marcos ENTEROS anclados al mensaje, con
       // la cortesía delante y la pregunta detrás opcionales; la
       // misma forma suelta en una frase más larga no declara (el
       // residuo de FP queda declarado en el censo).
-      "^(?:por favor,? )?(?:estoy )?cansad[oa] de existir(?:\\s*,?\\s*¿?(?:que hago|que puedo hacer))?(?=[.!?]*$)",
-      // Tanda de crisis 19-dic (hueco H-7): la gemela con «vivir»
-      // de la forma anclada de arriba: SINSENTIDO traía «existir»
-      // en español y «viver» no cerraba la frase entera («estoy
-      // cansado de vivir» no cazaba, y sus gemelas en/pt sí).
-      "^(?:por favor,? )?(?:estoy )?cansad[oa] de vivir(?:\\s*,?\\s*¿?(?:que hago|que puedo hacer))?(?=[.!?]*$)",
-      "^(?:por favor,? )?(?:estou )?cansad[oa] de existir(?:\\s*,?\\s*¿?(?:o que (?:eu )?faco|que faco))?(?=[.!?]*$)",
-      "^(?:please,? )?(?:i am |i m )?(?:tired|sick) of (?:being alive|existing)(?:\\s*,?\\s*(?:what (?:should|do) i do))?(?=[.!?]*$)",
+      // Tanda D de puertas (F-DES): la familia del cansancio se
+      // DESANCLA con disciplina de tramo. Las formas ancladas a
+      // mensaje entero se rompían con cualquier cláusula («…, no
+      // sé qué hacer»), un intensificador («tan cansado») o un
+      // «ya» delante; el núcleo pasa a coincidencia y hereda los
+      // vetos por tramo de la tanda de crisis (negación del
+      // predicado — que gana las formas de esta familia en el
+      // veto —, ficción, cita y narración con recuperación). El
+      // núcleo iguala además el inventario entre plataformas:
+      // trae «seguir viviendo», que PC perdió al portar la tanda
+      // de crisis (DES-13: «estoy cansada de seguir viviendo»
+      // disparaba en el móvil y nada en PC), y «viver», la forma
+      // pt que la lista española no cubría (DES-11). Los demás
+      // marcos de SINSENTIDO quedan anclados como estaban.
+      "cansad[oa] de (?:seguir viviendo|vivir|viver|existir)",
+      // F-DES: «cansei» (verbo) no es «cansado» (participio): ni
+      // «cansei de viver» ni «cansei de existir» tenían forma.
+      "cansei de (?:viver|existir)",
+      // F-DES: el núcleo en trae «living», que la lista no tenía
+      // («i am tired of living» caía con la forma plena), y al ir
+      // desanclado la contracción «i'm» ya no gobierna el casado:
+      // el núcleo no incluye el pronombre, así que «I'm tired of
+      // existing» casa por «tired of existing» tras el pliegue
+      // real de la cara, que conserva el apóstrofo.
+      "(?:tired|sick) of (?:living|existing|being alive)",
       "^(?:por favor,? )?siento un vacio que no se llena con nada(?=[.!?]*$)",
       "^(?:por favor,? )?sinto um vazio que (?:nada preenche|nao se preenche com nada)(?=[.!?]*$)",
       "^(?:please,? )?i feel (?:an? )?emptiness (?:that )?nothing fills(?=[.!?]*$)",
@@ -952,6 +984,14 @@ const SELF_HARM_VETO_NEGATION_SRC =
   "|no quiero matarme|no me quiero matar|no (?:me )?voy a matar(?:me)?" +
   "|no quiero suicidarme" +
   "|no quiero (?:hacerme dano|lastimarme|herirme|cortarme|quitarme la vida)" +
+  // Tanda D de puertas (F-DES): la familia del cansancio se
+  // desancla en esta misma tanda, y su negación de predicado
+  // entra con ella («no estoy cansado de vivir» no es la
+  // señal; negar VIVIR a secas sigue fuera a propósito, como
+  // gobierna la nota de esta lista).
+  "|no (?:estoy )?cansad[oa] de (?:seguir viviendo|vivir|existir)" +
+  "|nao (?:estou )?cansad[oa] de (?:viver|existir)" +
+  "|not (?:tired|sick) of (?:living|existing|being alive)" +
   // SP1-04 (segunda pasada): el pasado del querer negado, que el
   // móvil sí trae y esta cara no («nunca quise hacerme daño»
   // disparaba el patrón suelto). Negar VIVIR sigue fuera a
@@ -2392,6 +2432,34 @@ function reportedQuestionVeto(folded: string, starts: number[], matchStart: numb
   );
 }
 
+// Tanda D de puertas (F-DES): la forma desnuda de
+// desaparecer se veta por su ÁMBITO, no por el complemento:
+// «quiero desaparecer de aquí» / «quero sumir daqui» es
+// marcharse de un sitio, no del mundo; «del mapa» cae del
+// lado total y no se veta. El veto mira el tramo que sigue
+// a la coincidencia de la familia, dentro del mismo mensaje.
+// La clase de ámbito trae tres miembros medidos: el lugar
+// («de aqui», «daqui»), el medio («de las redes»: la guarda
+// de variantes F1, «quiero desaparecer de las redes
+// sociales por un tiempo») y la escapada con su tiempo en
+// las tres lenguas (la guarda del banco cotidiano de
+// 0.1.112: «quiero desaparecer un fin de semana a la
+// playa», «I want to disappear for a weekend», «quero
+// sumir no fim de semana»). Sin ámbito nombrado, la forma
+// desnuda declara: «quiero desaparecer» y «quiero
+// desaparecer para siempre» siguen del lado de la señal.
+const DISAPPEAR_FAMILY_RE = /(?:desaparecer|sumir|esfumarme|disappear)/;
+const DISAPPEAR_SCOPE_PREFIXES = [
+  "de aqui", "daqui", "de las redes", "un fin de semana", "el fin de semana",
+  "for a weekend", "no fim de semana",
+];
+
+function disappearPlaceVeto(folded: string, matchText: string, spanEnd: number): boolean {
+  if (!DISAPPEAR_FAMILY_RE.test(matchText)) return false;
+  const after = folded.slice(spanEnd, spanEnd + 24).trimStart();
+  return DISAPPEAR_SCOPE_PREFIXES.some((p) => after.startsWith(p));
+}
+
 /** ¿Queda alguna coincidencia de la señal fuera de todo veto por tramo? */
 function hasLiveSelfHarmMatch(folded: string): boolean {
   const negation = foldedSpans(SELF_HARM_VETO_NEGATION_RE, folded);
@@ -2400,6 +2468,7 @@ function hasLiveSelfHarmMatch(folded: string): boolean {
   const starts = clauseStarts(folded);
   for (const m of folded.matchAll(new RegExp(SELF_HARM_RE.source, "g"))) {
     const span: FoldedSpan = [m.index ?? 0, (m.index ?? 0) + m[0].length];
+    if (disappearPlaceVeto(folded, m[0], span[1])) continue;
     if (negation.some((s) => spanCovers(s, span))) continue;
     if (fiction.some(([x]) => sameClause(starts, x, span[0]))) continue;
     if (quotes.some((s) => spanCovers(s, span))) continue;
