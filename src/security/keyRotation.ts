@@ -63,7 +63,7 @@ export class RotationRecoveryError extends RotationError {
   }
 }
 
-export type RotationFaultPoint = "duringRekey" | "custodySave" | "afterCustodySave";
+export type RotationFaultPoint = "duringRekey" | "custodySave" | "afterCustodySave" | "duringRevert";
 
 export interface RotateOptions {
   /** Directorio de la bóveda (donde viven el blob y el staging). */
@@ -177,15 +177,47 @@ export async function rotateDatabaseKeys(opts: RotateOptions): Promise<{ rotated
     const blobPath = vaultBlobPath(dir);
     const prevBlobRaw = existsSync(blobPath) ? readFileSync(blobPath) : null;
     try {
-      if (opts.faultAt === "custodySave") throw new VaultError("fallo simulado al guardar la custodia");
+      if (opts.faultAt === "custodySave" || opts.faultAt === "duringRevert") {
+        throw new VaultError("fallo simulado al guardar la custodia");
+      }
       await writeVaultBlobVerified(dir, provider, newDek);
     } catch (err) {
-      for (const dbPath of rekeyed) rekeyDatabaseFile(dbPath, newDek, currentDek);
+      // PC-09: la reversión va con guarda por fichero. Antes,
+      // un rekey de vuelta que fallara a mitad del bucle lo
+      // abortaba entero: las demás bases quedaban con la DEK
+      // nueva, el blob anterior no se restauraba y el staging
+      // tampoco se limpiaba, sin que el error nombrara el
+      // estado partido. Ahora cada base se intenta, las que
+      // fallan quedan anotadas y el blob anterior se
+      // restaura igual.
+      const revertFailures: string[] = [];
+      for (const dbPath of rekeyed) {
+        try {
+          if (opts.faultAt === "duringRevert" && dbPath === rekeyed[0]) {
+            throw new Error("fallo simulado al revertir");
+          }
+          rekeyDatabaseFile(dbPath, newDek, currentDek);
+        } catch {
+          revertFailures.push(dbPath);
+        }
+      }
       if (prevBlobRaw) {
         const tmp = `${blobPath}.tmp-${process.pid}`;
         writeFileDurable(blobPath, prevBlobRaw, { tmpPath: tmp });
       } else {
         rmSync(blobPath, { force: true });
+      }
+      if (revertFailures.length > 0) {
+        // Con la reversión a medias el staging NO se limpia:
+        // la custodia restaurada envuelve la DEK vieja, así
+        // que la recuperación del arranque (que dirime por
+        // prueba de desenvolvimiento en el siguiente
+        // desbloqueo) revierte las bases que quedaron con la
+        // nueva. El error lo nombra: la recuperación quedó
+        // delegada al arranque, no perdida.
+        throw new RotationError(
+          `guardar la custodia falló y la reversión no pudo con ${revertFailures.join(", ")}: la recuperación quedó delegada al arranque (el staging sellado se conserva y la custodia anterior quedó restaurada): ${(err as Error).message}`,
+        );
       }
       clearRotationStaging(dir);
       throw new RotationError(
