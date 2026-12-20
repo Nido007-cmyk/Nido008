@@ -108,6 +108,15 @@ export async function deleteTask(id: string): Promise<void> {
   });
 }
 
+/**
+ * ESC-P4 · El tope del historial de ejecuciones por tarea:
+ * 200 filas, diez veces la ventana mayor que se lee
+ * (getTaskRuns sirve 20 por defecto). Sin tope, una tarea
+ * minutera sumaba ~1.440 filas al día para siempre en la
+ * base cifrada.
+ */
+export const TASK_RUNS_MAX_PER_TASK = 200;
+
 /** Registra el resultado de una ejecución. */
 export async function recordTaskRun(result: TaskRunResult): Promise<void> {
   await writeTransaction(async (database) => {
@@ -126,6 +135,21 @@ export async function recordTaskRun(result: TaskRunResult): Promise<void> {
         result.policyDecisions,
         result.error ?? null,
       ]
+    );
+    // ESC-P4: la poda va en la misma transacción que la
+    // escritura (la forma literal de la telemetría P-06 y
+    // del registro de acciones): se conservan las 200 más
+    // recientes de ESTA tarea, con el desempate de la
+    // ventana que se lee (started_at DESC, id DESC), y el
+    // historial de las demás tareas no se toca.
+    await database.runAsync(
+      `DELETE FROM scheduled_task_runs
+       WHERE task_id = ? AND id NOT IN
+         (SELECT id FROM scheduled_task_runs
+          WHERE task_id = ?
+          ORDER BY started_at DESC, id DESC
+          LIMIT ?)`,
+      [result.taskId, result.taskId, TASK_RUNS_MAX_PER_TASK]
     );
   });
 }

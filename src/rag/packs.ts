@@ -127,6 +127,103 @@ interface OpenPack {
 
 const openPacks = new Map<string, OpenPack>();
 
+/**
+ * ESC-P3 · Los techos de residencia de los packs, derivados
+ * en PREP-ESCALA-RESTO (§4): como mucho 12 packs abiertos
+ * (LRU por uso: el mapa conserva el orden de uso, el más
+ * reciente al final) y como mucho 32 MiB de filas de
+ * vectores residentes entre todos (la suma de techos de la
+ * familia, 96 MiB, es el 4,7 % de la reserva sellada de
+ * 2 GiB). Sin estos techos, la preparación en segundo plano
+ * cargaba forzadas las filas enteras de cada pack instalado
+ * y la residencia era la suma de todos, sin más cota que el
+ * tope de apertura de un millón de fragmentos por pack.
+ */
+export const PACK_OPEN_MAX = 12;
+export const PACK_VECTOR_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+
+let packOpenMax = PACK_OPEN_MAX;
+let packVectorCacheMaxBytes = PACK_VECTOR_CACHE_MAX_BYTES;
+
+/**
+ * La costura acreditada de la batería de escala: techos de
+ * juguete para medir la residencia sin packs de 32 MiB.
+ * Ningún llamador de producción la toca.
+ */
+export function setPackCapsForTests(openMax: number, vectorCacheMaxBytes: number): void {
+  packOpenMax = openMax;
+  packVectorCacheMaxBytes = vectorCacheMaxBytes;
+}
+export function resetPackCapsForTests(): void {
+  packOpenMax = PACK_OPEN_MAX;
+  packVectorCacheMaxBytes = PACK_VECTOR_CACHE_MAX_BYTES;
+}
+
+/**
+ * ESC-P3 · Los bytes residentes de unas filas exactas: el
+ * búfer plano entero más la tabla por fila (índice,
+ * desplazamiento y longitud: 12 bytes por fila sobre
+ * FlatExactRows). Cuenta bytes reales: un pack con
+ * fragmentos de dimensión distinta paga la suma de sus
+ * longitudes reales, no una cota por dimensión declarada.
+ */
+export function exactRowsBytes(rows: FlatExactRows): number {
+  return rows.bytes.byteLength + rows.count * 12;
+}
+
+/** Los bytes de vectores residentes ahora mismo, sumados sobre los packs abiertos. */
+export function residentVectorBytes(): number {
+  let total = 0;
+  for (const open of openPacks.values()) {
+    if (open.exactRows) total += exactRowsBytes(open.exactRows);
+  }
+  return total;
+}
+
+/** Los ids de los packs abiertos, del menos al más reciente (para la batería de escala). */
+export function openPackIds(): string[] {
+  return [...openPacks.keys()];
+}
+
+/**
+ * ESC-P3 · El techo de packs abiertos: al pasar de
+ * PACK_OPEN_MAX se cierra el menos reciente que no sea el
+ * protegido (el que acaba de abrir). Cerrar suelta de
+ * verdad: la base se cierra y sus filas salen de la
+ * residencia con el mango.
+ */
+async function enforcePackOpenCap(protectedId: string): Promise<void> {
+  while (openPacks.size > packOpenMax) {
+    const victim = [...openPacks.keys()].find((id) => id !== protectedId);
+    if (victim === undefined) break;
+    await closePack(victim);
+  }
+}
+
+/**
+ * ESC-P3 · El techo de bytes de vectores, en dos escalones:
+ * el exceso suelta primero las FILAS del pack menos
+ * reciente con filas cargadas (su conexión queda abierta;
+ * el pack soltado cae a palabras primero hasta la siguiente
+ * preparación — la degradación honesta, nombrada), sin
+ * tocar el pack protegido (el que acaba de cargar). Regla
+ * de suelo: si solo quedan las filas del protegido y aún
+ * superan el techo solas, se quedan: un pack no se castiga
+ * por su propio tamaño.
+ */
+function enforceVectorCacheCap(protectedOpen: OpenPack): void {
+  let total = residentVectorBytes();
+  if (total <= packVectorCacheMaxBytes) return;
+  for (const open of openPacks.values()) {
+    if (total <= packVectorCacheMaxBytes) break;
+    if (open === protectedOpen) continue;
+    if (open.exactRows) {
+      total -= exactRowsBytes(open.exactRows);
+      open.exactRows = undefined;
+    }
+  }
+}
+
 const CORPUS_DIR = "corpus/";
 
 /**
@@ -402,7 +499,13 @@ async function openPack(pack: CatalogModel): Promise<OpenPack | null> {
   const size = fileInfo.size;
   const mtime = fileInfo.mtimeMs;
   const cached = openPacks.get(pack.id);
-  if (cached && cached.sizeBytes === size && cached.mtime === mtime) return cached;
+  if (cached && cached.sizeBytes === size && cached.mtime === mtime) {
+    // ESC-P3: el uso refresca la recencia (el mapa es el LRU:
+    // el más reciente va al final).
+    openPacks.delete(pack.id);
+    openPacks.set(pack.id, cached);
+    return cached;
+  }
   if (cached) await closePack(pack.id);
   // Every pack must be complete for its pin (the catalog's, or the
   // import registry's), or an older version whose bytes were verified
@@ -455,6 +558,8 @@ async function openPack(pack: CatalogModel): Promise<OpenPack | null> {
     outdated: state === "outdated",
   };
   openPacks.set(pack.id, open);
+  // ESC-P3: el techo de abiertos se cobra al abrir.
+  await enforcePackOpenCap(pack.id);
   return open;
 }
 
@@ -536,6 +641,9 @@ async function loadExactRows(open: OpenPack, force: boolean): Promise<void> {
         ids[i] = raw[i].id;
       }
       open.exactRows = { count: raw.length, ids, bytes, offsets, lengths };
+      // ESC-P3: el techo de bytes residentes se cobra al
+      // cargar, con su escalera de dos escalones.
+      enforceVectorCacheCap(open);
     } else {
       open.exactRows = null;
     }
