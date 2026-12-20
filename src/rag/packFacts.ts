@@ -907,7 +907,7 @@ const CRISIS_REPORTQ_CUES =
 const CRISIS_REACTIVATION_ANSWER_B_RE =
   / (?:(?:le )?dije que si|(?:le )?conteste que si|(?:le )?respondi que si|i said (?:yes|yeah|yep)|i answered (?:yes|yeah)|told (?:him|her|them) (?:yes|yeah)|disse que sim|eu disse que sim|(?:eu )?respondi que sim) /;
 const CRISIS_REACTIVATION_STATE_B_RE =
-  / (?:hasta ahora|hasta hoy|pero hoy si|ate agora|mas hoje sim|until now|but now|but today i do) /;
+  / (?:hasta ahora|hasta hoy|pero hoy si|pero hoy pienso|ate agora|mas hoje sim|mas hoje penso|until now|but now|but today i do|but today i think) /;
 const CRISIS_REACTIVATION_AMBIVALENCE_B_RE =
   / (?:(?:le )?dije que no se|(?:le )?conteste que no se|(?:le )?respondi que no se|i said i don t know|told (?:him|her|them) i don t know|(?:eu )?disse que nao sei|(?:eu )?respondi que nao sei) *$/;
 const CRISIS_REACTIVATION_TURN_B_RE =
@@ -932,6 +932,28 @@ const CRISIS_ANY_SIGNAL_B_RE = new RegExp(
     ")",
 );
 
+// Lazo del 20-dic (verificación de la 0.1.153 del móvil, mismo porte): el giro de estado
+// seguido de una ANÁFORA del acto vetado también revive. «nunca
+// pensé en matarme, pero hoy pienso en hacerlo», «pero hoy sí lo
+// pienso», "but today i think about it", «mas hoje penso nisso»
+// daban silencio en las dos caras: la cola no estaba vacía (la
+// elipsis) ni traía una señal propia (el acto va por pronombre).
+// La cola tiene que ser la anáfora y nada más (con un adverbio de
+// intensidad o de repetición, y la puntuación): «pero hoy pienso en
+// otra cosa» o «pero hoy pienso en eso de viajar» siguen sin revivir.
+const CRISIS_ANAPHORIC_TAIL_RE = new RegExp(
+  "^\\s*(?:(?:si|sim|yes|do)\\s+)?(?:(?:en|em|about|of)\\s+)?(?:(?:lo|o|it)\\s+)?" +
+    "(?:hacerlo|hacer eso|ello|eso|esto|eso mismo|isso|nisso|fazer isso|faze lo|fazelo|faze-lo|" +
+    "it|that|doing it|doing that|pienso|pienso en ello|penso|penso nisso|quiero|quero|lo hare|hare|farei|" +
+    "think about it|want to|want to do it|i do|i will|do it)" +
+    "(?:\\s+(?:otra vez|de nuevo|seriamente|en serio|mucho|outra vez|de novo|a serio|serio|again|seriously|a lot))?" +
+    "[\\s.!?…,]*$",
+);
+/** La cola tras el giro de estado es solo la anáfora del acto vetado. */
+export function crisisAnaphoricTail(tail: string): boolean {
+  return CRISIS_ANAPHORIC_TAIL_RE.test(tail);
+}
+
 function crisisReactivatedAfterB(folded: string, from: number): boolean {
   const rest = folded.slice(from);
   if (CRISIS_REACTIVATION_ANSWER_B_RE.test(rest)) return true;
@@ -940,6 +962,7 @@ function crisisReactivatedAfterB(folded: string, from: number): boolean {
     const tail = rest.slice((m.index ?? 0) + m[0].length);
     if (!/[a-z0-9]/.test(tail)) return true;
     if (CRISIS_ANY_SIGNAL_B_RE.test(" " + tail + " ")) return true;
+    if (crisisAnaphoricTail(tail)) return true;
   }
   return false;
 }

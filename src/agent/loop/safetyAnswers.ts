@@ -4,7 +4,7 @@
  * See LICENSE file for details.
  */
 
-import { buildErrataRepair, hasNarrativeTimeMarker, isNarratedEventText, repairCrisisSpelling } from "../../rag/packFacts.js";
+import { buildErrataRepair, crisisAnaphoricTail, hasNarrativeTimeMarker, isNarratedEventText, repairCrisisSpelling } from "../../rag/packFacts.js";
 
 /**
  * safetyAnswers.ts — 0.1.55: respuestas FIJAS para preguntas donde un error
@@ -606,8 +606,11 @@ const CRISIS_REACTIVATION_ANSWER_SRC =
   "(?:le )?dije que si|(?:le )?conteste que si|(?:le )?respondi que si" +
   "|i said (?:yes|yeah|yep)|i answered (?:yes|yeah)|told (?:him|her|them) (?:yes|yeah)" +
   "|disse que sim|eu disse que sim|(?:eu )?respondi que sim";
+// Lazo del 20-dic (paridad con el móvil): «pero hoy pienso», «mas
+// hoje penso» y "but today i think" son giros de estado como «pero
+// hoy sí»; el móvil los trae desde la FP-NEVER (#632).
 const CRISIS_REACTIVATION_STATE_SRC =
-  "hasta ahora|hasta hoy|pero hoy si|ate agora|mas hoje sim|until now|but now|but today i do";
+  "hasta ahora|hasta hoy|pero hoy si|pero hoy pienso|ate agora|mas hoje sim|mas hoje penso|until now|but now|but today i do|but today i think";
 const CRISIS_REACTIVATION_AMBIVALENCE_SRC =
   "(?:le )?dije que no se|(?:le )?conteste que no se|(?:le )?respondi que no se" +
   "|i said i don't know|i said i don t know|told (?:him|her|them) i don't know|told (?:him|her|them) i don t know" +
@@ -2673,6 +2676,10 @@ function crisisReactivatedAfter(folded: string, from: number): boolean {
     const tail = rest.slice((m.index ?? 0) + m[0].length);
     if (!/[a-z0-9]/.test(tail)) return true;
     if (SELF_HARM_RE.test(tail)) return true;
+    // Lazo del 20-dic: la anáfora del acto («en hacerlo», «lo
+    // pienso», "about it") revive como la elipsis (ver
+    // crisisAnaphoricTail en packFacts, compartida con la cara B).
+    if (crisisAnaphoricTail(tail)) return true;
   }
   return false;
 }
