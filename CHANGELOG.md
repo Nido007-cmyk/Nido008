@@ -4,6 +4,20 @@ All notable changes to NIDO PC are recorded here. Versions are
 early alphas while the app matures; each one promises fewer
 failures than the one before it.
 
+## 0.1.10-alpha (2026-12-20)
+
+- **Crisis help knows more forms of the words**, the same as the
+  phone. A dictionary of verb forms in Spanish, English and
+  Portuguese ("me mataré", "me mataría", "vou me matar", "I'm
+  going to end it") joins the phrase lists, so a form nobody wrote
+  down one by one is still recognised.
+- **"Never" followed by "but today" is heard.** "Nunca pensé en
+  matarme, pero hoy pienso en hacerlo", "pero hoy sí lo pienso",
+  "but today I think about it" and "mas hoje penso nisso" now get
+  the crisis help. Before, the "never" hid what came after it.
+  Talking about something else after the turn ("pero hoy pienso en
+  otra cosa") still does not raise the alarm.
+
 ## 0.1.9-alpha (2026-12-20)
 
 - **Crisis help that understands more ways of saying it**, the
