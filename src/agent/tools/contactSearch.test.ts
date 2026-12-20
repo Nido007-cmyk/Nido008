@@ -108,6 +108,30 @@ describe("filterContacts — forma de la API nueva de expo-contacts (fullName, p
     expect(filterContacts(book, "12")).toEqual([]);
   });
 
+  it("I-08 (gemela PC): la palabra entera gana a la subcadena antes del corte: «ana» ofrece a Ana aunque cinco nombres la contengan", () => {
+    const crowded = [
+      { fullName: "Mariana Paz", phones: [] },
+      { fullName: "Juana Gil", phones: [] },
+      { fullName: "Susana Rey", phones: [] },
+      { fullName: "Adriana Sol", phones: [] },
+      { fullName: "Diana Mar", phones: [] },
+      { fullName: "Ana López", phones: [{ number: "555-111-2222" }] },
+    ];
+    const r = filterContacts(crowded, "ana");
+    expect(r[0].name).toBe("Ana López");
+    expect(r.map((c) => c.name)).toContain("Ana López");
+  });
+
+  it("I-15 (gemela PC): el contacto sin nombre usa la etiqueta que pasa el llamante, no español fijo", () => {
+    const noname = [{ fullName: null, phones: [{ number: "999888777" }] }];
+    expect(filterContacts(noname, "999888777", 5, "(no name)")).toEqual([
+      { name: "(no name)", phones: ["999888777"] },
+    ]);
+    expect(filterContacts(noname, "999888777")).toEqual([
+      { name: "(sin nombre)", phones: ["999888777"] },
+    ]);
+  });
+
   it("acepta también la forma antigua (name, phoneNumbers)", () => {
     expect(filterContacts([{ name: "Pedro", phoneNumbers: [{ number: "1" }] }], "ped")).toEqual([
       { name: "Pedro", phones: ["1"] },
