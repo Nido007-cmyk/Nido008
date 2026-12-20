@@ -90,9 +90,25 @@ export function registerMemoryIpc(): void {
           // o la ficha de otra persona borrada. La ficha
           // que sobrevive es el residuo nombrado de la
           // cura: se recoge a mano desde Contactos.
-          const fichas = await findContactsByName(personRow.name).catch(() => []);
+          // H-P1: la cascada nombra su residuo. Si la
+          // búsqueda de fichas muere, no se sabe si había
+          // ficha: la persona se borra igual (es la fila
+          // señalada) y la respuesta lo dice, en vez de dar
+          // la cascada por buena con un {ok: true} mondo;
+          // si el borrado de la única ficha muere, la ficha
+          // que sobrevive también se nombra en la respuesta.
+          let fichas: Awaited<ReturnType<typeof findContactsByName>>;
+          try {
+            fichas = await findContactsByName(personRow.name);
+          } catch {
+            return { ok: true, residue: "contact-unchecked" };
+          }
           if (fichas.length === 1) {
-            await deleteContact(fichas[0].id).catch(() => undefined);
+            try {
+              await deleteContact(fichas[0].id);
+            } catch {
+              return { ok: true, residue: "contact-delete-failed" };
+            }
           }
         }
         break;
