@@ -35,7 +35,9 @@ const SCOPE_TO_TOOL: Record<string, string> = {
   "read:reminders": "read_reminders",
   "write:reminders": "write_reminders",
   "send:message": "nido_send_message", // Irreversible → ASK
-  "place:call": "place_call", // Irreversible → ASK
+  // Sin "place:call": PC no tiene telefonía y place_call no es
+  // irreversible aquí; mapearlo lo auto-aprobaba (AUTO) sin puerta.
+  // Un scope sin entrada cae a desconocido → DENY (fail-closed).
   "read:contacts": "read_contacts",
 };
 
