@@ -4,6 +4,22 @@ All notable changes to NIDO PC are recorded here. Versions are
 early alphas while the app matures; each one promises fewer
 failures than the one before it.
 
+## 0.1.11-alpha (2026-12-20)
+
+- **A key change that stops halfway now undoes itself.** When
+  the key that encrypts your databases is changed, each
+  database is re-encrypted in turn. If one of them failed in
+  the middle, the ones already changed kept the new key while
+  the app still held the old one, and they would not open
+  again until a restart. Now the ones already changed go back
+  to the old key at once, so every database opens with the key
+  the app actually has.
+- **The release notes are checked by code now.** Before an
+  alpha is published, its notes have to pass a check that runs
+  in CI and again right before publishing: notes that still
+  carry an unfinished marker, or wording the project ruled
+  out, stop the release instead of reaching the page.
+
 ## 0.1.10-alpha (2026-12-20)
 
 - **Crisis help knows more forms of the words**, the same as the
