@@ -62,7 +62,14 @@ export function registerAgendaIpc(): void {
     // para enseñarla y actuar sobre ella; `pending` marca los
     // que sonaron con la bóveda bloqueada (la lista pending de
     // la agenda), que la pasada de desbloqueo ya presentó.
-    const pending = new Set((await readNoticeAgenda().catch(() => ({ pending: [] as string[] }))).pending);
+    // H-P2: «sin pendientes» y «no se pudo leer» no son la
+    // misma respuesta: si la lectura de la agenda de avisos
+    // muere, la lista sale vacía igual, pero la respuesta
+    // declara pendingKnown en falso para que la vista no
+    // componga la agenda como si ningún aviso hubiera
+    // sonado con la bóveda bloqueada.
+    const pendingRead = await readNoticeAgenda().catch(() => null);
+    const pending = new Set(pendingRead?.pending ?? []);
     const notices = (await listNoticeView()).map((n) => ({
       id: n.id,
       kind: n.kind,
@@ -92,7 +99,7 @@ export function registerAgendaIpc(): void {
           : null,
       pending: pending.has(n.id),
     }));
-    return { ok: true, events, contacts, notices };
+    return { ok: true, events, contacts, notices, pendingKnown: pendingRead !== null };
   });
 
   handle("nido:notice-act", async (_e, args: {
@@ -205,8 +212,16 @@ export function registerAgendaIpc(): void {
     // El aviso de la próxima ejecución se (re)arma o se
     // desarma con la tarea, por la misma costura de siempre.
     const { scheduleTaskReminder } = await import("../../src/agent/scheduled/runScheduled.js");
-    await scheduleTaskReminder(task, task.nextRunAt, taskRunStringsFromStrings(stringsFor(prefs.lang))).catch(() => undefined);
-    return { ok: true, task };
+    // H-P2: si el aviso no se puede armar, la tarea queda
+    // guardada igual (el guardado no se deshace), pero la
+    // respuesta lo nombra: un {ok: true} mondo dejaría la
+    // tarea sin aviso para siempre con la superficie en
+    // verde.
+    let reminderWarning: string | undefined;
+    await scheduleTaskReminder(task, task.nextRunAt, taskRunStringsFromStrings(stringsFor(prefs.lang))).catch(() => {
+      reminderWarning = "reminder-not-armed";
+    });
+    return reminderWarning ? { ok: true, task, warning: reminderWarning } : { ok: true, task };
   });
 
   handle("nido:tasks-delete", async (_e, args: { id?: string }) => {
@@ -215,8 +230,15 @@ export function registerAgendaIpc(): void {
     const { deleteTask } = await import("../../src/agent/scheduled/taskStore.js");
     await deleteTask(args.id);
     const { cancelTaskNotification } = await import("../../src/notify/notifications.js");
-    await cancelTaskNotification(args.id).catch(() => undefined);
-    return { ok: true };
+    // H-P2: si el aviso no se puede cancelar, la tarea se
+    // borra igual, pero la respuesta nombra el aviso que
+    // puede sonar tras el borrado, en vez del {ok: true}
+    // mondo.
+    let cancelWarning: string | undefined;
+    await cancelTaskNotification(args.id).catch(() => {
+      cancelWarning = "reminder-not-cancelled";
+    });
+    return cancelWarning ? { ok: true, warning: cancelWarning } : { ok: true };
   });
 
   // O-12: el historial de acciones del agente, con la misma
