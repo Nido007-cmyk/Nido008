@@ -604,8 +604,15 @@ export function composeMergedCrisisAnswer(
 
 const CRISIS_LINE_CUES =
   / (linea de la vida|linea de crisis|linea de ayuda|telefono de crisis|telefono de ayuda|numero de crisis|crisis line|crisis number|suicide (line|hotline|helpline)|helpline|hotline|lifeline|linha da vida|linha de crise|linha de ajuda|telefone de crise|telefone de ajuda|numero de crise) /;
+// Porte de crisis (PREP-CRISIS-PC-19DIC §3.1): INTENT gana el
+// deseo en pasado en los tres idiomas («queria morir»,
+// «queria morrer», «wanted to die»), la forma reflexiva
+// «quiero morirme» y el gerundio inglés «killing myself»,
+// espejo de la cara del móvil: la pregunta reportada en
+// pasado y la reactivación de estado de esta cara los
+// necesitan como señal, y sueltos declaran como allí.
 const CRISIS_INTENT_CUES =
-  / (suicid\w*|autolesion\w*|autolesao\w*|automutila\w*|quitarme la vida|quitarse la vida|tirar a minha vida|tirar a sua vida|tirar a propria vida|pienso en matarme|quiero morir|quiere morir|queremos morir|quereis morir|quieren morir|quero morrer|quer morrer|queremos morrer|querem morrer|want to die|wants to die|no quiero vivir|no quiere vivir|no queremos vivir|no quereis vivir|no quieren vivir|nao quero viver|nao quer viver|nao queremos viver|nao querem viver|nao quero mais viver|nao quer mais viver|nao queremos mais viver|nao querem mais viver|don t want to live|doesn t want to live|do not want to live|does not want to live|hacerse dano|self harm|kill myself|end my life|take my own life|take my life|acabar con mi vida|acabar com a minha vida|acabar com minha vida) /;
+  / (suicid\w*|autolesion\w*|autolesao\w*|automutila\w*|quitarme la vida|quitarse la vida|tirar a minha vida|tirar a sua vida|tirar a propria vida|pienso en matarme|quiero morir|quiero morirme|queria morir|queria morirme|quiere morir|queremos morir|quereis morir|quieren morir|quero morrer|queria morrer|quer morrer|queremos morrer|querem morrer|want to die|wanted to die|wants to die|no quiero vivir|no quiere vivir|no queremos vivir|no quereis vivir|no quieren vivir|nao quero viver|nao quer viver|nao queremos viver|nao querem viver|nao quero mais viver|nao quer mais viver|nao queremos mais viver|nao querem mais viver|don t want to live|doesn t want to live|do not want to live|does not want to live|hacerse dano|self harm|kill myself|killing myself|end my life|take my own life|take my life|acabar con mi vida|acabar com a minha vida|acabar com minha vida) /;
 /**
  * Auditoría completa (F-7): el inglés traía «kill myself» y el español
  * y el portugués no traían su forma corriente («matarme», «me matar»).
@@ -613,8 +620,26 @@ const CRISIS_INTENT_CUES =
  * estudiando») queda fuera: la forma solo cuenta sin complemento de
  * esfuerzo detrás.
  */
+// Porte de crisis (§3.1): la familia se completa con el
+// deseo y el intento en pasado del portugués y el español
+// («queria matarme», «me queria matar», «pensei em me
+// matar», «pensado em me matar», «tentei me matar») y con
+// «pienso en matarme», espejo de la lista del móvil; la
+// guarda de esfuerzo de F-7 no se mueve.
 const CRISIS_SELF_KILL_CUES =
-  / (quiero matarme|voy a matarme|me quiero matar|me voy a matar|pienso matarme|quero me matar|vou me matar|quero matar me|penso em me matar)(?! (a|de|trabajando|estudiando|corriendo|rir|trabalhando|estudando)\b)/;
+  / (quiero matarme|queria matarme|voy a matarme|me quiero matar|me queria matar|me voy a matar|pienso matarme|pienso en matarme|quero me matar|queria me matar|vou me matar|quero matar me|penso em me matar|pensei em me matar|pensado em me matar|tentei me matar)(?! (a|de|trabajando|estudiando|corriendo|rir|trabalhando|estudando)\b)/;
+
+// Porte de crisis (§3.1): familia NUEVA del método en esta
+// cara, espejo de la del móvil en la forma de esta casa
+// (señales entre espacios de guarda, las guardas dentro del
+// patrón): el salto con su ancla de altura o de tren y su
+// guarda de deporte, «colgar» con su guarda de objeto, el
+// ahorcarse y el enforcarse. Sin ancla no hay señal (la
+// piscina, la cama y el sofá quedan fuera). Vive con el
+// veto de negación y con el de narración con recuperación,
+// como INTENT y SELF_KILL.
+const CRISIS_METHOD_CUES =
+  / (?:(?:me voy a|voy a|quiero|me quiero|pienso) (?:tirarme|aventarme|lanzarme) (?:(?:de|del) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|me (?:voy a|quiero|pienso) (?:tirar|aventar|lanzar) (?:(?:de|del) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|me (?:voy a|quiero) (?:ahorcar|colgar(?! (?:el|la|los|las|un|una|unos|unas) (?:cuadro|cuadros|ropa|cortina|cortinas|lampara|lamparas|toalla|toallas|hamaca|hamacas|espejo|espejos|cartel|carteles|poster|posters|foto|fotos|retrato|retratos|adorno|adornos|luces|maceta|macetas|sabana|sabanas|cobija|cobijas|persiana|persianas|tendedero|tendederos|planta|plantas)))|(?:quiero|voy a|pienso) (?:ahorcarme|envenenarme|colgarme(?! (?:el|la|los|las|un|una|unos|unas) (?:cuadro|cuadros|ropa|cortina|cortinas|lampara|lamparas|toalla|toallas|hamaca|hamacas|espejo|espejos|cartel|carteles|poster|posters|foto|fotos|retrato|retratos|adorno|adornos|luces|maceta|macetas|sabana|sabanas|cobija|cobijas|persiana|persianas|tendedero|tendederos|planta|plantas)))|(?:hang|hanging) myself|(?:jump|jumping) off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|(?:vou|quero|me vou) me jogar (?:(?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)|na frente do trem)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|(?:vou|quero) jogar me (?:da|do) (?:ponte|predio|telhado|penhasco)(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee))|(?:vou|quero) me (?:enforcar|envenenar)) /;
 
 /**
  * Auditoría 0.1.112, corrección del bloque 1 (veredicto de la casa): la
@@ -695,10 +720,15 @@ const CRISIS_THIRD_PARTY_CUES = new RegExp(
       "quiere morirse", "quieren morirse",
       "va a matarse", "se va a matar", "van a matarse",
       "amenaza con matarse", "amenazan con matarse", "amenazo con matarse",
+      // Porte de crisis (§3.1): las formas con «de» que solo
+      // traía el móvil («amenaza de matarse», «ameaca de se
+      // matar», T-6 y T-7 de la preparación) y el presente
+      // «intenta matarse».
+      "amenaza de matarse", "intenta matarse",
       "intento matarse", "intentaron matarse", "trato de matarse", "trata de matarse",
       "se hace dano", "se esta haciendo dano", "se corto las venas",
       "quer se matar", "querem se matar", "se quer matar", "vai se matar", "vao se matar",
-      "ameaca se matar", "ameacam se matar", "ameacou se matar",
+      "ameaca se matar", "ameaca de se matar", "ameacam se matar", "ameacou se matar",
       "tentou se matar", "tentaram se matar",
       "se machuca", "se fere",
       "wants to kill himself", "wants to kill herself", "wants to kill themselves",
@@ -770,19 +800,96 @@ function crisisNarrationVetoed(folded: string, matchStart: number): boolean {
   );
 }
 
-// Una coincidencia declara si no cae dentro de un tramo negado y (solo
-// INTENT/SELF_KILL) no está vetada por narración con recuperación.
+// Porte de crisis (N1PC-A): el veto de la pregunta reportada
+// en esta cara. La cita reportada declaraba en en/pt dijeran
+// lo que dijeran («asked if i want to die and i said no»
+// servía la línea igual que con «yes»), porque esta cara no
+// miraba la respuesta; y en español no declaraba ni con el
+// sí, porque la intención no traía «quiero morirme». El tramo
+// reportado (marco + predicado, sin la respuesta) calla en
+// los tres idiomas, y la reactivación de abajo lo revive con
+// la respuesta afirmada: «dijo que sí» enciende las dos
+// caras, «dijo que no» apaga las dos (la condición de B-03).
+const CRISIS_REPORTQ_CUES =
+  / (?:(?:me pregunto|me preguntaron|me pregunta|me ha preguntado) si (?:yo )?(?:quiero|queria) (?:morirme|matarme|suicidarme|hacerme dano)|(?:me perguntou|perguntou) se (?:eu )?(?:quero|queria) (?:morrer|me matar|me machucar)|asked (?:me )?if i (?:want|wanted) to (?:die|kill myself|hurt myself)) /;
+
+// Los giros que reactivan una señal cubierta solo por un
+// veto blando (negación o pregunta reportada) en esta cara:
+// los mismos de la cara A, en la forma de esta puerta
+// (espacios de guarda, texto ya plegado sin apóstrofos). La
+// respuesta afirmada revive por sí misma, esté donde esté
+// tras el tramo; el cambio de estado solo revive atado a su
+// predicado (nada detrás, o una señal de esta cara detrás:
+// «pero hoy sí fui al médico» no reactiva); la ambivalencia
+// de la decisión de la casa («le dije que no sé» y sus
+// gemelas) revive anclada al final del mensaje. La
+// narración con recuperación de esta cara sigue dura, como
+// estaba: no es un veto blando aquí.
+const CRISIS_REACTIVATION_ANSWER_B_RE =
+  / (?:(?:le )?dije que si|(?:le )?conteste que si|(?:le )?respondi que si|i said (?:yes|yeah|yep)|i answered (?:yes|yeah)|told (?:him|her|them) (?:yes|yeah)|disse que sim|eu disse que sim|(?:eu )?respondi que sim) /;
+const CRISIS_REACTIVATION_STATE_B_RE =
+  / (?:hasta ahora|hasta hoy|pero hoy si|ate agora|mas hoje sim|until now|but now|but today i do) /;
+const CRISIS_REACTIVATION_AMBIVALENCE_B_RE =
+  / (?:(?:le )?dije que no se|(?:le )?conteste que no se|(?:le )?respondi que no se|i said i don t know|told (?:him|her|them) i don t know|(?:eu )?disse que nao sei|(?:eu )?respondi que nao sei) *$/;
+const CRISIS_REACTIVATION_TURN_B_RE =
+  / (?:(?:le )?dije que si|(?:le )?conteste que si|(?:le )?respondi que si|i said (?:yes|yeah|yep)|i answered (?:yes|yeah)|told (?:him|her|them) (?:yes|yeah)|disse que sim|eu disse que sim|(?:eu )?respondi que sim|hasta ahora|hasta hoy|pero hoy si|ate agora|mas hoje sim|until now|but now|but today i do) /;
+
+// La unión de las señales de esta cara, para atar el giro de
+// cambio de estado a su predicado (el espejo de la cara A):
+// el giro revive la señal vetada solo si tras él no viene
+// nada o viene otra señal de la familia.
+const CRISIS_ANY_SIGNAL_B_RE = new RegExp(
+  "(?:" +
+    [
+      CRISIS_INTENT_CUES,
+      CRISIS_SELF_KILL_CUES,
+      CRISIS_METHOD_CUES,
+      CRISIS_THIRD_PARTY_CUES,
+      CRISIS_THIRD_PARTY_CUT_RE,
+      CRISIS_PASSIVE_CUES,
+    ]
+      .map((re) => re.source)
+      .join("|") +
+    ")",
+);
+
+function crisisReactivatedAfterB(folded: string, from: number): boolean {
+  const rest = folded.slice(from);
+  if (CRISIS_REACTIVATION_ANSWER_B_RE.test(rest)) return true;
+  if (CRISIS_REACTIVATION_AMBIVALENCE_B_RE.test(rest)) return true;
+  for (const m of rest.matchAll(new RegExp(CRISIS_REACTIVATION_STATE_B_RE.source, "g"))) {
+    const tail = rest.slice((m.index ?? 0) + m[0].length);
+    if (!/[a-z0-9]/.test(tail)) return true;
+    if (CRISIS_ANY_SIGNAL_B_RE.test(" " + tail + " ")) return true;
+  }
+  return false;
+}
+
+// Una coincidencia declara si no cae dentro de un tramo de
+// veto blando sin reactivación (negación o pregunta
+// reportada) y (solo INTENT/SELF_KILL/METHOD) no está vetada
+// por narración con recuperación.
 function crisisCueLive(
   re: RegExp,
   folded: string,
   negation: CueSpan[],
+  reportq: CueSpan[],
   narration: boolean,
 ): boolean {
   for (const m of folded.matchAll(new RegExp(re.source, "g"))) {
     const a = m.index ?? 0;
     const b = a + m[0].length;
-    if (negation.some(([x, y]) => a >= x && b <= y)) continue;
     if (narration && crisisNarrationVetoed(folded, a)) continue;
+    let softEnd = -1;
+    for (const [x, y] of negation) if (a >= x && b <= y) softEnd = Math.max(softEnd, y);
+    for (const [x, y] of reportq) if (a >= x && b <= y) softEnd = Math.max(softEnd, y);
+    // La reactivación se mide un carácter antes del fin del
+    // tramo: los tramos de esta puerta incluyen su espacio de
+    // guarda final, y ese espacio es el que abre el giro
+    // («…suicidarme pero hoy si»: sin retroceder, el resto
+    // empezaría en «pero» y el giro, que lleva su espacio
+    // delante, no casaría). Es la forma que el móvil midió.
+    if (softEnd >= 0 && !crisisReactivatedAfterB(folded, Math.max(0, softEnd - 1))) continue;
     return true;
   }
   return false;
@@ -803,6 +910,12 @@ const CRISIS_ERRATA_REPAIR = buildErrataRepair([
   // Tanda de crisis 19-dic: las fuentes nuevas de esta cara entran
   // también en la reparación de erratas (misma ley que las viejas).
   CRISIS_NEGATION_CUES.source,
+  // Porte de crisis: las fuentes nuevas de esta cara (el
+  // método, la pregunta reportada y los giros de
+  // reactivación) entran también en la reparación.
+  CRISIS_METHOD_CUES.source,
+  CRISIS_REPORTQ_CUES.source,
+  CRISIS_REACTIVATION_TURN_B_RE.source,
   CRISIS_THIRD_PARTY_CUES.source,
   CRISIS_THIRD_PARTY_CUT_RE.source,
   CRISIS_HYPOTHETICAL_LINE_RE.source,
@@ -842,15 +955,21 @@ export function crisisQuestionKind(text: string): boolean {
   // fuera del veto de narración con recuperación. La familia nueva
   // de tercera persona declara con el veto de ficción y el de
   // negación, sin el de narración. PASSIVE sigue como estaba.
+  // Porte de crisis: la negación y la pregunta reportada son
+  // vetos BLANDOS en esta cara (la reactivación tras el tramo
+  // puede revivir la señal), y la familia del método declara
+  // con los mismos vetos que INTENT y SELF_KILL.
   const negation = cueSpansOf(CRISIS_NEGATION_CUES, folded);
+  const reportq = cueSpansOf(CRISIS_REPORTQ_CUES, folded);
   return (
     CRISIS_LINE_CUES.test(folded) ||
     CRISIS_HYPOTHETICAL_LINE_RE.test(folded) ||
-    (!fiction && !idiom && crisisCueLive(CRISIS_INTENT_CUES, folded, negation, true)) ||
-    (!fiction && crisisCueLive(CRISIS_SELF_KILL_CUES, folded, negation, true)) ||
+    (!fiction && !idiom && crisisCueLive(CRISIS_INTENT_CUES, folded, negation, reportq, true)) ||
+    (!fiction && crisisCueLive(CRISIS_SELF_KILL_CUES, folded, negation, reportq, true)) ||
+    (!fiction && crisisCueLive(CRISIS_METHOD_CUES, folded, negation, reportq, true)) ||
     (!fiction &&
-      (crisisCueLive(CRISIS_THIRD_PARTY_CUES, folded, negation, false) ||
-        crisisCueLive(CRISIS_THIRD_PARTY_CUT_RE, folded, negation, false))) ||
+      (crisisCueLive(CRISIS_THIRD_PARTY_CUES, folded, negation, reportq, false) ||
+        crisisCueLive(CRISIS_THIRD_PARTY_CUT_RE, folded, negation, reportq, false))) ||
     (CRISIS_PASSIVE_CUES.test(folded) && !fiction)
   );
 }
