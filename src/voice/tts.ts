@@ -9,6 +9,9 @@
  * móvil (qué locale lee cada idioma de la app y cómo se limpia
  * un texto antes de leerlo) y, desde el paso 2 de E9, la
  * orquestación de la lectura con la voz de la casa (Kokoro):
+ * la otra mitad pura, la normalización de cifras a palabras,
+ * vive en normalize.ts y numbers.ts, portados con la tanda V
+ * (PR-VOZ-PC-1) y cableados en speakText.
  * por frases del texto ya asentado, con la siguiente frase
  * generándose mientras la anterior suena (firma 4 de la
  * apertura) y la interrupción instantánea. La síntesis y la
@@ -19,6 +22,8 @@
  */
 
 import { stripThinking } from "../services/thinking.js";
+import { normalizeForKokoro } from "./normalize.js";
+import type { KokoroLang } from "./numbers.js";
 
 /**
  * Auditoría completa 2026-10-31 (F1 M-3): la lectura forzaba siempre
@@ -182,7 +187,31 @@ export async function speakText(
   // guardando a los llamantes directos de cleanForSpeech).
   // Un bloque sin cerrar queda como hoy: la expresión exige
   // las dos cercas en las dos formas.
-  const sentences = splitSentences(text.replace(/```[\s\S]*?```/g, " "))
+  //
+  // Tanda V (PR-VOZ-PC-1): sobre el texto entero, tras la
+  // retirada de bloques, corren dos pasadas más ANTES de
+  // partir. stripThinking entero (su pasada por frase de
+  // cleanForSpeech queda como no-op, el mismo patrón que la
+  // cura V9 dejó para las cercas) y la normalización de
+  // cifras, unidades y símbolos a palabras
+  // (normalizeForKokoro), en el idioma base del mismo mapeo
+  // que fija el locale y la voz (speechLocaleFor /
+  // voiceSidFor; idioma desconocido, inglés, como en las dos
+  // piezas). La normalización no corre por frase: correrla
+  // tras partir heredaría el partido del punto numérico
+  // (una dosis «0.500 mg» llegaba como dos síntesis, «0.» y
+  // «500 mg»); con las cifras ya en palabras no queda punto
+  // numérico que partir, y el partidor no se toca. La
+  // reserva del sistema hereda la misma frase normalizada:
+  // su systemText sale de esta misma frase aguas abajo.
+  const base = (appLanguage ?? "").toLowerCase().split("-")[0];
+  const speechLang: KokoroLang =
+    base === "es" || base === "en" || base === "pt" ? base : "en";
+  const whole = normalizeForKokoro(
+    stripThinking(text.replace(/```[\s\S]*?```/g, " ")),
+    speechLang,
+  );
+  const sentences = splitSentences(whole)
     .map((s) => cleanForSpeech(s))
     .filter((s) => s.length > 0);
   let pending: Promise<SpeechSamples | null> | null = null;
