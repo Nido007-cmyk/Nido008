@@ -445,6 +445,11 @@ export interface Boot {
   // degradación), el tope de tokens vigente y la bandera
   // del carrusel de ideas.
   settingsRecoveredAt?: string | null;
+  // MIG-02: el aviso de la migración de la base de memoria
+  // (el marcador, consumido por la foto; null si no hubo
+  // cadena): de qué versión a qué versión, para enseñarlo
+  // una vez en la pantalla principal.
+  memoryMigrated?: { from: number; to: number } | null;
   maxTokens?: number;
   hidePromptIdeas?: boolean;
   /** Cargo 4 · P-A1: el canal del sistema que gobierna el despacho real, servido por la foto. */

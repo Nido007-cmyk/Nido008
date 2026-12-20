@@ -133,6 +133,7 @@ export function App() {
   // en la sesión ni entre sesiones; este estado solo la
   // esconde tras el cierre).
   const [recoveryDismissedAt, setRecoveryDismissedAt] = useState<string | null>(null);
+  const [migrationDismissedKey, setMigrationDismissedKey] = useState<string | null>(null);
   // EV-P3: la marca local de datos ilegibles (la sustitución
   // defensiva de refresh la asienta cuando el DTO llega sin
   // listas) y el descarte de su tarjeta en esta pantalla.
@@ -768,6 +769,22 @@ export function App() {
             </button>
           </div>
         )}
+        {boot.memoryMigrated &&
+          migrationDismissedKey !== `${boot.memoryMigrated.from}->${boot.memoryMigrated.to}` && (
+            <div className="link-notice" role="alert">
+              <span>{lookup(s, "settings", "migratedNotice")}</span>
+              <button
+                onClick={() =>
+                  setMigrationDismissedKey(
+                    boot.memoryMigrated ? `${boot.memoryMigrated.from}->${boot.memoryMigrated.to}` : null,
+                  )
+                }
+                aria-label={lookup(s, "common", "close")}
+              >
+                ×
+              </button>
+            </div>
+          )}
         {(boot.dataNotice ?? localDataNotice) != null && !dataNoticeDismissed && (
           <div className="link-notice" role="alert">
             <span>

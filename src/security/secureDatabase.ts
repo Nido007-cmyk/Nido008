@@ -517,6 +517,79 @@ function buildEncryptedCopy(srcPath: string, tmpPath: string, dek: Buffer): Tabl
   }
 }
 
+/**
+ * MIG-02: la copia previa sellada de una base cifrada viva, con
+ * la misma DEK, junto a ella (`nido_memory.db.bak-v{from}`). Es
+ * el mecanismo de replay de esta pieza (esquema desde
+ * sqlite_master + filas tabla a tabla) con el origen abierto
+ * por la vía cifrada, y su contrato de siempre: copia a un
+ * temporal, verificación de la copia (integridad, esquema
+ * comparado, conteos por tabla, foreign_key_check) y solo
+ * entonces el renombrado atómico al nombre final.
+ *
+ * Si el destino ya existe (un intento anterior murió entre la
+ * copia y la cadena), NO se sobrescribe: la existente es el
+ * estado pre-migración más viejo y por tanto el verdadero; se
+ * verifica su huella contra el origen y se sigue. Si esa
+ * verificación no casa, se lanza: una copia que no acredita al
+ * origen no es una copia, y quien llama (la puerta de
+ * migraciones) decide el nombre del rechazo.
+ */
+export function copyEncryptedDatabaseVerified(srcPath: string, destPath: string, dek: Buffer): void {
+  assertDek(dek);
+  const src = rawOpenEncrypted(srcPath, dek);
+  let fingerprint: TableFingerprint[];
+  let objects: SchemaRow[];
+  try {
+    fingerprint = collectFingerprint(src);
+    objects = src.prepare(SCHEMA_SQL).all() as SchemaRow[];
+  } finally {
+    src.close();
+  }
+  if (existsSync(destPath)) {
+    verifyEncryptedFile(destPath, dek, fingerprint);
+    return;
+  }
+  const tmpPath = `${destPath}.migtmp`;
+  rmSync(tmpPath, { force: true });
+  const srcRo = rawOpenEncrypted(srcPath, dek);
+  try {
+    const dst = rawOpenEncrypted(tmpPath, dek);
+    try {
+      dst.pragma("foreign_keys = OFF"); // Durante la carga; se comprueba al final.
+      const tables = objects.filter((o) => o.type === "table");
+      const rest = objects.filter((o) => o.type !== "table" && o.sql);
+      dst.transaction(() => {
+        for (const t of tables) if (t.sql && t.name !== "sqlite_sequence") dst.exec(t.sql);
+        for (const t of tables) {
+          if (t.name === "sqlite_sequence") continue; // Se copia al final, verbatim.
+          copyTableRows(srcRo, dst, t.name);
+        }
+        if (tables.some((t) => t.name === "sqlite_sequence")) {
+          dst.exec("DELETE FROM sqlite_sequence");
+          copyTableRows(srcRo, dst, "sqlite_sequence");
+        }
+        for (const o of rest) dst.exec(o.sql as string);
+      })();
+      const fkViolations = dst.pragma("foreign_key_check") as unknown[];
+      if (fkViolations.length > 0) {
+        throw new SecureDbOpenError("la copia previa no pasa foreign_key_check: migración abortada");
+      }
+    } finally {
+      dst.close();
+    }
+  } finally {
+    srcRo.close();
+  }
+  try {
+    verifyEncryptedFile(tmpPath, dek, fingerprint);
+  } catch (err) {
+    rmSync(tmpPath, { force: true });
+    throw err;
+  }
+  renameDurable(tmpPath, destPath);
+}
+
 export type MigrationFaultPoint = "afterCopy" | "afterVerify" | "afterRename";
 
 /**

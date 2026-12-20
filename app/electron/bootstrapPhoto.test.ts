@@ -120,6 +120,7 @@ vi.mock("./services.ts", () => ({
   lockedEmergencyPhoto: () => delayed("lockedEmergencyPhoto", { fixed: true }, 15),
   diskStats: () => delayed("diskStats", { diskUsedBytes: 1, diskTotalBytes: 2 }, 20),
   takeSurgeryOutcome: () => immediate("takeSurgeryOutcome", null),
+  takeMemoryMigrationNotice: () => immediate("takeMemoryMigrationNotice", null),
   onLocked: async () => undefined,
   onUnlocked: async () => undefined,
   savePrefs: async () => undefined,
@@ -214,5 +215,8 @@ describe("ARR-P2 · la foto del bootstrap", () => {
     // Los marcadores de un solo uso, consumidos una vez.
     expect(h.calls.get("takeSurgeryOutcome")).toBe(1);
     expect(h.calls.get("takeSettingsRecoveryNotice")).toBe(1);
+    // MIG-02: el aviso de migración, también de un solo uso.
+    expect(h.calls.get("takeMemoryMigrationNotice")).toBe(1);
+    expect(photo.memoryMigrated).toBeNull();
   });
 });
