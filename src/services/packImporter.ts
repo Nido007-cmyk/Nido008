@@ -456,7 +456,7 @@ const PACK_SPACE_MARGIN_BYTES = 32 * 1024 * 1024;
 
 /** Lo que queda en el volumen. Sin lectura del sistema no se inventa un rechazo. */
 async function freeBytesOf(dir: string): Promise<number | null> {
-  const s = await statfs(dir).catch(() => null);
+  const s = await statfs(dir).catch(() => null); // silencio-justificado: sin lectura del volumen no se inventa un rechazo; manda el error de la copia
   return s ? s.bavail * s.bsize : null;
 }
 
@@ -577,7 +577,7 @@ export async function importPackFromFile(
   try {
     await copyFile(sourcePath, partPath);
   } catch (err) {
-    await rm(partPath, { force: true }).catch(() => {});
+    await rm(partPath, { force: true }).catch(() => {}); // silencio-justificado: limpiar el resto; el error que importa es el de la copia, que se propaga
     throw err;
   }
   const prevPath = `${targetPath}.prev`;

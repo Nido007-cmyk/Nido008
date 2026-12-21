@@ -214,7 +214,7 @@ export async function importMemory(
     });
   });
   if (schedule) {
-    for (const args of pending) await schedule(...args).catch(() => undefined);
+    for (const args of pending) await schedule(...args).catch(() => undefined); // silencio-justificado: la memoria ya está guardada; un aviso que no se programa no la deshace
   }
   return counts as unknown as MemoryImportCounts;
 }
