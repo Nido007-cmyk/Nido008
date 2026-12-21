@@ -50,9 +50,22 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  statfsSync,
+  writeSync,
+} from "node:fs";
 import path from "node:path";
-import { moveDurable, writeFileDurable } from "./durableFs.js";
+import { moveDurable, renameDurable, syncDir, writeFileDurable } from "./durableFs.js";
 import {
   type CustodyLevel,
   type KeyCustodyProvider,
@@ -379,12 +392,156 @@ export async function unwrapBackupKey(manifest: BackupManifest, backupPassword: 
   return provider.unwrap(manifest.keyWrap);
 }
 
-function writeContainer(destPath: string, manifest: BackupManifest, payloads: Buffer[]): void {
+/** No cabe: se dice antes de tocar nada (F6-3, 2026-12-21). */
+export class BackupNoSpaceError extends BackupError {
+  constructor(readonly neededBytes: number, readonly freeBytes: number) {
+    super(`no hay espacio libre suficiente: hacen falta ${neededBytes} bytes y quedan ${freeBytes}`);
+    this.name = "BackupNoSpaceError";
+  }
+}
+
+/** Holgura sobre lo que se va a escribir (sidecars, diario, directorios). */
+const SPACE_MARGIN_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Exige sitio para `bytes` en el volumen de `dir`. Si el sistema no sabe
+ * decir cuánto queda, no se inventa un rechazo: manda el error de escritura,
+ * que deshace todo. `free` es la costura de la batería.
+ */
+export function assertFreeSpace(dir: string, bytes: number, free: (dir: string) => number = freeBytesOf): void {
+  let available: number;
+  try {
+    available = free(dir);
+  } catch {
+    return;
+  }
+  const needed = bytes + SPACE_MARGIN_BYTES;
+  if (available < needed) throw new BackupNoSpaceError(needed, available);
+}
+
+function freeBytesOf(dir: string): number {
+  const s = statfsSync(dir);
+  return s.bavail * s.bsize;
+}
+
+/**
+ * S-05 (2026-12-21): lo grande va por tramos. Hasta aquí el contenedor se
+ * montaba y se leía entero en memoria, y Node no lee un fichero de más de
+ * 2 GiB de una vez: un respaldo así se CREABA sin queja y ya no se podía
+ * restaurar nunca. Por debajo del umbral se sigue leyendo de una vez, que
+ * además congela los bytes frente a una escritura del mismo instante.
+ */
+const CHUNK_BYTES = 4 * 1024 * 1024;
+const STREAM_MIN_BYTES = 64 * 1024 * 1024;
+
+/** Recorre `bytes` desde `offset`, entregando tramos; devuelve su huella. */
+function pumpRange(fd: number, offset: number, bytes: number, sink?: (chunk: Buffer) => void): string {
+  const hash = createHash("sha256");
+  const buf = Buffer.allocUnsafe(Math.min(CHUNK_BYTES, Math.max(1, bytes)));
+  let done = 0;
+  while (done < bytes) {
+    const n = readSync(fd, buf, 0, Math.min(buf.length, bytes - done), offset + done);
+    if (n <= 0) throw new BackupError("el fichero se acaba antes de lo que declara: está truncado");
+    const part = buf.subarray(0, n);
+    hash.update(part);
+    sink?.(part);
+    done += n;
+  }
+  return hash.digest("hex");
+}
+
+function writeAll(fd: number, chunk: Buffer): void {
+  let at = 0;
+  while (at < chunk.length) at += writeSync(fd, chunk, at, chunk.length - at);
+}
+
+function withFile<T>(file: string, flags: string, work: (fd: number) => T, mode?: number): T {
+  const fd = openSync(file, flags, mode);
+  try {
+    return work(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** La huella de un fichero entero, sin cargarlo. */
+function hashFile(file: string): string {
+  return withFile(file, "r", (fd) => pumpRange(fd, 0, statSync(file).size));
+}
+
+/** Un trozo de un fichero, con la huella que tiene que tener al copiarlo. */
+class PayloadRef {
+  constructor(
+    private readonly file: string,
+    private readonly offset: number,
+    readonly bytes: number,
+    private readonly sha256: string,
+    private readonly label: string,
+  ) {}
+
+  private changed(): BackupError {
+    return new BackupError(`${this.label} cambió mientras se copiaba: no se usa una copia a medias`);
+  }
+
+  copyInto(out: number): void {
+    const got = withFile(this.file, "r", (fd) => pumpRange(fd, this.offset, this.bytes, (c) => writeAll(out, c)));
+    if (got !== this.sha256) throw this.changed();
+  }
+
+  /** Copia durable: temporal verificado → fsync → rename → fsync del directorio. */
+  copyTo(dest: string, tmpPath: string): void {
+    try {
+      withFile(tmpPath, "w", (out) => this.copyInto(out), 0o600);
+      renameDurable(tmpPath, dest);
+    } catch (err) {
+      rmSync(tmpPath, { force: true });
+      throw err;
+    }
+  }
+
+  read(): Buffer {
+    const parts: Buffer[] = [];
+    const got = withFile(this.file, "r", (fd) => pumpRange(fd, this.offset, this.bytes, (c) => parts.push(Buffer.from(c))));
+    if (got !== this.sha256) throw this.changed();
+    return Buffer.concat(parts);
+  }
+}
+
+function writeContainer(destPath: string, manifest: BackupManifest, payloads: Array<Buffer | PayloadRef>): void {
   const header = Buffer.from(JSON.stringify(manifest), "utf8");
   const len = Buffer.alloc(4);
   len.writeUInt32LE(header.length, 0);
+  const total = payloads.reduce((n, p) => n + (Buffer.isBuffer(p) ? p.length : p.bytes), header.length + 8);
+  assertFreeSpace(path.dirname(destPath), total);
   const tmp = `${destPath}.tmp-${randomBytes(4).toString("hex")}`;
-  writeFileDurable(destPath, Buffer.concat([MAGIC, len, header, ...payloads]), { tmpPath: tmp, mode: 0o600 });
+  try {
+    withFile(
+      tmp,
+      "wx",
+      (out) => {
+        for (const part of [MAGIC, len, header, ...payloads]) {
+          if (Buffer.isBuffer(part)) writeAll(out, part);
+          else part.copyInto(out);
+        }
+        fsyncSync(out);
+      },
+      0o600,
+    );
+    renameDurable(tmp, destPath);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
+interface OpenContainer {
+  manifest: BackupManifest | BackupManifestV1;
+  payloads: Map<string, PayloadRef>;
+}
+
+/** Bytes que ocupa lo que el respaldo trae: lo que hay que tener libre para restaurarlo. */
+export function backupPayloadBytes(manifest: BackupManifest | BackupManifestV1): number {
+  return manifest.entries.reduce((n, e) => n + e.bytes, 0);
 }
 
 interface ReadContainer {
@@ -398,16 +555,42 @@ interface ReadContainer {
  * huella, ruta insegura) lanza sin entregar carga.
  */
 export function readBackupContainer(srcPath: string): ReadContainer {
-  const raw = readFileSync(srcPath);
-  if (raw.length < 8 || !raw.subarray(0, 4).equals(MAGIC)) {
-    if (looksLikePhoneBackup(raw)) throw new BackupFromPhoneError();
+  const { manifest, payloads } = openBackupContainer(srcPath);
+  return { manifest, payloads: new Map([...payloads].map(([name, ref]) => [name, ref.read()])) };
+}
+
+/** La misma lectura verificada, sin cargar las bases en memoria (S-05). */
+export function openBackupContainer(srcPath: string): OpenContainer {
+  return withFile(srcPath, "r", (fd) => parseContainer(srcPath, fd));
+}
+
+/** La cabecera nombra ficheros; más de esto no es una cabecera nuestra. */
+const MAX_HEADER_BYTES = 64 * 1024 * 1024;
+
+function parseContainer(srcPath: string, fd: number): OpenContainer {
+  const size = statSync(srcPath).size;
+  const readAt = (offset: number, length: number): Buffer => {
+    const out = Buffer.alloc(Math.max(0, Math.min(length, size - offset)));
+    let at = 0;
+    while (at < out.length) {
+      const n = readSync(fd, out, at, out.length - at, offset + at);
+      if (n <= 0) break;
+      at += n;
+    }
+    return out.subarray(0, at);
+  };
+  const head = readAt(0, 64 * 1024);
+  if (head.length < 8 || !head.subarray(0, 4).equals(MAGIC)) {
+    if (looksLikePhoneBackup(head)) throw new BackupFromPhoneError();
     throw new BackupError("el fichero no es un respaldo de NIDO PC (magia desconocida)");
   }
-  const headerLen = raw.readUInt32LE(4);
-  if (headerLen <= 0 || 8 + headerLen > raw.length) throw new BackupError("la cabecera del respaldo está corrupta");
+  const headerLen = head.readUInt32LE(4);
+  if (headerLen <= 0 || headerLen > MAX_HEADER_BYTES || 8 + headerLen > size) {
+    throw new BackupError("la cabecera del respaldo está corrupta");
+  }
   let manifest: BackupManifest | BackupManifestV1;
   try {
-    manifest = JSON.parse(raw.subarray(8, 8 + headerLen).toString("utf8")) as BackupManifest | BackupManifestV1;
+    manifest = JSON.parse(readAt(8, headerLen).toString("utf8")) as BackupManifest | BackupManifestV1;
   } catch {
     throw new BackupError("la cabecera del respaldo no es JSON válido");
   }
@@ -427,7 +610,7 @@ export function readBackupContainer(srcPath: string): ReadContainer {
   } else {
     throw new BackupError("la versión del respaldo no es válida");
   }
-  const payloads = new Map<string, Buffer>();
+  const payloads = new Map<string, PayloadRef>();
   const seenPaths = new Set<string>();
   const seenCanonical = new Set<string>();
   let offset = 8 + headerLen;
@@ -450,15 +633,16 @@ export function readBackupContainer(srcPath: string): ReadContainer {
     }
     seenCanonical.add(canonical);
     if (entry.sha256Kind !== "bytes") throw new BackupError(`huella de clase desconocida en ${entry.path}`);
-    const slice = raw.subarray(offset, offset + entry.bytes);
-    if (slice.length !== entry.bytes) throw new BackupError(`el respaldo está truncado en ${entry.path}`);
-    if (sha256Hex(slice) !== entry.sha256) {
+    if (!Number.isSafeInteger(entry.bytes) || entry.bytes < 0 || offset + entry.bytes > size) {
+      throw new BackupError(`el respaldo está truncado en ${entry.path}`);
+    }
+    if (pumpRange(fd, offset, entry.bytes) !== entry.sha256) {
       throw new BackupError(`la huella de ${entry.path} no coincide: respaldo manipulado o corrupto`);
     }
-    payloads.set(canonical, Buffer.from(slice));
+    payloads.set(canonical, new PayloadRef(srcPath, offset, entry.bytes, entry.sha256, entry.path));
     offset += entry.bytes;
   }
-  if (offset !== raw.length) throw new BackupError("el respaldo trae bytes de más tras la última entrada");
+  if (offset !== size) throw new BackupError("el respaldo trae bytes de más tras la última entrada");
   return { manifest, payloads };
 }
 
@@ -487,6 +671,8 @@ export async function createBackup(opts: {
   destPath: string;
   /** La contraseña de respaldo: cierra el fichero. Distinta de la de la bóveda. */
   backupPassword: string;
+  /** Desde qué tamaño un fichero se copia por tramos (costura de la batería). */
+  streamMinBytes?: number;
 }): Promise<BackupManifest> {
   const { dir, dbNames, session, destPath, backupPassword } = opts;
   if (session.locked) {
@@ -497,7 +683,8 @@ export async function createBackup(opts: {
   }
   const dek = session.dek;
   const entries: BackupManifestEntry[] = [];
-  const payloads: Buffer[] = [];
+  const payloads: Array<Buffer | PayloadRef> = [];
+  const streamMin = opts.streamMinBytes ?? STREAM_MIN_BYTES;
   const addFile = (absPath: string, rawEntryPath: string) => {
     // El nombre de entrada se escribe SIEMPRE en su forma canónica,
     // con «/» (auditoría n.º 3 de Claude a PC, medido en la máquina
@@ -507,6 +694,13 @@ export async function createBackup(opts: {
     // (entryPathSegments), pero la vista previa y el censo de
     // entradas comparan por el nombre canónico.
     const entryPath = canonicalEntryPath(rawEntryPath);
+    const size = statSync(absPath).size;
+    if (size >= streamMin) {
+      const sha256 = hashFile(absPath);
+      entries.push({ path: entryPath, bytes: size, sha256, sha256Kind: "bytes" });
+      payloads.push(new PayloadRef(absPath, 0, size, sha256, entryPath));
+      return;
+    }
     const bytes = readFileSync(absPath);
     entries.push({ path: entryPath, bytes: bytes.length, sha256: sha256Hex(bytes), sha256Kind: "bytes" });
     payloads.push(bytes);
@@ -752,12 +946,14 @@ export async function restoreBackup(opts: {
   noticeAccepted: boolean;
   /** La contraseña de respaldo (solo v2): sin ella no se desenvuelve nada. */
   backupPassword?: string;
+  /** Costura de la batería: el espacio libre del volumen. */
+  freeBytes?: (dir: string) => number;
 }): Promise<{ restored: string[]; custodyLevel: CustodyLevel; legacyCleartextKey: boolean }> {
   const { srcPath, dir, vaultDir, providers, session } = opts;
   if (!opts.noticeAccepted) {
     throw new BackupError(`aviso de restauración no aceptado: ${restoreNoticeText()}`);
   }
-  const { manifest, payloads } = readBackupContainer(srcPath);
+  const { manifest, payloads } = openBackupContainer(srcPath);
   let restoredDek: Buffer;
   let legacyCleartextKey: boolean;
   if (manifest.version !== 1) {
@@ -794,7 +990,7 @@ export async function restoreBackup(opts: {
   // bajo la gramática, y la composición del destino en la
   // sustitución queda cubierta por ella.
   const baseResolved = path.resolve(dir);
-  const effective = new Map<string, Buffer>();
+  const effective = new Map<string, PayloadRef>();
   const effectiveOrder: string[] = [];
   for (const entry of manifest.entries) {
     const canonical = entryPathSegments(entry.path).join("/");
@@ -806,7 +1002,7 @@ export async function restoreBackup(opts: {
     if (dest === baseResolved || !dest.startsWith(baseResolved + path.sep)) {
       throw new BackupError(`el respaldo trae una ruta insegura: ${entry.path}`);
     }
-    effective.set(eff, payloads.get(canonical) as Buffer);
+    effective.set(eff, payloads.get(canonical) as PayloadRef);
     effectiveOrder.push(eff);
   }
   const dbEffective = effectiveOrder.filter(
@@ -869,12 +1065,15 @@ export async function restoreBackup(opts: {
   // caen dentro del árbol, la limpieza es el árbol entero en un
   // finally y ningún resto queda en la base, lo acierte o lo
   // falle la verificación.
+  // F6-3: lo restaurado convive con lo que sustituye hasta el final, así
+  // que hace falta sitio para el respaldo entero. Se mira antes de escribir.
+  assertFreeSpace(dir, backupPayloadBytes(manifest), opts.freeBytes);
   const checkRoot = path.join(dir, `.restore-check-${stamp}`);
   try {
     for (const eff of dbEffective) {
       const tmpPath = path.join(checkRoot, eff);
       mkdirSync(path.dirname(tmpPath), { recursive: true });
-      writeFileSync(tmpPath, effective.get(eff) as Buffer);
+      (effective.get(eff) as PayloadRef).copyTo(tmpPath, `${tmpPath}.tmp`);
       try {
         const db = rawOpenEncrypted(tmpPath, restoredDek);
         try {
@@ -894,7 +1093,7 @@ export async function restoreBackup(opts: {
     // era la pérdida.
     for (const eff of companionEffective) {
       try {
-        unseal(restoredDek, effective.get(eff) as Buffer);
+        unseal(restoredDek, (effective.get(eff) as PayloadRef).read());
       } catch (err) {
         throw new BackupError(`el compañero ${eff} del respaldo no abre con su clave: ${(err as Error).message}`);
       }
@@ -916,11 +1115,19 @@ export async function restoreBackup(opts: {
     sidecars: Array<{ src: string; bak: string }>;
   }
   const backups: SubBackup[] = [];
+  const hadOriginalAt = new Set(effectiveOrder.map((eff) => path.join(dir, eff)).filter((dest) => existsSync(dest)));
   const blobPath = vaultBlobPath(vaultDir);
   const prevBlobRaw = existsSync(blobPath) ? readFileSync(blobPath) : null;
   const journalPath = path.join(vaultDir, RESTORE_JOURNAL_FILE);
   const blobBakPath = `${blobPath}.pre-restore-bak`;
   let provider: KeyCustodyProvider;
+  // Restos de una restauración ya comprometida cuya limpieza se cortó: si
+  // se quedaran, un rollback de ESTA los tomaría por suyos.
+  for (const eff of effectiveOrder) {
+    for (const suffix of ["", ...SIDECAR_SUFFIXES]) {
+      rmSync(`${path.join(dir, eff)}${suffix}.pre-restore-bak`, { force: true });
+    }
+  }
   try {
     // El diario y la copia del blob se escriben ANTES de
     // la primera sustitución (H-10): la copia primero y el
@@ -941,7 +1148,7 @@ export async function restoreBackup(opts: {
         return {
           path: eff,
           hadOriginal: had,
-          sha256: had ? sha256Hex(readFileSync(dest)) : null,
+          sha256: had ? hashFile(dest) : null,
         };
       }),
       hadBlob: prevBlobRaw !== null,
@@ -965,16 +1172,17 @@ export async function restoreBackup(opts: {
         const src = `${dest}${suffix}`;
         if (existsSync(src)) {
           const bak = `${src}.pre-restore-bak`;
-          moveDurable(src, bak);
           sub.sidecars.push({ src, bak });
+          moveDurable(src, bak);
         }
       }
       if (existsSync(dest)) {
-        sub.bak = `${dest}.pre-restore-bak`;
-        moveDurable(dest, sub.bak);
+        const bak = `${dest}.pre-restore-bak`;
+        moveDurable(dest, bak);
+        sub.bak = bak;
       }
       const tmp = `${dest}.restore-tmp-${stamp}`;
-      writeFileDurable(dest, effective.get(eff) as Buffer, { tmpPath: tmp, mode: 0o600 });
+      (effective.get(eff) as PayloadRef).copyTo(dest, tmp);
     }
     // Re-envoltura local VERIFICADA desenvolviendo lo recién guardado
     // (ATAQUE4-P3, de D-4): la bóveda de este PC pasa a guardar la DEK
@@ -987,12 +1195,18 @@ export async function restoreBackup(opts: {
     // Rollback: fuera lo restaurado, vuelta a lo guardado (principal,
     // sidecars y blob de custodia, byte a byte).
     for (const { dest, bak, sidecars } of [...backups].reverse()) {
-      rmSync(dest, { force: true });
-      for (const suffix of SIDECAR_SUFFIXES) rmSync(`${dest}${suffix}`, { force: true });
+      // S-04: si la principal no llegó a apartarse, la que hay es la
+      // original y no se toca. Y vuelve ANTES que sus sidecars: la
+      // recuperación del arranque lee «queda respaldo de la principal»
+      // como «los sidecars aún no han vuelto».
+      if (bak !== null || !existsSync(dest) || !hadOriginalAt.has(dest)) {
+        rmSync(dest, { force: true });
+        for (const suffix of SIDECAR_SUFFIXES) rmSync(`${dest}${suffix}`, { force: true });
+        if (bak && existsSync(bak)) moveDurable(bak, dest);
+      }
       for (const { src, bak: sidecarBak } of sidecars) {
         if (existsSync(sidecarBak)) moveDurable(sidecarBak, src);
       }
-      if (bak && existsSync(bak)) moveDurable(bak, dest);
     }
     if (prevBlobRaw) {
       const tmp = `${blobPath}.tmp-${process.pid}`;
@@ -1006,15 +1220,25 @@ export async function restoreBackup(opts: {
     rmSync(blobBakPath, { force: true });
     throw new BackupError(`la restauración falló y se deshizo: ${(err as Error).message}`);
   }
-  for (const { bak, sidecars } of backups) {
-    if (bak) rmSync(bak, { force: true });
-    for (const { bak: sidecarBak } of sidecars) rmSync(sidecarBak, { force: true });
-  }
-  // Punto de compromiso (H-10): la restauración quedó
-  // entera, así que el diario y la copia del blob se
-  // borran con los respaldos por fichero.
+  // Punto de compromiso (H-10): la restauración quedó entera, y lo que
+  // lo dice es que el diario ya no está. Se borra PRIMERO: con los
+  // respaldos por delante, un corte en medio de la limpieza dejaba el
+  // diario apuntando a respaldos ya borrados y la app no volvía a abrir
+  // («no se adivina, se detiene») con todo restaurado y sano (N-07).
   rmSync(journalPath, { force: true });
-  rmSync(blobBakPath, { force: true });
+  syncDir(vaultDir);
+  // Desde aquí nada puede volver falsa la restauración: un resto que no
+  // se deja borrar se queda y lo recoge la siguiente.
+  for (const leftover of [
+    ...backups.flatMap(({ bak, sidecars }) => [...(bak ? [bak] : []), ...sidecars.map((sc) => sc.bak)]),
+    blobBakPath,
+  ]) {
+    try {
+      rmSync(leftover, { force: true });
+    } catch {
+      /* la restauración ya está comprometida */
+    }
+  }
   if (session && !session.locked) session.adoptDek(restoredDek);
   // El resultado DECLARA el nivel de custodia con el que se re-envolvió
   // (ATAQUE4-P8, de D-9/H-08): si este PC solo tiene contraseña y el
@@ -1072,7 +1296,7 @@ export async function recoverPendingRestore(opts: {
     const dest = path.join(dir, entry.path);
     const bak = `${dest}.pre-restore-bak`;
     const hasBak = existsSync(bak);
-    const current = existsSync(dest) ? readFileSync(dest) : null;
+    const currentSha = existsSync(dest) ? hashFile(dest) : null;
     if (!entry.hadOriginal) {
       // Sin original: lo que haya en el destino es
       // restaurado y se borra; nada que validar.
@@ -1083,7 +1307,7 @@ export async function recoverPendingRestore(opts: {
       plans.push({ dest, bak, substituted: true, hadOriginal: true });
       continue;
     }
-    if (!current || sha256Hex(current) !== entry.sha256) {
+    if (currentSha === null || currentSha !== entry.sha256) {
       throw new BackupError(
         `la restauración cortada dejó ${entry.path} sustituido sin su respaldo: no se adivina, se detiene`,
       );
@@ -1105,15 +1329,22 @@ export async function recoverPendingRestore(opts: {
   // guardado (principal y sidecars), y el blob desde su
   // copia si la hay.
   for (const plan of [...plans].reverse()) {
-    if (!plan.substituted) continue;
-    rmSync(plan.dest, { force: true });
+    // S-04: los sidecars se apartan ANTES que la principal, así que un
+    // corte entre los dos deja la principal intacta y su -wal (las últimas
+    // escrituras) en el respaldo. Aquí se saltaba por «no sustituida» y
+    // esas filas se perdían: ahora los sidecars vuelven siempre.
+    // La principal va primero para que otra muerte a mitad de ESTA
+    // recuperación no borre un -wal que ya había vuelto.
+    if (plan.substituted) {
+      rmSync(plan.dest, { force: true });
+      for (const suffix of SIDECAR_SUFFIXES) rmSync(`${plan.dest}${suffix}`, { force: true });
+      if (plan.bak && existsSync(plan.bak)) moveDurable(plan.bak, plan.dest);
+    }
     for (const suffix of SIDECAR_SUFFIXES) {
       const src = `${plan.dest}${suffix}`;
       const sidecarBak = `${src}.pre-restore-bak`;
       if (existsSync(sidecarBak)) moveDurable(sidecarBak, src);
-      else rmSync(src, { force: true });
     }
-    if (plan.bak && existsSync(plan.bak)) moveDurable(plan.bak, plan.dest);
   }
   if (blobBak) {
     writeFileDurable(blobPath, blobBak, { tmpPath: `${blobPath}.tmp-${process.pid}` });

@@ -215,7 +215,9 @@ describe("tanda del rojo · paso 3 · el freno selectivo y la segunda letra (CM-
     // claves del aviso de datos no leídos al desbloquear
     // (dataNoticeTitle, dataNoticeUnreadable, dataNoticeCorrupt,
     // ×3) lo dejan en 583.
-    expect(counts[0]).toBe(583);
+    // Nota de sucesión (2026-12-21, F6-3 y F6-7): las dos razones de
+    // «no cabe» (vaultNoSpace, packsReasonNoSpace, ×3) lo dejan en 585.
+    expect(counts[0]).toBe(585);
     expect(counts[1]).toBe(counts[0]);
     expect(counts[2]).toBe(counts[0]);
   });

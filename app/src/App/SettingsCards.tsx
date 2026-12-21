@@ -596,6 +596,8 @@ export function VaultBackupCard({
         return P("vaultBackupLocked");
       case "no-dest":
         return P("vaultBackupNoDest");
+      case "no-space":
+        return P("vaultNoSpace");
       case "backup-password-short":
         return P("vaultBackupPasswordShort");
       case "reauth-failed":
@@ -699,6 +701,8 @@ export function VaultBackupCard({
         return P("vaultRestoreTooNew");
       case "from-phone":
         return P("vaultRestoreFromPhone");
+      case "no-space":
+        return P("vaultNoSpace");
       case "orphans":
         return fill(P("vaultRestoreOrphans"), { names: (names ?? []).join(", ") });
       case "corrupt":

@@ -9,7 +9,7 @@ import { CUSTODY_LADDER, MIN_PASSWORD_CHARS, PasswordCustodyProvider, readVaultB
 import { exportVaultBackup, inspectVaultBackup, previewRestoreOrphans, recoverVaultWithBackup, restoreVaultBackup } from "../../src/security/backupCaller.js";
 import { exportPortableMemory, importPortableMemory, previewPortableMemoryImport } from "../../src/security/memoryExportCaller.js";
 import { MemoryImportError } from "../../src/security/memoryExport.js";
-import { BackupError, BackupFromPhoneError, BackupTooNewError, readBackupContainer, unwrapBackupKey, type BackupManifest } from "../../src/security/backup.js";
+import { assertFreeSpace, backupPayloadBytes, BackupError, BackupFromPhoneError, BackupNoSpaceError, BackupTooNewError, openBackupContainer, unwrapBackupKey, type BackupManifest } from "../../src/security/backup.js";
 import { wipeAllState } from "../../src/security/vaultWipe.js";
 import { llamaEngine } from "../../src/inference/LlamaEngine.js";
 import { resetConversationState } from "../../src/agent/loop/toolRouter.js";
@@ -84,6 +84,7 @@ export function registerBackupIpc(): void {
       });
       return { ok: true, entries: manifest.entries.map((e) => e.path) };
     } catch (err) {
+      if (err instanceof BackupNoSpaceError) return { ok: false, reason: "no-space" };
       return {
         ok: false,
         reason: "backup-failed",
@@ -269,7 +270,7 @@ export function registerBackupIpc(): void {
       // que lo que el pre-vuelo aprueba no se da por
       // hecho: se vuelve a comprobar al sustituir.
       try {
-        const { manifest } = readBackupContainer(args.srcPath);
+        const { manifest } = openBackupContainer(args.srcPath);
         if (manifest.version >= 2) {
           if (typeof args?.backupPassword !== "string" || args.backupPassword.length === 0) {
             return { ok: false, reason: "backup-password-required" };
@@ -288,7 +289,10 @@ export function registerBackupIpc(): void {
             return { ok: false, reason: "backup-password-wrong" };
           }
         }
+        // F6-3: que no quepa se dice aquí, con la sesión viva y sin tocar nada.
+        assertFreeSpace(dirs().base, backupPayloadBytes(manifest));
       } catch (err) {
+        if (err instanceof BackupNoSpaceError) return { ok: false, reason: "no-space" };
         if (err instanceof BackupTooNewError) return { ok: false, reason: "too-new" };
         if (err instanceof BackupFromPhoneError) return { ok: false, reason: "from-phone" };
         if (err instanceof BackupError) return { ok: false, reason: "corrupt" };
@@ -377,7 +381,7 @@ export function registerBackupIpc(): void {
         return { ok: false, reason: "unreadable" };
       }
       try {
-        const { manifest } = readBackupContainer(args.srcPath);
+        const { manifest } = openBackupContainer(args.srcPath);
         if (manifest.version === 1) {
           return {
             ok: false,
@@ -449,7 +453,7 @@ export function registerBackupIpc(): void {
       // re-verifica todo en el gesto mismo.
       let manifest: BackupManifest;
       try {
-        manifest = readBackupContainer(args.srcPath).manifest as BackupManifest;
+        manifest = openBackupContainer(args.srcPath).manifest as BackupManifest;
       } catch (err) {
         if (err instanceof BackupTooNewError) return { ok: false, reason: "too-new" };
         if (err instanceof BackupFromPhoneError) return { ok: false, reason: "from-phone" };
@@ -468,6 +472,11 @@ export function registerBackupIpc(): void {
       } catch {
         await seatSurgeryOutcome({ gesture: "restore", reason: "backup-password-wrong" });
         return { ok: false, reason: "backup-password-wrong" };
+      }
+      try {
+        assertFreeSpace(dirs().base, backupPayloadBytes(manifest));
+      } catch {
+        return { ok: false, reason: "no-space" };
       }
       const orphanPreview = previewRestoreOrphans(args.srcPath, dirs().base);
       if (orphanPreview.orphans.length > 0) {
