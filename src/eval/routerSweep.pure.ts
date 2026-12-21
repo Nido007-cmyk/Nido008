@@ -89,8 +89,8 @@ export const EXPECTED: Record<Family, readonly string[]> = {
   note: ["noteSave", "noteList", "noteRead", "noteSearch"],
   memoryQuestion: ["memory_query"],
   calc: ["calc"],
-  convert: ["convert"],
-  date: ["time", "weekday", "countdown"],
+  convert: ["convert", "convertError"],
+  date: ["time", "weekday", "countdown", "timeOtherCity"],
   // Conversación: lo correcto es NO actuar (chat o modelo).
   chat: ["chat", "model", "canned"],
   // 0.1.43 (paso 2): «contact» cubre llamar y SMS (contactRouter); la
