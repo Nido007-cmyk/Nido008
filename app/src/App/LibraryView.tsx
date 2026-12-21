@@ -656,10 +656,10 @@ export function LearnSection({
     : [];
   const pending = nextLesson(visited);
   const upNext = pending ? flat.find(({ lesson }) => lesson.id === pending.lessonId) : undefined;
-  const row = (moduleId: string, lesson: { id: string; title: string }) => (
-    <button key={lesson.id} className="row-line" onClick={() => openLesson(moduleId, lesson.id)}>
+  const row = (m: { id: string }, lesson: { id: string; title: string }) => (
+    <button key={lesson.id} className="row-line" onClick={() => openLesson(m.id, lesson.id)}>
       <span>{lesson.title}</span>
-      {visited.includes(`${moduleId}.${lesson.id}`) && (
+      {visited.includes(`${m.id}.${lesson.id}`) && (
         <span className="lesson-seen">
           <Icon name="check" size={14} /> {guide.seen}
         </span>
@@ -689,7 +689,7 @@ export function LearnSection({
             {searching && (found.length > 0 ? (
               <>
                 <span className="section-label">{guide.results}</span>
-                {found.map(({ module: m, lesson }) => row(m.id, lesson))}
+                {found.map(({ module: m, lesson }) => row(m, lesson))}
               </>
             ) : (
               <p className="muted">{guide.searchEmpty}</p>
@@ -700,7 +700,7 @@ export function LearnSection({
               {upNext ? (
                 <div>
                   <span className="section-label">{guide.nextTitle}</span>
-                  {row(upNext.module.id, upNext.lesson)}
+                  {row(upNext.module, upNext.lesson)}
                 </div>
               ) : (
                 <p className="muted">{guide.allDone}</p>
@@ -708,7 +708,7 @@ export function LearnSection({
               {guide.modules.map((m) => (
                 <div key={m.id}>
                   <span className="section-label">{m.title}</span>
-                  {m.lessons.map((lesson) => row(m.id, lesson))}
+                  {m.lessons.map((lesson) => row(m, lesson))}
                 </div>
               ))}
             </>
