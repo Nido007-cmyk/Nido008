@@ -104,6 +104,12 @@ with this checklist before its tag is created:
   not ship, or the packs are re-embedded first. Dependabot never
   proposes `node-llama-cpp`: an engine bump is a manual pull
   request that carries the gate's output.
+- [ ] Release notes: the new file in `.github/release-notes/`
+  closes with the support line, word for word: "NIDO is built and funded by one person, and it is free for
+  everyone. If it helps you, the
+  [support page](https://salvorapacks.com/apoyar-a-nido.html)
+  lists three ways to help back, from checking a
+  translation to chipping in toward the next city map."
 - [ ] Public face, after publishing (the same day, each repo by
   pull request): the badge, the cover text, the installer name
   and its SHA-256 in `README.md` and `README.es.md` of the public

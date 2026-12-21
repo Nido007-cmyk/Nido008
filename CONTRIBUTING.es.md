@@ -111,6 +111,13 @@ cierra con esta lista antes de crear su etiqueta:
   se publica, o los paquetes se re-incrustan antes. Dependabot
   nunca propone `node-llama-cpp`: una subida del motor es un
   pull request manual que lleva la salida de la puerta.
+- [ ] Notas de la versión: el fichero nuevo de
+  `.github/release-notes/` cierra con la línea de apoyo,
+  palabra por palabra: "NIDO is built and funded by one person, and it is free for
+  everyone. If it helps you, the
+  [support page](https://salvorapacks.com/apoyar-a-nido.html)
+  lists three ways to help back, from checking a
+  translation to chipping in toward the next city map."
 - [ ] Cara pública, tras publicar (el mismo día, cada repo por
   pull request): la insignia, el texto de portada, el nombre del
   instalador y su SHA-256 en `README.md` y `README.es.md` del

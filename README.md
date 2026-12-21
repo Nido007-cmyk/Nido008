@@ -40,6 +40,26 @@ contexts, and the full tool catalog always present.
 > and it will change. If something breaks, please report it:
 > bug reports are how this app gets better.
 
+## Support NIDO
+
+NIDO is free, and it stays free. One person builds it and
+pays for all of it: the test devices, the compute that
+builds each offline map, the accounts. If NIDO is useful
+to you, there are three ways to help it keep going.
+
+1. **Check a language.** NIDO speaks several languages
+   and gets some of them wrong. If you are a native
+   speaker, the language issues on this repo are open for
+   reviewers.
+2. **Test it and report what breaks.** Every report gets
+   read, and most fixes in recent releases started as one.
+3. **Chip in, if you can.** A few dollars a month covers
+   map builds, test hardware and CI. Details and options
+   are on the
+   [support page](https://salvorapacks.com/apoyar-a-nido.html).
+   Nothing is unlocked by donating, and donations are not
+   tax-deductible. The app is the same either way.
+
 ## What it does today
 
 - **Chat with a large local model.** Pick from a catalog of open
