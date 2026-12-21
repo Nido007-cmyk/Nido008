@@ -84,6 +84,8 @@ export interface NidoI18n {
   readonly resolvedLanguage: LanguageId;
   /** Traduce una clave con su interpolación; reserva en inglés y, en su defecto, la propia clave. */
   t(key: string, opts?: Record<string, unknown>): string;
+  /** Una sección entera del idioma vigente (la guía se lee como árbol, no clave a clave). */
+  section(name: string): Record<string, unknown>;
   /** Fija el idioma vigente (solo es/en/pt); devuelve el idioma resultante. */
   changeLanguage(lng: string): LanguageId;
 }
@@ -99,6 +101,9 @@ const i18n: NidoI18n = {
     const text =
       lookup(RESOURCES[currentLanguage], key) ?? lookup(RESOURCES.en, key) ?? key;
     return interpolate(text, opts);
+  },
+  section(name: string): Record<string, unknown> {
+    return (RESOURCES[currentLanguage][name] ?? RESOURCES.en[name] ?? {}) as Record<string, unknown>;
   },
   changeLanguage(lng: string): LanguageId {
     const tag = String(lng ?? "").toLowerCase().slice(0, 2);

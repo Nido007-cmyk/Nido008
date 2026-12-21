@@ -440,6 +440,13 @@
     }
   },
   "guide": {
+    "searchLabel": "What do you want to do?",
+    "searchHint": "Type it your way: “bigger text”, “save my data”…",
+    "searchEmpty": "I can’t find that in the guide. Try another word, or ask in the chat.",
+    "results": "This may help",
+    "nextTitle": "Next up",
+    "allDone": "You have seen every lesson.",
+    "source": "From the NIDO guide: Library → {{tab}}.",
     "title": "Learn to use NIDO",
     "subtitle": "Short lessons to get the most out of your NIDO on this computer. Everything works with no internet.",
     "try": "Tap an example and it is typed into the chat, ready to send. Nothing is ever sent on its own.",

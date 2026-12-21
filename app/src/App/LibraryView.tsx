@@ -5,6 +5,8 @@ import { useContext, useEffect, useState } from "react";
 import { Icon } from "../icons.tsx";
 import { Button } from "../kit/index.ts";
 import { lessons as GUIDE_LESSONS } from "../../../src/guide/catalog.js";
+import { rankLessons } from "../../../src/guide/guideHelp.js";
+import { lessonTexts, nextLesson, topicsOfLesson } from "../../../src/guide/guideLessons.js";
 import { type Boot, type LibraryDocRow, type PackGuideRow } from "./appTypes.ts";
 import { type Strings, ToastContext, fill, lookup, warningLine } from "./appShared.tsx";
 import { useReading, useSpeechAvailable } from "./ChatTurn.tsx";
@@ -547,6 +549,13 @@ export interface GuideTree {
   toolOff: string;
   back: string;
   seen: string;
+  searchLabel: string;
+  searchHint: string;
+  searchEmpty: string;
+  results: string;
+  nextTitle: string;
+  allDone: string;
+  source: string;
   modules: GuideModuleNode[];
 }
 
@@ -566,6 +575,7 @@ export function LearnSection({
   const P = (k: string) => lookup(s, "pcSurface", k);
   const guide = (s as Record<string, unknown>).guide as GuideTree | undefined;
   const [openId, setOpenId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const [visited, setVisited] = useState<string[]>(() => boot.guideVisited ?? []);
   // A-U3: la siembra pinta la foto del arranque al instante,
   // pero la foto envejece dentro de la sesión (las marcas
@@ -640,6 +650,22 @@ export function LearnSection({
   };
   const decl = open ? GUIDE_LESSONS.find((l) => l.id === open.lesson.id) : undefined;
   const toolOff = decl?.tools?.some((t) => (boot.disabledTools ?? []).includes(t)) ?? false;
+  const searching = search.trim().length > 1;
+  const found = searching
+    ? rankLessons(search, lessonTexts(guide), topicsOfLesson).flatMap((id) => flat.filter(({ lesson }) => lesson.id === id))
+    : [];
+  const pending = nextLesson(visited);
+  const upNext = pending ? flat.find(({ lesson }) => lesson.id === pending.lessonId) : undefined;
+  const row = (m: { id: string }, lesson: { id: string; title: string }) => (
+    <button key={lesson.id} className="row-line" onClick={() => openLesson(m.id, lesson.id)}>
+      <span>{lesson.title}</span>
+      {visited.includes(`${m.id}.${lesson.id}`) && (
+        <span className="lesson-seen">
+          <Icon name="check" size={14} /> {guide.seen}
+        </span>
+      )}
+    </button>
+  );
   return (
     <div className="card">
       <span className="section-label">{L("tabLearn")}</span>
@@ -649,21 +675,44 @@ export function LearnSection({
           <p>{guide.subtitle}</p>
           <p className="muted">{fill(guide.progress, { done, total })}</p>
           <progress className="learn-progress" max={total} value={done} aria-label={fill(guide.progress, { done, total })} />
-          {guide.modules.map((m) => (
-            <div key={m.id}>
-              <span className="section-label">{m.title}</span>
-              {m.lessons.map((lesson) => (
-                <button key={lesson.id} className="row-line" onClick={() => openLesson(m.id, lesson.id)}>
-                  <span>{lesson.title}</span>
-                  {visited.includes(`${m.id}.${lesson.id}`) && (
-                    <span className="lesson-seen">
-                      <Icon name="check" size={14} /> {guide.seen}
-                    </span>
-                  )}
-                </button>
+          <div className="field">
+            <label htmlFor="guide-search">{guide.searchLabel}</label>
+            <input
+              id="guide-search"
+              type="search"
+              value={search}
+              placeholder={guide.searchHint}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <div aria-live="polite">
+            {searching && (found.length > 0 ? (
+              <>
+                <span className="section-label">{guide.results}</span>
+                {found.map(({ module: m, lesson }) => row(m, lesson))}
+              </>
+            ) : (
+              <p className="muted">{guide.searchEmpty}</p>
+            ))}
+          </div>
+          {!searching && (
+            <>
+              {upNext ? (
+                <div>
+                  <span className="section-label">{guide.nextTitle}</span>
+                  {row(upNext.module, upNext.lesson)}
+                </div>
+              ) : (
+                <p className="muted">{guide.allDone}</p>
+              )}
+              {guide.modules.map((m) => (
+                <div key={m.id}>
+                  <span className="section-label">{m.title}</span>
+                  {m.lessons.map((lesson) => row(m, lesson))}
+                </div>
               ))}
-            </div>
-          ))}
+            </>
+          )}
         </>
       ) : (
         <>

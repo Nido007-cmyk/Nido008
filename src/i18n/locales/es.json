@@ -440,6 +440,13 @@
     }
   },
   "guide": {
+    "searchLabel": "¿Qué quieres hacer?",
+    "searchHint": "Escríbelo como te salga: «letra más grande», «guardar mis datos»…",
+    "searchEmpty": "No encuentro eso en la guía. Prueba con otra palabra, o pregúntalo en el chat.",
+    "results": "Esto te puede servir",
+    "nextTitle": "Sigue por aquí",
+    "allDone": "Ya viste todas las lecciones.",
+    "source": "De la guía de NIDO: Biblioteca → {{tab}}.",
     "title": "Aprende a usar NIDO",
     "subtitle": "Lecciones cortas para sacarle el jugo a tu NIDO en esta computadora. Todo funciona sin internet.",
     "try": "Haz clic en un ejemplo y se escribe en el chat, listo para enviar. Nada se envía solo.",
