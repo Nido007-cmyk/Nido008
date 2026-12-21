@@ -23,6 +23,8 @@
  * herramienta toca la red.
  */
 
+import { didSomething, gateActionClaims } from "./actionClaims.js";
+import { expandReminders, multiReminderText } from "./reminderMulti.js";
 import { normalizeForRouting } from "./routingText.js";
 import { readNumbers } from "./numberReading.js";
 import { estimateTokens } from "./contextBudget.js";
@@ -256,6 +258,8 @@ export interface AgentLoopOptions {
 export interface AgentToolUse {
   name: string;
   result: string;
+  /** false: la herramienta falló, se bloqueó o se canceló (N-03). */
+  ok?: boolean;
 }
 
 export interface AgentLoopResult {
@@ -976,7 +980,9 @@ export function appendMutationConfirmation(
   toolUses: AgentToolUse[],
   lang: "es" | "en" | "pt" = "es"
 ): string {
-  const used = new Set(toolUses.map((t) => t.name));
+  // N-03 (2026-12-21): solo lo que de verdad se ejecutó. Un
+  // remember_fact que fallaba añadía «Guardado en memoria.».
+  const used = new Set(toolUses.filter((t) => t.ok !== false).map((t) => t.name));
   const confirmations: string[] = [];
   const lower = response.toLowerCase();
   for (const [tool, byLang] of Object.entries(MUTATING_TOOLS)) {
@@ -1727,6 +1733,42 @@ async function runAgentLoopCore(
       ],
     };
   }
+  // X-03 y X-07 (2026-12-21): una frase que pide varios avisos («a las 8 y
+  // a las 20», «los lunes y miércoles», «durante 7 días») los crea todos.
+  // Antes guardaba el primero y contestaba «Listo».
+  const multiReminders =
+    fastPathAllowed("create_reminder") && !fillWithRepeat && !starterFill ? expandReminders(userText) : null;
+  if (multiReminders) {
+    const { saveReminder } = await import("../memory/memoryStore.js");
+    const lang: RouterLang = options.lang === "en" || options.lang === "pt" ? options.lang : "es";
+    const done: Array<{ text: string; when: string }> = [];
+    let failed = 0;
+    for (const a of multiReminders) {
+      try {
+          const row = await saveReminder({ text: a.text, dueAt: a.dueAt, repeat: a.repeat ?? null });
+          actionLog.record("create_reminder", "executed", false, { kind: "reminder", id: row.id });
+          done.push({
+            text: row.text,
+            when: a.repeat ? reminderRepeatWhen(a.dueAt!, a.repeat, lang) : reminderWhen(a.dueAt!, lang),
+          });
+          try {
+            const { scheduleReminderNotification } = await import("../../notify/notifications.js");
+            await scheduleReminderNotification(row.id, row.text, new Date(a.dueAt!), a.repeat ?? null);
+          } catch { /* sin notificaciones: el recordatorio sigue guardado */ }
+      } catch {
+        failed++;
+        actionLog.record("create_reminder", "failed");
+      }
+    }
+    if (done.length === 0) {
+      return { stopped: false, timedOut: false, response: routerMessage("reminderSaveFailed", lang), intent, toolUses: [{ name: "create_reminder", result: "Error: no se guardó ningún recordatorio.", ok: false }] };
+    }
+    return {
+      stopped: false, timedOut: false, response: multiReminderText(done, failed, lang),
+      intent,
+      toolUses: done.map((d) => ({ name: "create_reminder", result: `Recordatorio creado vía pre-router determinístico: «${d.text}» (${d.when.trim()}).`, ok: true })),
+    };
+  }
   let reminderAction: ReturnType<typeof extractReminderAction> = null;
   if (fastPathAllowed("create_reminder")) {
     if (fillWithRepeat && fillWithRepeat.kind === "reminderFill") {
@@ -2225,7 +2267,11 @@ async function runAgentLoopCore(
   // último limpio que haya, con la confirmación de mutaciones.
   // T-10 (0.1.99).
   const closeTurn = (): AgentLoopResult => {
-    const base = appendMutationConfirmation(finalizeResponse(lastText) ?? safeFallback(), toolUses, options.lang ?? "es");
+    const base = appendMutationConfirmation(
+      gateActionClaims(finalizeResponse(lastText) ?? safeFallback(), userText, didSomething(toolUses), options.lang),
+      toolUses,
+      options.lang ?? "es",
+    );
     return {
       response: lastGenDiscardedCalls
         ? `${base}\n\n${agentFallbackText("stepsExhausted", options.lang ?? "es")}`
@@ -2297,7 +2343,7 @@ async function runAgentLoopCore(
         haltedByFailure = true;
       }
       executedThisTurn.set(key, result);
-      toolUses.push({ name: call.name, result });
+      toolUses.push({ name: call.name, result, ok: outcome.status === "executed" });
       // Wrap tool results as untrusted content (defense in depth).
       // The system prompt instructs the model to treat <untrusted> blocks as DATA ONLY.
       observations.push(wrapUntrusted({
@@ -2475,7 +2521,7 @@ async function runAgentLoopCore(
       // prosa también es un cierre tras generar: cobra las
       // marcas reales (una parada o un plazo en ESTA
       // generación dejan su parcial aquí).
-      if (final !== null) return { stopped: options.signal?.aborted ?? false, timedOut: generationTimedOut, response: appendMutationConfirmation(final, toolUses, options.lang ?? "es"), intent, toolUses };
+      if (final !== null) return { stopped: options.signal?.aborted ?? false, timedOut: generationTimedOut, response: appendMutationConfirmation(gateActionClaims(final, userText, didSomething(toolUses), options.lang), toolUses, options.lang ?? "es"), intent, toolUses };
       // T-echo-2026-10-06: el modelo solo repitió la directiva interna.
       // Un único reintento con instrucción mínima; si falla, respuesta segura.
       // m-28 (T-10, 0.1.99): la regeneración puede traer la llamada que

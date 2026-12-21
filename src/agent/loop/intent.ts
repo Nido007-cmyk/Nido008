@@ -16,6 +16,7 @@
  * `src/routing/classify.ts` (regex deterministas, cero ML para decidir).
  */
 
+import { expandReminders } from "./reminderMulti.js";
 import { readNumbers } from "./numberReading.js";
 import {
   extractCalcAction,
@@ -338,6 +339,8 @@ export function classifyIntent(text: string, opts?: { peek?: boolean; fills?: bo
   if (!docRecallQ && REMEMBER_PATTERNS.some((re) => re.test(t))) return "recordar";
   // 0.1.22: resto de detectores del pre-router del loop (ver arriba).
   if (extractReminderAction(t)) return "actuar";
+  // X-03/X-07: varios avisos en una frase.
+  if (expandReminders(t)) return "actuar";
   // 0.1.32: fecha sin contenido → el loop pregunta qué recordar.
   if (reminderMissingText(t)) return "actuar";
   if (extractWeeklyPlanAction(t)) return "actuar";
