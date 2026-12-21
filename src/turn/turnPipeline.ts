@@ -135,6 +135,8 @@ import type { ToolHandler } from "../agent/tools/dispatcher.js";
 import type { ToolDefinition } from "../agent/tools/manifest.js";
 import { queryMentionsMcp } from "../mcp/tools.js";
 import i18n from "../i18n/index.js";
+import { getDisabledTools } from "../agent/tools/toolPermissions.js";
+import { composeLessonAnswer, guideLessonFor, type GuideNode } from "../guide/guideLessons.js";
 import { productionAgentEngine } from "../inference/agentEngine.js";
 import { llamaEngine, llamaModelsDir } from "../inference/LlamaEngine.js";
 import { MODEL_CATALOG } from "../models/manifest.js";
@@ -943,6 +945,17 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       }
     }
     return finish({ text: safety.text, route: "safety" });
+  }
+
+  // La guía contesta (2026-12-21, gemela de la #740 del móvil): «¿cómo hago
+  // un respaldo?» la responde la lección de la guía, sin modelo. Va detrás
+  // de todas las puertas de seguridad y no compite con una foto viva.
+  if (!photoLive) {
+    const lesson = guideLessonFor(query);
+    const guideText = lesson
+      ? composeLessonAnswer(lesson, i18n.section("guide") as unknown as GuideNode, i18n.t("library.tabLearn"), getDisabledTools())
+      : null;
+    if (guideText) return finish({ text: guideText, route: "canned", researchPreempted: input.researchMode ?? false });
   }
 
   // La pregunta sobre la foto: lo fijo ya volvió arriba.
