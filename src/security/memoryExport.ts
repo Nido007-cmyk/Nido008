@@ -49,6 +49,7 @@ import {
 import {
   getAllPreferences,
   getFacts,
+  getMemoryDb,
   getPeople,
   getPreference,
   getRecentLog,
@@ -199,8 +200,33 @@ const norm = (s: string) => s.trim().toLowerCase();
  */
 export async function importMemory(
   m: MemoryExportV1,
-  schedule?: (id: string, text: string, at: Date, repeat: MemoryExportV1["reminders"][number]["repeat"]) => Promise<unknown>,
+  schedule?: ScheduleFn,
 ): Promise<MemoryImportCounts> {
+  // F6-4 (2026-12-21): todo o nada. Un fallo a mitad dejaba la memoria a
+  // medias; ahora la fusión entera va en una transacción, y los avisos se
+  // programan después, cuando ya es verdad que están guardados.
+  const pending: Array<Parameters<ScheduleFn>> = [];
+  let counts: MemoryImportCounts | null = null;
+  const db = await getMemoryDb();
+  await db.withTransactionAsync(async () => {
+    counts = await mergeMemoryExport(m, async (...args) => {
+      pending.push(args);
+    });
+  });
+  if (schedule) {
+    for (const args of pending) await schedule(...args).catch(() => undefined); // silencio-justificado: la memoria ya está guardada; un aviso que no se programa no la deshace
+  }
+  return counts as unknown as MemoryImportCounts;
+}
+
+type ScheduleFn = (
+  id: string,
+  text: string,
+  at: Date,
+  repeat: MemoryExportV1["reminders"][number]["repeat"],
+) => Promise<unknown>;
+
+async function mergeMemoryExport(m: MemoryExportV1, schedule: ScheduleFn): Promise<MemoryImportCounts> {
   const counts: MemoryImportCounts = { facts: 0, people: 0, notes: 0, reminders: 0, preferences: 0, dailyLog: 0, skipped: 0 };
 
   // saveFact and savePerson keep the existing row's id when they merge
@@ -253,8 +279,8 @@ export async function importMemory(
     const saved = await saveReminder({ text: r.text, dueAt: r.dueAt, repeat: r.repeat });
     pending.add(key);
     counts.reminders++;
-    if (schedule && r.dueAt) {
-      await schedule(saved.id, saved.text, new Date(r.dueAt), r.repeat).catch(() => undefined);
+    if (r.dueAt) {
+      await schedule(saved.id, saved.text, new Date(r.dueAt), r.repeat);
     }
   }
 

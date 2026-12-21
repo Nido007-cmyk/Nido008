@@ -91,6 +91,7 @@ export function PacksTab({ boot, refresh }: { boot: Boot; refresh: () => Promise
       "not-a-pack": "packsReasonNotAPack",
       damaged: "packsReasonDamaged",
       "too-large": "packsReasonTooLarge",
+      "insufficient-storage": "packsReasonNoSpace",
     };
     return P(map[reason] ?? "packsReasonDamaged");
   };

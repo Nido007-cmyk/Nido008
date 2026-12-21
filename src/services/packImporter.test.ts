@@ -410,6 +410,22 @@ describe("la puerta de fichero · los rechazos, con la carpeta inspeccionada", (
     });
   });
 
+  it("F6-7: si no cabe, lo dice sin preguntar ni dejar restos", async () => {
+    const kp = fixtureKeyPair();
+    const bytes = buildPack(join(staging, "build.sqlite"));
+    const chosen = stage("quemadura.sqlite", bytes, signedManifest("quemadura", bytes, kp));
+    let asked = false;
+    const outcome = await importPackFromFile(
+      chosen,
+      async () => (asked = true),
+      kp.publicB64,
+      async () => 1024,
+    );
+    expect(outcome).toEqual({ status: "rejected", reason: "insufficient-storage" });
+    expect(asked).toBe(false);
+    expect(corpusListing()).not.toContain("quemadura.sqlite.part");
+  });
+
   it("una copia que no existe: damaged", async () => {
     expect(await importPackFromFile(join(staging, "fantasma.sqlite"), accept)).toEqual({
       status: "rejected",

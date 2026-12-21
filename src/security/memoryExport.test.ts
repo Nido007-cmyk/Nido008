@@ -136,6 +136,29 @@ describe("memory export: from the database to an age file and back", () => {
     );
   });
 
+  it("F6-4: si algo falla a mitad, la memoria queda como estaba", async () => {
+    await seed();
+    const m = await service.collectMemory(new Date("2026-12-05T12:00:00Z"));
+    await dbm.closeDatabase();
+    rmSync(dir, { recursive: true, force: true });
+    dir = mkdtempSync(join(tmpdir(), "nido-cpc3-"));
+    await encarnacion();
+    await store.saveFact({ content: "ya estaba aqui", category: "general", confidence: 1, source: "user" });
+    // El último bloque revienta: hechos, personas, notas y avisos ya fueron.
+    const roto = { ...m, dailyLog: [{ day: "2026-12-04", get entry(): string { throw new Error("corte a mitad"); } }] };
+    const programados: string[] = [];
+    await expect(
+      service.importMemory(roto as unknown as typeof m, async (id) => programados.push(id)),
+    ).rejects.toThrow("corte a mitad");
+    expect((await store.getFacts(100)).map((f) => f.content)).toEqual(["ya estaba aqui"]);
+    expect(await store.getPeople()).toEqual([]);
+    expect(await store.listNotes(100)).toEqual([]);
+    expect(await store.listReminders(100)).toEqual([]);
+    expect(programados).toEqual([]);
+    // Y la misma importación, sana, entra entera después.
+    expect((await service.importMemory(m)).people).toBe(1);
+  });
+
   it("imports into a fresh memory, then a second import adds nothing", async () => {
     await seed();
     const notesBefore = await store.listNotes(100);

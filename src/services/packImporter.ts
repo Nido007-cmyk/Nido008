@@ -109,7 +109,7 @@
  * donde la fuente mueve su copia de caché del selector.
  */
 import { statSync } from "node:fs";
-import { copyFile, mkdir, readFile, rename, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm, stat, statfs } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { sha256OfFile } from "../core/loadPath.js";
@@ -159,7 +159,8 @@ export type PackImportRejectionReason =
   | "not-signed-by-us"
   | "not-a-pack"
   | "damaged"
-  | "too-large";
+  | "too-large"
+  | "insufficient-storage";
 
 export type PackImportOutcome =
   | { status: "imported"; item: ImportedPackItem }
@@ -451,10 +452,20 @@ function readPackSchema(path: string): PackSchemaDescriptor | null {
  * without the store's real zips. Production callers never pass it —
  * the default is the embedded key and the behavior is identical.
  */
+const PACK_SPACE_MARGIN_BYTES = 32 * 1024 * 1024;
+
+/** Lo que queda en el volumen. Sin lectura del sistema no se inventa un rechazo. */
+async function freeBytesOf(dir: string): Promise<number | null> {
+  const s = await statfs(dir).catch(() => null); // silencio-justificado: sin lectura del volumen no se inventa un rechazo; manda el error de la copia
+  return s ? s.bavail * s.bsize : null;
+}
+
 export async function importPackFromFile(
   sourcePath: string,
   confirm: (origin: PackOrigin) => Promise<boolean>,
-  trustedPublicKeyBase64: string = SALVORA_PACKS_PUBLIC_KEY_BASE64
+  trustedPublicKeyBase64: string = SALVORA_PACKS_PUBLIC_KEY_BASE64,
+  /** Costura de la batería: bytes libres, o null si el sistema no lo dice. */
+  freeBytes: (dir: string) => Promise<number | null> = freeBytesOf
 ): Promise<PackImportOutcome> {
   const filename = basename(sourcePath);
   if (!filename.toLowerCase().endsWith(".sqlite")) {
@@ -532,6 +543,14 @@ export async function importPackFromFile(
     };
   }
 
+  // F6-7 (2026-12-21): el pack nuevo convive con el que sustituye hasta el
+  // final. Si no cabe, se dice antes de pedir el sí y sin dejar restos.
+  await mkdir(dirname(targetPath), { recursive: true });
+  const free = await freeBytes(dirname(targetPath));
+  if (free !== null && free < sizeBytes + PACK_SPACE_MARGIN_BYTES) {
+    return { status: "rejected", reason: "insufficient-storage" };
+  }
+
   if (!(await confirm(origin))) return { status: "cancelled" };
 
   // Promotion at the end, by rename — a cut mid-copy leaves no pack:
@@ -555,7 +574,12 @@ export async function importPackFromFile(
   await mkdir(dirname(targetPath), { recursive: true });
   const partPath = `${targetPath}.part`;
   await rm(partPath, { force: true });
-  await copyFile(sourcePath, partPath);
+  try {
+    await copyFile(sourcePath, partPath);
+  } catch (err) {
+    await rm(partPath, { force: true }).catch(() => {}); // silencio-justificado: limpiar el resto; el error que importa es el de la copia, que se propaga
+    throw err;
+  }
   const prevPath = `${targetPath}.prev`;
   await rm(prevPath, { force: true });
   let relieved = false;

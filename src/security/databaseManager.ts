@@ -262,13 +262,19 @@ function adaptSecureDb(db: SecureDb): SQLiteDatabase {
       return { lastInsertRowId: Number(info.lastInsertRowid), changes: Number(info.changes) };
     },
     withTransactionAsync: async (fn: () => Promise<void>) => {
-      db.exec("BEGIN");
+      // F6-4: dentro de otra transacción (la importación entera de la
+      // memoria) se abre un punto de guarda, no otro BEGIN: SQLite no los
+      // anida, y así lo de dentro cae solo o con lo de fuera.
+      const [open, commit, undo] = db.inTransaction
+        ? ["SAVEPOINT nido_dentro", "RELEASE nido_dentro", "ROLLBACK TO nido_dentro; RELEASE nido_dentro"]
+        : ["BEGIN", "COMMIT", "ROLLBACK"];
+      db.exec(open!);
       try {
         await fn();
-        db.exec("COMMIT");
+        db.exec(commit!);
       } catch (e) {
         try {
-          db.exec("ROLLBACK");
+          db.exec(undo!);
         } catch {
           /* el error original es lo que importa */
         }

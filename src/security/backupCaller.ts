@@ -28,7 +28,7 @@
 import {
   censusManifestOrphans,
   createBackup,
-  readBackupContainer,
+  openBackupContainer,
   restoreBackup,
   restoreOrphansMessage,
   type BackupManifest,
@@ -85,7 +85,7 @@ export function inspectVaultBackup(srcPath: string): {
   entries: string[];
   legacy: boolean;
 } {
-  const { manifest } = readBackupContainer(srcPath);
+  const { manifest } = openBackupContainer(srcPath);
   return {
     version: manifest.version,
     createdAt: manifest.createdAt,
@@ -108,7 +108,7 @@ export function previewRestoreOrphans(
   srcPath: string,
   dir: string,
 ): { orphans: string[]; message: string | null } {
-  const { manifest } = readBackupContainer(srcPath);
+  const { manifest } = openBackupContainer(srcPath);
   const orphans = censusManifestOrphans(dir, manifest);
   return { orphans, message: orphans.length > 0 ? restoreOrphansMessage(orphans) : null };
 }

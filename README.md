@@ -210,10 +210,9 @@ better.
 ## NIDO on your phone
 
 NIDO also lives on Android, with the same promise: fully
-offline, private, no accounts. Get the current Android
-release,
-[v0.1.153-alpha](https://github.com/Nido007-cmyk/Nido/releases/tag/v0.1.153-alpha),
-from the mobile repository.
+offline, private, no accounts. Get the newest Android
+version from the
+[releases page of the mobile repository](https://github.com/Nido007-cmyk/Nido/releases).
 
 ## Build from source
 
