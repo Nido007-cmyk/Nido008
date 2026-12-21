@@ -51,8 +51,19 @@ import { runDeepResearch, renumberPerspectiveCitations, buildSynthesisPrompt } f
 import { cleanCitations } from "./citations.js";
 
 import type { RetrievedChunk } from "../rag/retrieve.types.js";
+/**
+ * El cuerpo dice lo que las respuestas guionadas afirman de él: desde que
+ * el juez del móvil llegó al PC (F3-2), «Yes, shipped» contra una fuente que
+ * no habla de envíos se retira, y es lo correcto. Lo que aquí se prueba es
+ * la numeración, así que las fuentes son de verdad.
+ */
+const BODIES: Record<string, string> = {
+  a1: "Yes, shipped.",
+  a2: "The manifest says shipped, yes.",
+  b1: "No, cancelled.",
+};
 function chunk(chunkId: string): RetrievedChunk {
-  return { chunkId, docId: `doc-${chunkId}`, title: `Title ${chunkId}`, body: `Body ${chunkId}`, score: 1, matchType: "semantic" as const };
+  return { chunkId, docId: `doc-${chunkId}`, title: `Title ${chunkId}`, body: BODIES[chunkId] ?? `Body ${chunkId}`, score: 1, matchType: "semantic" as const };
 }
 
 const SYNTH_MARKER = "synthesizing multiple research perspectives";
