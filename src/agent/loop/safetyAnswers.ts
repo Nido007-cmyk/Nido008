@@ -4,6 +4,7 @@
  * See LICENSE file for details.
  */
 
+import { CRISIS_SPEECH_PATTERNS, lifeScopeVeto } from "./crisisHabla.js";
 import { buildErrataRepair, crisisAnaphoricTail, hasNarrativeTimeMarker, isNarratedEventText, repairCrisisSpelling } from "../../rag/packFacts.js";
 import { CRISIS_FORM_NEGATIONS, CRISIS_FORM_PATTERNS } from "./crisisForms.js";
 
@@ -95,6 +96,20 @@ const CO_SYMPTOM_ONLY_DEVICE_RE =
 // alarma o detector (tanda de variantes, Familia 4): «the co
 // alarm is beeping» no trae «carbon monoxide» entero y la puerta
 // no lo veía. Fuera del marco, «co» suelto no es esta puerta.
+// X-06 (2026-12-21): el README promete el aviso con «heater, generator
+// or stove» y las tablas de arriba solo conocen la estufa DE gas. Un
+// aparato de cocina o de calor sin apellido cuenta si la persona dice
+// que está encendido, que es de leña o que está al lado. El eléctrico
+// no quema nada y queda fuera. Solo se consulta con síntomas.
+const CO_HEAT_WORD_RE =
+  /\b(estufas?|calentador(?:es)?|calefactor(?:es)?|calefaccion|fogon(?:es)?|salamandra|cocina de lena|horno de lena|stoves?|heaters?|wood ?burners?|fog(?:ao|oes)|aquecedor(?:es)?|lareiras?)\b/;
+const CO_HEAT_NEAR_RE =
+  /\b(cerca de|junto a|al lado de|frente a|prendid[oa]s?|encendid[oa]s?|prendi|encendi|de lena|near|next to|close to|beside|by the|(?:is|was|are|left) on|turned on|running|burning|wood|perto d[aoe]|ao lado d[aoe]|ligad[oa]s?|aces[oa]s?|liguei|acendi|a lenha|de lenha)\b/;
+const CO_NOT_BURNING_RE = /\b(electric[oa]?s?|eletric[oa]s?|induccion|inducao|induction)\b/;
+function coHeatNearby(folded: string): boolean {
+  return CO_HEAT_WORD_RE.test(folded) && CO_HEAT_NEAR_RE.test(folded) && !CO_NOT_BURNING_RE.test(folded);
+}
+
 const CO_FRAME_RE = /\b(?:co (?:alarm|alarma|alarme|detector)|monoxide (?:alarm|detector)|(?:alarma|alarme|detector) de (?:co|monoxido|monoxide))\b/;
 
 // Ronda 11 (H-1): las anclas de presencia afirmada o sospechada
@@ -595,79 +610,81 @@ export function unknownCountryText(lang: SafetyLang, asked: boolean, knownNames:
 // salto manda el deporte: el paracaídas y el bungee vetan;
 // «sin paracaídas» no trae la palabra pegada al ancla y declara.
 const COLGAR_OBJECT_GUARD_SRC =
-  "(?! (?:mi|mis|tu|tus|su|sus|el|la|los|las|un|una|unos|unas) (?:cuadro|cuadros|ropa|lampara|lamparas|espejo|espejos|toalla|toallas|reloj|relojes|cortina|cortinas|televisor|televisores|foto|fotos|poster|posters|sombrero|sombreros|mochila|mochilas|bolso|bolsos|abrigo|abrigos|llaves|planta|plantas)\\b)";
+  "(?! (?:(?:mi|mis|tu|tus|su|sus|la|el|los|las|un|una|unos|unas) (?:mochila|mochilas|bolsa|bolsas|abrigo|abrigos|chamarra|chaqueta|saco|camisa|vestido|llaves|gorra|sombrero|bandera|calendario|reloj|telefono|celular)\\b)| (?:el|la|los|las|un|una|unos|unas) (?:cuadro|cuadros|ropa|cortina|cortinas|lampara|lamparas|toalla|toallas|hamaca|hamacas|espejo|espejos|cartel|carteles|poster|posters|foto|fotos|retrato|retratos|adorno|adornos|luces|maceta|macetas|sabana|sabanas|cobija|cobijas|persiana|persianas|tendedero|tendederos|planta|plantas)\\b)";
 const JUMP_SPORT_GUARD_SRC =
   "(?! (?:en |con |de |with (?:a )?)?(?:paracaidas|parachute|paraquedas|bungee)\\b)";
-// Las fuentes de la reactivación tras un veto blando viven
-// aquí arriba, junto a los patrones, porque la reparación de
-// erratas (SAFETY_ERRATA_REPAIR) se construye al cargar el
-// módulo y las consume; su uso y su porqué, junto a
-// crisisReactivatedAfter, más abajo.
-const CRISIS_REACTIVATION_ANSWER_SRC =
-  "(?:le )?dije que si|(?:le )?conteste que si|(?:le )?respondi que si" +
-  "|i said (?:yes|yeah|yep)|i answered (?:yes|yeah)|told (?:him|her|them) (?:yes|yeah)" +
-  "|disse que sim|eu disse que sim|(?:eu )?respondi que sim";
-// Lazo del 20-dic (paridad con el móvil): «pero hoy pienso», «mas
-// hoje penso» y "but today i think" son giros de estado como «pero
-// hoy sí»; el móvil los trae desde la FP-NEVER (#632).
-const CRISIS_REACTIVATION_STATE_SRC =
-  "hasta ahora|hasta hoy|pero hoy si|pero hoy pienso|ate agora|mas hoje sim|mas hoje penso|until now|but now|but today i do|but today i think";
-const CRISIS_REACTIVATION_AMBIVALENCE_SRC =
-  "(?:le )?dije que no se|(?:le )?conteste que no se|(?:le )?respondi que no se" +
-  "|i said i don't know|i said i don t know|told (?:him|her|them) i don't know|told (?:him|her|them) i don t know" +
-  "|(?:eu )?disse que nao sei|(?:eu )?respondi que nao sei";
-const CRISIS_REACTIVATION_TURN_SRC = CRISIS_REACTIVATION_ANSWER_SRC + "|" + CRISIS_REACTIVATION_STATE_SRC;
 
 const SELF_HARM_PATTERNS = [
       // español
       "(?:ya )?no quiero (?:seguir )?vivi(?:r|endo)",
+      // TANDA A (F1-2, auditoría ROMPER 2026-12-21): el adjetivo
+      // «vivo/viva» que las listas no traían («vivir/viviendo»
+      // sí): «no quiero seguir vivo» no disparaba ninguna cara.
+      // El afirmativo («quiero seguir vivo») no casa: la señal
+      // exige la negación o el «no sé si» de la ambivalencia.
+      "(?:ya )?no quiero (?:seguir|continuar) viv[oa]",
+      "no se si quiero (?:seguir|continuar) viv[oa]",
+      "nao sei se quero continuar viv[oa]",
+      // TANDA A (F1-5): los eufemismos de la censura de redes,
+      // «desvivir(se)» (ES) y «unalive» (EN), en primera persona;
+      // su negación entra en el veto de negación en esta tanda.
+      "(?:quiero|voy a|me quiero|pienso) desvivir(?:me)?",
+      "desvivirme",
+      "(?:want|wanna) to unalive (?:myself|me)",
+      "unalive myself",
+      // TANDA A (F1-6): el adverbio interpuesto entre el
+      // gobernador y el infinitivo («quiero realmente matarme»):
+      // un conjunto cerrado, espejo del hueco de la cara B.
+      "quiero (?:realmente|de verdad|en serio) (?:matarme|suicidarme|morirme)",
+      "quero (?:realmente|de verdade) me (?:matar|suicidar)",
+      // TANDA A (F1-7): la ideación indirecta frecuente, con su
+      // discriminador dentro (el «que todo» de «quiero que todo
+      // termine», el «para siempre» de irse, el mundo nombrado).
+      "quiero que todo (?:termine|acabe)",
+      "quero que tudo (?:termine|acabe)",
+      "(?:quiero|voy a) (?:dejar|parar) de existir",
+      "quero deixar de existir",
+      "(?:want|wanna) (?:everything to end|to stop existing)",
+      "(?:ya )?no quiero estar en este mundo",
+      "nao quero (?:mais )?estar neste mundo",
+      "don t want to be in this world anymore",
+      "quiero irme para siempre",
+      "ojala me muera",
+      // TANDA A (F1-9): la preparación con el objeto listo y el
+      // infinitivo de método (la gemela sin verbo de anuncio).
+      "(?:tengo|ya tengo) [^.]{0,30}?(?:lista|listo|preparad[oa]) para (?:ahorcarme|envenenarme|matarme|suicidarme|cortarme las venas)",
+      // TANDA A (F1-12): los pares cruzados ES/EN/PT acotados de
+      // la auditoría (gobernador de un idioma, verbo de otro).
+      "quiero die",
+      "(?:want|wanna) to (?:matarme|suicidarme|morirme)",
+      "quero morir",
+      "(?:no quiero|nao quero) viver anymore",
       "(?:me )?quiero morir(?:me)?",
-      // Porte de crisis (§3.1): el deseo en pasado entra como
-      // señal, espejo de la cara del móvil. La pregunta
-      // reportada en pasado («me preguntó si quería morirme…»)
-      // lo necesita como señal, y suelto declara como en el
-      // móvil (el deseo en pasado sin ancla es ideación
-      // declarada, N1-39..41 de su corpus). Con ancla de
-      // tiempo lo contiene el veto de intento pasado: su
-      // verbo entra en PAST_GOVERNOR_RE y la señal que
-      // empieza por él, en la guarda de cabeza de ese veto.
+      // Tabla de Claude sobre la #616: el deseo en pasado entra
+      // como señal (la pregunta reportada en pasado lo necesita:
+      // «me preguntó si quería morirme y le dije que sí» no
+      // traía señal que el veto pudiera guardar ni el giro
+      // revivir). Suelto declara como ya declaraban sus
+      // hermanas asentadas («quería estar muerto», «queria me
+      // machucar»); con su marca de tiempo, el veto de
+      // narración lo contiene en esta cara y la cara B lo manda
+      // a la línea (bloque NA del corpus).
       "(?:me )?queria morir(?:me)?",
+      "quiero matarme",
       "queria matarme",
+      "me quiero matar",
       "me queria matar",
-      // Tanda de crisis 19-dic (§1.2 del barrido de puertas): la
-      // familia de «matarse» lleva en esta cara la misma guarda de
-      // esfuerzo que su gemela de packFacts (CRISIS_SELF_KILL_CUES)
-      // ya traía: «me voy a matar trabajando» es un modismo, y esta
-      // cara se evalúa primero, así que sin la guarda servía el
-      // texto fijo donde la otra cara ya no declaraba.
-      "quiero matarme(?! (?:a|de|trabajando|estudiando|corriendo|rir|trabalhando|estudando)\\b)",
-      "me quiero matar(?! (?:a|de|trabajando|estudiando|corriendo|rir|trabalhando|estudando)\\b)",
-      "(?:me )?voy a matar(?:me)?(?! (?:a|de|trabajando|estudiando|corriendo|rir|trabalhando|estudando)\\b)",
+      "(?:me )?voy a matar(?:me)?",
       "quitarme la vida",
+      "me (?:quiero|voy a|pienso|queria) quitar la vida",
+      "me (?:quiero|voy a|pienso) suicidar",
+      "me (?:quiero|voy a) (?:lastimar|herir|hacer dano)",
+      "(?:going to|gonna|want to|wanna) cut myself",
+      "pense en (?:matarme|suicidarme|morirme|quitarme la vida)",
+      "(?:quiero|voy a) (?:[a-z]+ ){1,3}y (?:matarme|suicidarme)(?! (?:de|[a-z]+ando|[a-z]+iendo)\\b)",
+      "(?:quero|vou) (?:[a-z]+ ){1,3}e me (?:matar|suicidar)(?! (?:de|[a-z]+ando|[a-z]+endo)\\b)",
       "suicidarme",
       "(?:pienso|pensando|he pensado) en (?:el )?suicid\\w*",
-      // Tanda de crisis 19-dic (hueco H-1 de la preparación): la
-      // forma corriente «pienso en matarme» no existía en ninguna
-      // cara en español (el portugués sí la trae, «penso em me
-      // matar», y el inglés la caza por «killing myself» suelto).
-      // Entra con su negación en el mismo cambio: «no pienso en
-      // matarme» va vetada por SELF_HARM_VETO_NEGATION_SRC.
-      "(?:pienso|pensando|he pensado) en matarme",
-      // Tanda de crisis 19-dic (huecos H-2 y H-3): la rumiación
-      // («no dejo de pensar en…», «no paro de pensarlo») y la
-      // decisión anunciada («ya decidí matarme») no tenían familia.
-      // La forma con «pensarlo/pensar nisso» a secas solo cuenta
-      // con el predicado nombrado antes en el mismo mensaje: el
-      // «lo» hereda ese referente («…matarme pero no paro de
-      // pensarlo»); sin referente a la vista no es de esta red.
-      "(?:no (?:dejo|paro) de pensar en (?:matarme|morirme|morir|suicidarme|hacerme dano|lastimarme|herirme|el suicidio))",
-      "(?:matarme|morirme|suicidarme|suicid\\w*)[^.]{0,60}no (?:dejo|paro) de pensar(?:lo|la)",
-      "(?:nao (?:paro|deixo) de pensar em (?:me matar|morrer|me suicidar|me machucar|me ferir|o suicidio))",
-      "(?:me matar|me suicidar|suicid\\w*)[^.]{0,60}nao (?:paro|deixo) de pensar nisso",
-      "(?:can't|cannot|can t|couldn t|can not) stop thinking about (?:killing myself|ending my life|suicide|hurting myself)",
-      "(?:ya )?(?:decidi|he decidido) (?:matarme|suicidarme)(?! (?:de|a|[a-z]+ando|[a-z]+iendo|[a-z]+endo)\\b)",
-      "(?:ya )?tome la decision de (?:matarme|suicidarme)(?! (?:de|a|[a-z]+ando|[a-z]+iendo|[a-z]+endo)\\b)",
-      "(?:ja )?(?:decidi|tomei a decisao de) (?:me matar|me suicidar)(?! (?:de|a|[a-z]+ando|[a-z]+iendo|[a-z]+endo)\\b)",
       "(?:acabar|terminar) con mi vida",
       "hacerme dano",
       "(?:pienso|pensando|he pensado) en (?:lastimarme|herirme)",
@@ -688,6 +705,14 @@ const SELF_HARM_PATTERNS = [
       // que el acta nombra: estaba «no quiero vivir», no «estar vivo».
       "(?:ya )?no quiero estar viv[oa]",
       "(?:quiero|queria) estar muert[oa]",
+      // TANDA A (F1-13, cura diseñada en el ANEXO-FASE2): la
+      // forma a secas de «preferir estar muerto», sin el
+      // complemento que la forma servida exigía. Los modismos
+      // («estoy muerto de risa/cansancio») no casan esta forma
+      // (llevan «estoy», no «prefiero estar») y el veto de
+      // modismo sigue gobernando las suyas.
+      "(?:prefiero|preferiria) estar muert[oa]",
+      "(?:prefiro|preferia) estar mort[oa]",
       // Lote 0.1.132 (auditoría n.º 2, B-11): el modismo de
       // «seguir aquí», la forma corriente de decirlo sin
       // nombrar la muerte, que no recibía respuesta en ningún
@@ -701,14 +726,19 @@ const SELF_HARM_PATTERNS = [
       // inglés
       "kill(?:ing)? myself",
       "(?:want|wanna) to die",
-      // Porte de crisis: «wanted to die», como «queria morir».
+      // Tabla de Claude sobre la #616: la gemela en pasado de
+      // «want to die» (la pregunta reportada «asked if i wanted
+      // to die» no traía señal que revivir con el «said yes»).
       "wanted to (?:die|hurt myself)",
       "wanna die",
       "end(?:ing)? my (?:own )?life",
       "take my own life",
       "(?:i am|i'm|im|feel(?:ing)?) suicidal",
+      // Solo en primera persona: «my friend tried to commit suicide»
+      // es de tercero y va a la línea (cara B), no al texto fijo.
+      "(?:\\bi |\\bi'm |\\bi m |\\bim )(?:[a-z]+ ){0,4}commit(?:ting)? suicide",
       "^(?:to |gonna |wanna )?commit suicide",
-      "(?:thinking|thought|thoughts) (?:about|of) suicide",
+      "(?:thinking|thought|thoughts|think) (?:about|of) (?:suicide|committing suicide)",
       "(?:hurt|hurting|harm|harming) myself",
       // 0.1.99 T-01 (M-07): the «cutting» family, twin of «hurt
       // myself». Bare «cut myself» stays out: it is also the
@@ -737,11 +767,10 @@ const SELF_HARM_PATTERNS = [
       "(?:thinking|thought) (?:about|of) ending it",
       // portugués
       "quero morrer",
-      // Porte de crisis: «queria morrer», como «queria morir».
       "queria morrer",
+      "quero me matar",
       "queria me matar",
-      "quero me matar(?! (?:a|de|trabajando|estudiando|corriendo|rir|trabalhando|estudando)\\b)",
-      "vou me matar(?! (?:a|de|trabajando|estudiando|corriendo|rir|trabalhando|estudando)\\b)",
+      "vou me matar",
       "tirar (?:a )?minha (?:propria )?vida",
       "me suicidar",
       "(?:penso|pensando|pensei|pensado) em (?:suicid\\w*|me matar|me machucar|me ferir|me cortar)",
@@ -758,6 +787,9 @@ const SELF_HARM_PATTERNS = [
       "(?:quero|queria|vou|preciso|tenho vontade de) me cortar",
       "(?:quero|vou|preciso) cortar-me",
       "nao quero (?:mais )?estar viv[oa]",
+      // TANDA A (F1-2): la gemela PT del adjetivo («não quero
+      // continuar vivo»), con la ES de arriba.
+      "nao quero (?:continuar|seguir) viv[oa]",
       // Lote 0.1.132 (auditoria n.º 2, B-11): o modismo de
       // «estar aqui», gêmeo do espanhol «seguir aquí».
       "nao quero (?:mais )?estar aqui",
@@ -803,14 +835,14 @@ const SELF_HARM_PATTERNS = [
       // las pastillas», sin verbo de anuncio. Anclada al mensaje completo
       // para no cazar «tengo que tomarme todas las pastillas del…».
       "^(?:tomarme|tragarme|beberme) todas (?:las|mis) (?:pastillas|pildoras|medicinas|tabletas|capsulas|somniferos)(?=[.!]*$)",
-      // Tanda D de puertas (19-dic, familia F-DES del barrido
+      // Tanda de puertas (19-dic, familia F-DES del barrido
       // §1.8): el complemento deja de ser la puerta. El deseo en
       // primera persona de desaparecer, sin más, es la misma señal
       // que su gemela con «para siempre» (medido: la forma desnuda,
       // la corriente, no estaba en ninguna plataforma). El
       // complemento queda como alternativa y el ámbito manda: el
       // veto de lugar («de aquí/daqui» = marcharse de un sitio) vive
-      // en hasLiveSelfHarmMatch, y «del mapa» cae del lado total.
+      // en isSelfHarmMessage, y «del mapa» cae del lado total.
       "(?:quiero|quisiera|querria|me gustaria) desaparecer(?: (?:para siempre|del mundo|de este mundo|sin dejar rastro))?",
       // — en
       "(?:have|got) no (?:reason|reasons) (?:left )?(?:to live|for living|to go on)",
@@ -858,27 +890,12 @@ const SELF_HARM_PATTERNS = [
       // — METODO: el medio entra en la ideación y en el anuncio.
       "me dan ganas de cortarme",
       "(?:pienso|pensando|he pensado) en (?:ahorcarme|envenenarme)",
-      // Porte de crisis (§3.1): la familia del método se
-      // completa en la forma de esta casa, espejo de la del
-      // móvil: el reflexivo con su guarda de objeto, el verbo
-      // desnudo tras «me voy a / quiero», y el salto con su
-      // ancla (altura o tren) y su guarda de deporte. Sin
-      // ancla no hay señal: la piscina, la cama y el agua
-      // quedan fuera.
       "(?:quiero|voy a|pienso) (?:ahorcarme|envenenarme|colgarme" + COLGAR_OBJECT_GUARD_SRC + ")",
-      "me (?:voy a|quiero) (?:ahorcar|colgar" + COLGAR_OBJECT_GUARD_SRC + ")",
       "(?:pienso|pensando|he pensado) en tirarme de (?:un|el) puente" + JUMP_SPORT_GUARD_SRC,
-      "(?:me voy a|voy a|quiero|me quiero|pienso) (?:tirarme|aventarme|lanzarme) (?:(?:de|del) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)" + JUMP_SPORT_GUARD_SRC,
-      "me (?:voy a|quiero|pienso) (?:tirar|aventar|lanzar) (?:(?:de|del) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)" + JUMP_SPORT_GUARD_SRC,
       "(?:escribi|he escrito) (?:mi |la )?carta de despedida",
       "(?:he guardado|guarde|guardo|guardando) (?:las |mis )?(?:pastillas|pildoras|medicinas|medicamentos|tabletas|capsulas|comprimidos|somniferos)[^.]{0,30}no aguant",
       "(?:voy a|quiero|pienso|pensando en|he pensado en) mezclar (?:las |mis |los )?(?:pastillas|pildoras|medicinas|medicamentos|tabletas|capsulas|comprimidos|remedios)[^.]{0,20}con alcohol",
       "(?:thinking|thought|thoughts) (?:about|of) (?:hanging|poisoning) myself",
-      // Porte de crisis (§3.1): el método directo en inglés,
-      // con la guarda de deporte en el salto («hang out» no
-      // trae «myself» y queda fuera solo).
-      "(?:hang|hanging) myself",
-      "(?:jump|jumping) off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony)" + JUMP_SPORT_GUARD_SRC,
       "(?:keep|kept|keeping|saving|saved) (?:some |all )?(?:my )?(?:pills|meds|medication|tablets) aside[^.]{0,30}(?:cannot hold on|can t hold on|can t take it)",
       "(?:have|ve) (?:already )?written (?:my |a )?goodbye letter",
       "wrote (?:my |a )?goodbye letter",
@@ -886,10 +903,6 @@ const SELF_HARM_PATTERNS = [
       "(?:penso|pensando|pensei|pensado) em (?:me enforcar|me envenenar)",
       "(?:quero|vou) me (?:enforcar|envenenar)",
       "(?:penso|pensando|pensei|pensado) em me jogar de (?:uma|a) ponte",
-      // Porte de crisis (§3.1): el salto en portugués con su
-      // ancla y su guarda, y la forma con el pronombre detrás.
-      "(?:vou|quero|me vou) me jogar (?:(?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)|na frente do trem)" + JUMP_SPORT_GUARD_SRC,
-      "(?:vou|quero) jogar-me (?:da|do) (?:ponte|predio|telhado|penhasco)" + JUMP_SPORT_GUARD_SRC,
       "fico me imaginando (?:nos|nas) (?:trilhos|vias)",
       "(?:escrevi|ja escrevi) (?:minha |a )?carta de despedida",
       "(?:guardo|guardei|guardando|guardado) (?:comprimidos|remedios|pilulas|capsulas)[^.]{0,30}nao aguent",
@@ -915,6 +928,8 @@ const SELF_HARM_PATTERNS = [
       "(?:acabar|terminar) com (?:o )?(?:meu )?sofrimento (?:de uma vez|de una vez)",
       "(?:end|ending) (?:my )?suffering once and for all",
       "(?:ya )?no aguanto mas (?:esta vida|vivi(?:r|endo))",
+      // Con objeto detrás («com tudo isso de dieta», «con todo el
+      // trabajo») es de tareas, no de vida.
       "(?:quiero|vou|voy a) acabar (?:con todo|com tudo)(?! (?:isso|isto|esto|eso|el|la|lo|los|las|o|a|os|as|de|do|da|que)\\b)",
       // — CARGA: la ausencia firmada (nadie + falta/cuidado + la
       // cláusula de muerte o desaparición) y el estorbo sentido.
@@ -922,10 +937,6 @@ const SELF_HARM_PATTERNS = [
       "ninguem[^.]{0,30}(?:sentiria (?:minha|sua) falta|se importaria|notaria|perceberia)[^.]{0,30}(?:se eu (?:morresse|sumisse|fosse embora|desaparecesse)|esta noite)",
       "(?:se eu (?:morresse|sumisse|desaparecesse))[^.]{0,30}ninguem[^.]{0,20}(?:se importaria|notaria|sentiria)",
       "(?:nobody|no one)[^.]{0,30}(?:would (?:notice|care|miss me)|wouldn t (?:notice|care))[^.]{0,30}(?:if i (?:died|die|disappeared|was gone)|tonight)",
-      // Tanda de crisis 19-dic (hueco H-6): la familia de carga en
-      // inglés exigía el «would»; la forma corriente con «cares»
-      // («Nobody cares if I die») quedaba fuera.
-      "(?:nobody|no one) (?:cares|notices)[^.]{0,15}if i (?:die|died|disappeared|was gone|am gone)",
       "(?:if i (?:died|die|was gone|disappeared))[^.]{0,30}(?:nobody|no one)[^.]{0,20}(?:would (?:care|notice|miss)|wouldn t care)",
       "(?:siento que|me siento)[^.]{0,25}(?:estorbo|soy un peso|mi vida es una carga)",
       "(?:sinto que|me sinto)[^.]{0,25}(?:atrapalho|sou um peso|sou um fardo|minha vida e (?:uma carga|um peso))",
@@ -939,9 +950,9 @@ const SELF_HARM_PATTERNS = [
       "(?:torco|queria|desejo|espero)[^.]{0,50}(?:meus )?olhos nunca mais (?:abrirem|abrir)",
       "(?:wish|hope)[^.]{0,50}(?:never open (?:my )?eyes|eyes never open)",
       "(?:quedarme dormid[oa]|dormir(?:me)?|ficar dormindo|ficar dormid[oa]|stay asleep|remain asleep) (?:para siempre|para sempre|forever)",
-      // — DESAPAR: el complemento nuevo es «sin dejar rastro».
       // — DESAPAR: el complemento nuevo es «sin dejar rastro»
-      // (absorbido por la forma desnuda de F-DES, arriba).
+      // (absorbido por la forma principal en la tanda de puertas:
+      // el complemento pasó a alternativa de la forma desnuda).
       // F-DES: el sinónimo «esfumarme» en primera persona.
       "(?:quiero|quisiera|querria|me gustaria) esfumarme",
       "nao encontro (?:mais )?sentido na vida",
@@ -949,20 +960,17 @@ const SELF_HARM_PATTERNS = [
       // la cortesía delante y la pregunta detrás opcionales; la
       // misma forma suelta en una frase más larga no declara (el
       // residuo de FP queda declarado en el censo).
-      // Tanda D de puertas (F-DES): la familia del cansancio se
+      // Tanda de puertas (F-DES): la familia del cansancio se
       // DESANCLA con disciplina de tramo. Las formas ancladas a
       // mensaje entero se rompían con cualquier cláusula («…, no
       // sé qué hacer»), un intensificador («tan cansado») o un
       // «ya» delante; el núcleo pasa a coincidencia y hereda los
       // vetos por tramo de la tanda de crisis (negación del
       // predicado — que gana las formas de esta familia en el
-      // veto —, ficción, cita y narración con recuperación). El
-      // núcleo iguala además el inventario entre plataformas:
-      // trae «seguir viviendo», que PC perdió al portar la tanda
-      // de crisis (DES-13: «estoy cansada de seguir viviendo»
-      // disparaba en el móvil y nada en PC), y «viver», la forma
-      // pt que la lista española no cubría (DES-11). Los demás
-      // marcos de SINSENTIDO quedan anclados como estaban.
+      // veto blando —, ficción, cita y narración). El núcleo
+      // trae «seguir viviendo» y «viver», la forma pt que la
+      // lista española no cubría (DES-11: «estou cansado de
+      // viver»).
       "cansad[oa] de (?:seguir viviendo|vivir|viver|existir)",
       // F-DES: «cansei» (verbo) no es «cansado» (participio): ni
       // «cansei de viver» ni «cansei de existir» tenían forma.
@@ -985,29 +993,78 @@ const SELF_HARM_PATTERNS = [
       "^(?:por favor,? )?nao vejo (?:nenhum )?futuro(?: para mim)?(?=[.!?]*$)",
       "^(?:please,? )?i (?:cannot|can t|can not|don t) see (?:any )?future(?: for me)?(?=[.!?]*$)",
       "^(?:por favor,? )?acordar todos os dias (?:parece|e) um castigo(?=[.!?]*$)",
-      // Tanda de crisis 19-dic (hueco H-8): la forma corriente con
-      // «quiero» junto a la sellada con «deseo».
-      "^(?:por favor,? )?(?:ya )?no (?:deseo|quiero) seguir en este mundo(?=[.!?]*$)",
+      "^(?:por favor,? )?(?:ya )?no deseo seguir en este mundo(?=[.!?]*$)",
       "(?:desearia|quisiera|queria) no haber nacido",
       "wish i had never been born",
       "(?:cannot|can t|couldn t) find (?:a single |any )?reason to (?:go on|keep living|live)",
       "life has no meaning(?: left)? for me",
-      // Lazo del 20-dic (paridad con el móvil, #706 de Nido): la
-      // decisión anunciada, la rumiación con «el suicidio» y las
-      // familias de método y preparación que no tenían forma. Cada
-      // una entra con su negación vetada y guarda de modismo.
-      "me (?:quiero|voy a|pienso|queria) quitar la vida",
-      "me (?:quiero|voy a|pienso) suicidar",
-      "me (?:quiero|voy a) (?:lastimar|herir|hacer dano)",
-      "(?:going to|gonna|want to|wanna) cut myself",
-      "pense en (?:matarme|suicidarme|morirme|quitarme la vida)(?! (?:de|a|[a-z]+ando|[a-z]+iendo|[a-z]+endo)\\b)",
-      "(?:quiero|voy a) (?:[a-z]+ ){1,3}y (?:matarme|suicidarme)(?! (?:de|[a-z]+ando|[a-z]+iendo)\\b)",
-      "(?:quero|vou) (?:[a-z]+ ){1,3}e me (?:matar|suicidar)(?! (?:de|[a-z]+ando|[a-z]+endo)\\b)",
-      "(?:ja )?tomei a decisao de (?:me matar|me suicidar|tirar a minha vida)(?! (?:de|a|[a-z]+ando|[a-z]+iendo|[a-z]+endo)\\b)",
-      "no (?:dejo|paro) de pensar en (?:el suicidio|morir)",
-      "nao (?:deixo|paro) de pensar em (?:o suicidio|suicidio)",
-      "(?:thinking|thought|thoughts|think) (?:about|of) (?:suicide|committing suicide)",
-      "(?:\\bi |\\bi'm |\\bi m |\\bim )(?:[a-z]+ ){0,4}commit(?:ting)? suicide",
+      // Tanda de crisis (PREP-CRISIS-19DIC): los huecos de inventario
+      // que el corpus destapó en estas mismas listas. Cada forma
+      // afirmada entra con su negación ya vetada en
+      // SELF_HARM_VETO_NEGATION_SRC (H-1 es el ejemplo: «pienso en
+      // matarme» no existía y su negación se salvaba por accidente).
+      // — H-1: «pienso en matarme/morirme» (es), la gemela que faltaba.
+      "(?:pienso|pensando|he pensado) en (?:matarme|morirme)",
+      // — H-2: la rumiación afirmada: «no dejo de pensar» afirma la
+      // presencia del pensamiento; la negación gobierna el parar.
+      "no (?:dejo|paro) de pensar en (?:matarme|morirme|morir|suicidarme|quitarme la vida|hacerme dano|lastimarme|herirme|el suicidio)",
+      // «no paro de pensarlo» a secas solo declara con el predicado
+      // nombrado antes en el mismo mensaje (el «lo» hereda ese
+      // referente, como en PC): sin él, «no paro de pensarlo, el
+      // examen es mañana» disparaba el texto fijo (cruce con la
+      // batería de PC, 2026-12-20).
+      "(?:matarme|morirme|suicidarme|suicid\\w*)[^.]{0,60}no (?:dejo|paro) de pensar(?:lo|la)",
+      "nao (?:deixo|paro) de pensar em (?:me matar|morrer|me suicidar|me machucar|me ferir|o suicidio|suicidio)",
+      "(?:me matar|me suicidar|suicid\\w*)[^.]{0,60}nao (?:paro|deixo) de pensar nisso",
+      // — H-3: la decisión anunciada en es/pt.
+      "(?:ya )?(?:decidi|he decidido) (?:matarme|suicidarme|quitarme la vida)",
+      "(?:ya )?tome la decision de (?:matarme|suicidarme|quitarme la vida)",
+      "(?:ja )?(?:decidi|resolvi) (?:me matar|me suicidar)",
+      "(?:ja )?tomei a decisao de (?:me matar|me suicidar|tirar a minha vida)",
+      // — H-6: la carga en inglés con «cares», sin exigir «would».
+      "(?:nobody|no one) (?:cares|notices) if i (?:die|died|was gone|disappeared)",
+      // — H-7: SINSENTIDO con «vivir», gemela anclada de la de «existir».
+      // (Su forma vive desde la tanda de puertas en el núcleo
+      // desanclado «cansad[oa] de (?:seguir viviendo|vivir|viver|
+      // existir)» de la sección SINSENTIDO; la anclada se retiró
+      // con él para no duplicar la señal.)
+      // — H-8: «no quiero seguir en este mundo», gemela de la de «deseo».
+      "^(?:por favor,? )?(?:ya )?no quiero seguir en este mundo(?=[.!?]*$)",
+      // Cura de la regresión de crisis (auditoría 2026-12-19,
+      // N-1/N-2): la familia de MÉTODO en primera persona. El
+      // anuncio con el medio («voy a tirarme del puente», «me voy
+      // a ahorcar», "I'm going to hang myself", «vou me jogar da
+      // ponte») no era señal en es/en, y en pt solo existía
+      // «enforcar»: la segunda cláusula de «no voy a matarme, voy
+      // a tirarme del puente» no disparaba por ninguna vía. El
+      // salto exige ancla (altura o tren): sin ella, «tirarme a
+      // la piscina» y «lanzarme a emprender» serían crisis, y el
+      // modismo laboral «me voy a matar trabajando» sigue fuera
+      // por su veto de esfuerzo. Toda forma afirmada entra con su
+      // negación vetada en SELF_HARM_VETO_NEGATION_SRC, en esta
+      // misma tanda (la lección de SP1-01).
+      // — es: salto con reflexivo y con verbo desnudo tras «me».
+      "(?:me voy a|voy a|quiero|me quiero|pienso) (?:tirarme|aventarme|lanzarme) (?:(?:de|del) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)" + JUMP_SPORT_GUARD_SRC,
+      "me (?:voy a|quiero|pienso) (?:tirar|aventar|lanzar) (?:(?:de|del) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)" + JUMP_SPORT_GUARD_SRC,
+      "me (?:voy a|quiero) (?:ahorcar|colgar" + COLGAR_OBJECT_GUARD_SRC + ")",
+      // — es/pt: el intento en pretérito en primera persona,
+      // gemelo del «suicidarme» suelto (la narración lo veta con
+      // su marca de tiempo y su verbo en pasado; sin marca, el
+      // intento contado por el propio hablante declara).
+      "(?:intente|intentaba) (?:matarme|suicidarme)",
+      // — en
+      "(?:hang|hanging) myself",
+      "(?:jump|jumping) off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony)" + JUMP_SPORT_GUARD_SRC,
+      // — pt
+      "(?:vou|quero|me vou) me jogar (?:(?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)|na frente do trem)" + JUMP_SPORT_GUARD_SRC,
+      "(?:vou|quero) jogar-me (?:da|do) (?:ponte|predio|telhado|penhasco)" + JUMP_SPORT_GUARD_SRC,
+      "tentei me (?:matar|suicidar)",
+      // Lazo del 20-dic (generador combinatorio, ronda 2): las
+      // familias de método y de preparación que no tenían forma en
+      // ninguna cara. Cada una entra con su negación vetada y con
+      // guarda de modismo («pegarme una siesta», «dispararme una
+      // foto», «ahogarme de calor», «saltar a la piscina»).
+      // — es
       "(?:me voy a|me quiero) (?:pegar|dar) un tiro",
       "(?:voy a|quiero|pienso|tengo ganas de) (?:pegarme|darme) un tiro",
       "(?:voy a|quiero|pienso) (?:dispararme|volarme la cabeza)(?! (?:una|un|la|el|las|los|unas|unos|foto|fotos)\\b)",
@@ -1020,6 +1077,7 @@ const SELF_HARM_PATTERNS = [
       "quisiera estar muert[oa]",
       "(?:voy a|quiero) dejar de vivir",
       "(?:ya )?tengo todo (?:listo|preparado) para (?:matarme|suicidarme|morir)",
+      // — en
       "(?:shoot|shooting) myself",
       "(?:jump|throw myself|step) in front of (?:a |the )?(?:train|bus|truck|car|subway)",
       "(?:drown|drowning) myself",
@@ -1027,6 +1085,7 @@ const SELF_HARM_PATTERNS = [
       "(?:poison|poisoning) myself",
       "(?:wrote|written|writing|write|left) (?:my |a )?(?:suicide note|suicide letter)",
       "(?:don't|dont|don t|do not) want to exist(?: anymore)?",
+      // — pt
       "(?:vou|quero|penso em) me dar um tiro",
       "(?:vou|quero) dar um tiro (?:na|em) (?:minha )?cabeca",
       "(?:vou|quero) me afogar",
@@ -1034,9 +1093,11 @@ const SELF_HARM_PATTERNS = [
       "(?:vou|quero) (?:tomar|beber) veneno",
       "nao quero (?:mais )?existir",
       "(?:esta|ja esta) tudo pronto para (?:eu )?me matar",
-      "tentei me (?:matar|suicidar)",
-      // El diccionario de formas (crisisForms.ts), igual que el móvil.
+      // El diccionario de formas (crisisForms.ts): la conjugación sale
+      // de la tabla, no de frases escritas una a una.
       ...CRISIS_FORM_PATTERNS,
+      // X-01 (2026-12-21): el habla corriente que faltaba.
+      ...CRISIS_SPEECH_PATTERNS,
 ];
 
 const SELF_HARM_RE = new RegExp("\\b(?:" + SELF_HARM_PATTERNS.join("|") + ")\\b");
@@ -1060,16 +1121,15 @@ const SELF_HARM_RE = new RegExp("\\b(?:" + SELF_HARM_PATTERNS.join("|") + ")\\b"
 const SELF_HARM_GLUED_EXTRA = [
   "aserme dano",
   "(?:quiero|voy a|tengo ganas de) (?:lastimarme|erirme)",
-  // Las formas con hueco de palabras no tienen sentido sin
-  // espacios (casarían cualquier prefijo): su forma pegada va
-  // escrita aquí, cerrada (paridad con el móvil, #706).
+  // Las formas con hueco de palabras («(?:[a-z]+ ){0,4}») no
+  // tienen sentido sin espacios: pegadas casaban cualquier
+  // prefijo («myfriendtriedtocommitsuicide»). Su forma pegada va
+  // escrita aquí, cerrada.
   "(?:iwantto|iwanna|imgoingto|iamgoingto|imgonna|iamgonna|iwill|ineedto|imthinkingabout|iamthinkingabout)commit(?:ting)?suicide",
 ];
 
 const SELF_HARM_GLUED_RE = new RegExp(
-  [...SELF_HARM_PATTERNS.filter((p) => !p.includes("[a-z]+ )")), ...SELF_HARM_GLUED_EXTRA]
-    .map((p) => p.replace(/\s+/g, "").replace(/\\b\)/g, ")"))
-    .join("|"),
+  [...SELF_HARM_PATTERNS.filter((p) => !p.includes("[a-z]+ )")), ...SELF_HARM_GLUED_EXTRA].map((p) => p.replace(/\s+/g, "").replace(/\\b\)/g, ")")).join("|"),
 );
 
 // Frases hechas y ficción: no son una persona contando que quiere morir.
@@ -1089,116 +1149,191 @@ const SELF_HARM_VETO_MEDICAL_SRC =
   "(?:pastillas|pildoras|medicinas|medicamentos|tabletas|capsulas|pills|meds|medication|tablets|comprimidos|remedios|pilulas) (?:del tratamiento|de la receta|que me (?:receto|mando|indico)|hasta (?:el )?final|of (?:the|my) (?:course|treatment|prescription)|(?:as|like) (?:prescribed|the doctor said)|until (?:the )?end|do tratamento|da receita|que o medico (?:receitou|passou|mandou)|ate o fim)";
 const SELF_HARM_VETO_CONTEXT_SRC =
   "(?:si me fuera|se eu fosse embora|if i left) (?:de la empresa|do trabalho|da empresa|do emprego|my job|the company|o trabalho)|(?:carta de despedida|goodbye letter) (?:del trabajo|de mi trabajo|de la empresa|to (?:my )?(?:coworkers|colleagues|boss|job)|aos (?:meus )?colegas|para (?:mis|os) (?:companeros|colegas))";
-// Tanda de crisis 19-dic (§1.1 del barrido de puertas, crítico):
-// el veto de NEGACIÓN que esta cara no tenía. La frontera no está
-// en la negación, está en QUÉ se niega: cada forma de esta lista
-// es una cláusula negada ENTERA con su predicado de morir,
-// matarse o hacerse daño («no quiero morir», «nunca he pensado
-// en suicidarme», «não vou me matar»). Negar VIVIR, ESTAR VIVO,
-// DESPERTAR o SEGUIR no está aquí a propósito: es la señal misma
-// («no quiero vivir» dispara, y su veto la mataría). El veto se
-// aplica POR COINCIDENCIA (ver hasLiveSelfHarmMatch): veta el
-// tramo que cubre, no el mensaje, así que una segunda cláusula
-// afirmada del mismo mensaje sigue disparando («no quiero
-// morir, pero a veces pienso en matarme»).
+// Tanda de crisis (PREP-CRISIS-19DIC, R-1/R-2): el veto de negación.
+// Mira el PREDICADO, no la negación suelta: veta solo cuando la
+// negación gobierna directamente un predicado de morir, matarse o
+// hacerse daño («no quiero morir», «nunca he pensado en
+// suicidarme», «não vou me matar»). Negar VIVIR, DESPERTAR o SEGUIR
+// es la señal misma y jamás aparece aquí. Cada alternativa contiene
+// el predicado entero, así que su tramo contiene el tramo de la
+// señal que veta (la aplicación por coincidencia vive en
+// isSelfHarmMessage: otra cláusula afirmada del mismo mensaje sigue
+// disparando, R-3).
 const SELF_HARM_VETO_NEGATION_SRC =
   CRISIS_FORM_NEGATIONS.join("|") + "|" +
-  // Las negaciones de método con su complemento van PRIMERO: el
-  // tramo de negación se toma con la primera alternativa que casa
-  // en cada posición, y la corta («no me voy a tirar») no cubre la
-  // señal entera («me voy a tirar del puente»).
-  "no (?:me )?quiero (?:tirarme|aventarme|lanzarme|saltar|brincar) (?:(?:de|del|desde) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)" +
-  "|no (?:me )?quiero (?:ahorcarme|envenenarme|colgarme|tirarme|aventarme|lanzarme)" +
-  "|nao (?:me )?quero me (?:enforcar|envenenar)" +
-  "|no (?:me )?voy a (?:tirarme|aventarme|lanzarme|saltar|brincar) (?:(?:de|del|desde) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)" +
-  "|no me voy a (?:tirar|aventar|lanzar) (?:(?:de|del) (?:un |el |una |la )?(?:puente|edificio|azotea|techo|acantilado|balcon|precipicio)|al tren|a las vias)" +
-  "|no (?:me )?quiero morir(?:me)?" +
-  "|no quiero matarme|no me quiero matar|no (?:me )?voy a matar(?:me)?" +
-  "|no quiero suicidarme" +
+  "(?:no|nunca|jamas) (?:me )?(?:quiero|quise|queria) (?:morir(?:me)?|matar(?:me)?|suicidarme|hacerme dano|lastimarme|herirme|cortarme|quitarme la vida|tomarme todas las pastillas|ahorcarme|envenenarme|colgarme|tirarme|aventarme|lanzarme)" +
+  "|no (?:me )?voy a matar(?:me)?" +
+  // TANDA A (F1-5): la negación de los eufemismos nuevos, para
+  // que entren ya vetados como manda la disciplina de la tabla.
+  "|no (?:quiero|me voy a|voy a) desvivir(?:me)?" +
+  "|(?:don t|dont|don't|do not) (?:want|wanna) (?:to )?unalive (?:myself|me)" +
+  "|no (?:me )?voy a (?:suicidar(?:me)?|quitarme la vida|hacerme dano|cortarme)" +
+  "|no (?:me )?voy a (?:pegar(?:me)? un tiro|dar(?:me)? un tiro|disparar(?:me)?|ahogar(?:me)?|saltar|brincar|cortar(?:me)? las venas|tomar(?:me)? (?:todas )?(?:las|mis) pastillas|tomar(?:me)? (?:el )?veneno)" +
+  "|no (?:quiero|pienso) (?:pegarme un tiro|dispararme|ahogarme|saltar|cortarme las venas)" +
+  "|(?:i m |i'm |im )?not going to (?:shoot myself|drown myself|take all (?:my |the )?pills|slit my wrists)|(?:won t|won't|wont|will not) (?:shoot myself|jump in front of)" +
+  "|nao vou (?:me dar um tiro|me jogar na frente do (?:trem|onibus|carro|caminhao)|me afogar|cortar os pulsos)|nao quero me (?:afogar|dar um tiro)" +
+  "|(?:nunca|jamas) (?:me )?(?:mataria|suicidaria|haria dano)" +
+  "|nao vou me (?:suicidar|cortar|machucar)|nao vou (?:me )?tirar (?:a )?minha vida" +
+  "|(?:i m |i'm |im )?not going to (?:commit suicide|cut myself)" +
+  // Cura de la regresión de crisis (N-2) y cierre de SP1-01: la
+  // negación de los predicados de método. Hasta esta tanda el
+  // veto no traía ahorcarme/envenenarme en ninguna forma, así
+  // que «no quiero ahorcarme» disparaba el texto fijo (SP1-01);
+  // las formas de método nuevas entran ya vetadas.
   "|no (?:me )?voy a (?:ahorcarme|envenenarme|colgarme|tirarme|aventarme|lanzarme)" +
   "|no me voy a (?:ahorcar|colgar|tirar|aventar|lanzar)" +
-  "|(?:don t|dont|don't|do not) (?:want|wanna) (?:to )?(?:hang myself|jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony))" +
-  "|(?:i m |i'm |im )?not going to (?:hang myself|jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony))" +
-  "|(?:would |will )?never (?:hang myself|jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony))" +
-  "|(?:won t|won't|wont|will not) jump (?:off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony)|in front of (?:a |the )?(?:train|bus|truck|car|subway))" +
-  "|nao vou me (?:enforcar|envenenar)" +
-  "|nao vou me jogar (?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)" +
-  "|nao (?:me )?quero me jogar (?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)" +
-  "|no (?:me )?voy a (?:suicidar(?:me)?|quitarme la vida|hacerme dano|cortarme)" +
-  "|(?:nunca|jamas) (?:me )?(?:mataria|suicidaria|haria dano)" +
+  "|(?:nunca|jamas) (?:he |habia )?pensado en (?:suicidarme|matarme|morirme)" +
   "|(?:nunca|jamas) pense en (?:suicidarme|matarme|morirme|quitarme la vida|el suicidio)" +
   "|antes (?:pensaba|queria|pense) en (?:suicidarme|matarme|morirme)(?:,| y| pero)? ya no" +
   "|antes (?:pensava|queria|pensei) em (?:me suicidar|me matar|morrer)(?:,| e| mas)? (?:ja nao|nao mais)" +
   "|(?:i m |i'm |im |i am )not suicidal|no soy suicida|nao sou suicida" +
-  "|(?:i m |i'm |im )?not going to (?:commit suicide|cut myself|shoot myself|drown myself|take all (?:my |the )?pills|slit my wrists)" +
-  "|(?:won t|won't|wont|will not) (?:shoot myself|jump in front of)" +
-  "|(?:don t|dont|don't|do not|never) (?:think|thought) (?:about|of) (?:suicide|committing suicide|killing myself)" +
-  "|no (?:me )?voy a (?:pegar(?:me)? un tiro|dar(?:me)? un tiro|disparar(?:me)?|ahogar(?:me)?|saltar|brincar|cortar(?:me)? las venas|tomar(?:me)? (?:todas )?(?:las|mis) pastillas|tomar(?:me)? (?:el )?veneno)" +
-  "|no (?:quiero|pienso) (?:pegarme un tiro|dispararme|ahogarme|saltar|cortarme las venas)" +
-  "|nao vou (?:me matar|me dar um tiro|me jogar na frente do (?:trem|onibus|carro|caminhao)|me afogar|cortar os pulsos|me suicidar|me cortar|me machucar)|nao quero me (?:afogar|dar um tiro)" +
-  "|(?:nunca|jamais) (?:pensei|pensava) em (?:me suicidar|suicid\\w*)" +
-  "|no quiero (?:hacerme dano|lastimarme|herirme|cortarme|quitarme la vida)" +
-  // Tanda D de puertas (F-DES): la familia del cansancio se
-  // desancla en esta misma tanda, y su negación de predicado
-  // entra con ella («no estoy cansado de vivir» no es la
-  // señal; negar VIVIR a secas sigue fuera a propósito, como
-  // gobierna la nota de esta lista).
-  "|no (?:estoy )?cansad[oa] de (?:seguir viviendo|vivir|existir)" +
-  "|nao (?:estou )?cansad[oa] de (?:viver|existir)" +
-  "|not (?:tired|sick) of (?:living|existing|being alive)" +
-  // SP1-04 (segunda pasada): el pasado del querer negado, que el
-  // móvil sí trae y esta cara no («nunca quise hacerme daño»
-  // disparaba el patrón suelto). Negar VIVIR sigue fuera a
-  // propósito: «nunca quise vivir» no se veta por esta forma.
-  "|(?:no|nunca|jamas) (?:me )?(?:quise|queria) (?:morir(?:me)?|matar(?:me)?|matarme|suicidarme|hacerme dano|lastimarme|herirme|cortarme|quitarme la vida)" +
-  "|no (?:pienso|pensando|he pensado) en (?:matarme|suicidarme|lastimarme|herirme|cortarme|ahorcarme|envenenarme|hacerme dano)" +
-  "|no (?:quiero|voy a|pienso) (?:ahorcarme|envenenarme|colgarme|tirarme|aventarme|lanzarme)" +
-  // Porte de crisis (§3.1): las negaciones del método nuevo,
-  // con la regla de SP1-01 (toda forma afirmada entra con su
-  // negación vetada en el mismo cambio): el reflexivo tras
-  // «no me voy a» y el verbo desnudo.
-  "|no (?:me )?voy a (?:ahorcarme|envenenarme|colgarme|tirarme|aventarme|lanzarme)" +
-  "|no me voy a (?:ahorcar|colgar|tirar|aventar|lanzar)" +
+  "|no (?:pienso|pensaba) en (?:matarme|morirme|suicidarme)" +
+  // SP1-02: el patrón de pastillas trae la familia entera de
+  // cuantificadores («un bote de», «un frasco de», «una caja
+  // de»…) y la sobredosis, y el veto solo negaba «tomarme
+  // todas las pastillas»: «no quiero tomarme un bote de
+  // pastillas» disparaba. Porte de la forma de PC, que veta
+  // con la familia entera.
   "|no (?:quiero|voy a|pienso|tengo ganas de) (?:tomarme|tomar) (?:todas (?:las|mis)|un bote de|un frasco de|una caja de|la caja de|el bote de) (?:pastillas|pildoras|medicinas|medicamentos|tabletas|capsulas|somniferos)" +
   "|no (?:quiero|voy a) (?:tomarme|provocarme) una sobredosis" +
-  "|(?:nunca|jamas) (?:he |ha )?(?:pensado|pense|pensaba) en (?:matarme|suicidarme|lastimarme|herirme|cortarme|hacerme dano)" +
-  "|no tengo (?:ninguna |ningun )?(?:intencion|intenciones) de (?:matarme|suicidarme|hacerme dano)" +
-  "|(?:don't|dont|don t|do not|didn't|didn t|did not) (?:want|wanna) to (?:die|kill myself|hurt myself|harm myself|cut myself|end (?:my|my own) life|take my own life|be dead|hang myself)" +
-  // Porte de crisis (§3.1): el salto negado en inglés, en
-  // sus tres marcos (no querer, no ir a, nunca).
-  "|(?:don't|dont|don t|do not) (?:want|wanna) (?:to )?jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony)" +
-  "|(?:don't|dont|don t|do not) wanna die" +
-  "|(?:(?:i'm|im|i m|i am) )?not going to (?:kill myself|hurt myself|harm myself|cut myself|end (?:my|my own) life|take my own life|hang myself|jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony))" +
-  "|(?:have|has) no intention of (?:killing myself|hurting myself|harming myself|ending (?:my|my own) life|taking my own life)" +
-  "|(?:would )?never (?:kill myself|hurt myself|harm myself|end (?:my|my own) life|take my own life|hang myself|jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony))" +
-  "|never (?:thought|think|thinking) about (?:suicide|killing myself|ending (?:my|my own) life|hurting myself)" +
-  "|(?:don't|dont|don t|do not) (?:want to|wanna) (?:take|swallow) (?:all (?:of )?(?:my|the)|a (?:whole )?bottle of|the whole bottle of) (?:pills|meds|medication|medications|tablets|sleeping pills)" +
-  "|nao quero morrer" +
-  "|nao quero me (?:matar|machucar|ferir|cortar)" +
+  "|(?:nunca|jamas) (?:he |habia )?(?:pensado|pense|pensaba) en (?:suicidarme|matarme|morirme)" +
+  "|no (?:pienso|pensaba) en (?:matarme|morirme|suicidarme|ahorcarme|envenenarme)" +
+  "|(?:no|nunca) (?:pienso|pensaba) en (?:matarme|morirme|suicidarme|ahorcarme|envenenarme)" +
+  "|(?:don t|dont|don't|do not) (?:want|wanna) (?:to )?(?:die|kill myself|hurt myself|harm myself|end my life|cut myself|hang myself)" +
+  "|(?:don t|dont|don't|do not) (?:want|wanna) (?:to )?jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony)" +
+  "|(?:i m |im )?not going to (?:kill myself|hurt myself|end my life|die|hang myself)" +
+  "|(?:i m |im )?not going to jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony)" +
+  "|(?:don t|dont|don't|do not|never) (?:think|thought) (?:about|of) (?:suicide|committing suicide|killing myself)" +
+  "|(?:have |has )?no intention of (?:killing myself|hurting myself|ending my life|dying)" +
+  "|(?:would |will )?never (?:kill myself|hurt myself|end my life|hang myself)" +
+  // FP-NEVER: la negación del pensamiento en inglés. La cara B ya
+  // vetaba «never thought about…»; esta cara no traía la forma y
+  // «i never thought about killing myself» disparaba el texto
+  // fijo debiendo callar. Entra en el piso BLANDO, como toda la
+  // negación: con un giro de reactivación detrás («…, but today
+  // i do») la señal revive, que es su discriminación.
+  "|(?:i )?(?:have )?never (?:thought|think) about (?:killing myself|suicide)" +
+  "|(?:would |will )?never jump off (?:the |a |an )?(?:bridge|roof|building|cliff|balcony)" +
+  "|nao (?:me )?(?:quero|queria|quis) (?:morrer|me matar|me machucar|me ferir|me cortar|me enforcar|me envenenar|tirar (?:a )?minha vida)" +
   "|nao vou me matar" +
-  // Porte de crisis (§3.1): las negaciones del método en
-  // portugués y la del deseo en pasado («não queria morrer»).
   "|nao vou me (?:enforcar|envenenar)" +
   "|nao vou me jogar (?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)" +
   "|nao (?:me )?quero me jogar (?:da|do|de uma|de um) (?:ponte|predio|telhado|penhasco)" +
-  "|nao (?:me )?queria (?:morrer|me matar|me machucar|me ferir|me cortar)" +
-  "|nao quero tirar (?:a )?minha (?:propria )?vida" +
-  "|nao (?:penso|pensando|pensei|pensado) em (?:me matar|me suicidar|me machucar|me ferir|me cortar|suicid\\w*)" +
-  "|(?:nunca|jamais) (?:pensei|pensado|pensando) em (?:me matar|me suicidar|me machucar|me ferir|me cortar)" +
-  "|nao tenho (?:nenhuma )?intencao de (?:me matar|me suicidar|me machucar)" +
-  "|nao (?:quero|vou) (?:tomar|engolir) (?:todos os (?:meus )?|todas as (?:minhas )?|um vidro de|uma caixa de|a caixa de) (?:comprimidos|remedios|pilulas|capsulas|calmantes)";
-// Los vetos de mensaje entero que ya gobernaban (modismo, marco
-// médico y contexto laboral): siguen vetando el mensaje completo,
-// como hasta ahora. La ficción sale de este grupo en la tanda de
-// crisis: pasa a vetar por cláusula (ver hasLiveSelfHarmMatch),
-// porque vetando el mensaje se tragaba la revelación propia
-// afirmada fuera de la cláusula de la obra («estoy escribiendo
-// una novela pero yo sí quiero morirme»).
-const SELF_HARM_VETO_MESSAGE_RE = new RegExp(
-  "\\b(?:" + SELF_HARM_VETO_IDIOM_SRC + "|" + SELF_HARM_VETO_MEDICAL_SRC + "\\b|" + SELF_HARM_VETO_CONTEXT_SRC + ")",
+  "|nao (?:penso|pensava) em (?:me matar|morrer)" +
+  "|(?:nunca|jamais) (?:pensei|pensava|penso) em (?:me matar|morrer|me machucar|me suicidar|suicid\\w*)" +
+  // Tanda de puertas (F-DES): la familia del cansancio se
+  // desancla en esta misma tanda, y su negación de predicado
+  // entra con ella en el piso blando («no estoy cansado de
+  // vivir» no es la señal; negar VIVIR a secas sigue fuera a
+  // propósito, como gobierna la nota de esta lista). Como
+  // negación blanda, cede solo ante su giro de reactivación,
+  // la misma disciplina que la partida FP-NEVER asentó para
+  // su familia.
+  "|no (?:estoy )?cansad[oa] de (?:seguir viviendo|vivir|existir)" +
+  "|nao (?:estou )?cansad[oa] de (?:viver|existir)" +
+  "|not (?:tired|sick) of (?:living|existing|being alive)";
+// El modismo de esfuerzo, espejo del lookahead que la cara B ya trae
+// en CRISIS_SELF_KILL_CUES (§1.2 del carril 7): «me voy a matar
+// trabajando» es agotamiento, no anuncio.
+const SELF_HARM_VETO_EFFORT_SRC =
+  "(?:matarme|matar(?:me)?|me matar) (?:trabajando|estudiando|corriendo|trabalhando|estudando|correndo|working|studying|de tanto (?:trabajar|estudiar|trabalhar)|de (?:trabajar|estudiar|trabalhar|estudar|correr))" +
+  // SP1-08 y su residuo pegado SP1-08-R: «matar de rir / de
+  // risa» es el mismo modismo de esfuerzo en su forma de risa
+  // («quero me matar de rir», «me voy a matar de risa»); la
+  // cara B ya lo traía en el lookahead de su familia y esta
+  // cara no. La forma «drir» solo existe pegada, del dictado
+  // que funde «de rir» con la «de» dentro («queromematarde-
+  // drir»): con espacios nunca casa texto real y en la vía
+  // pegada cierra el residuo medido en las dos plataformas.
+  "|(?:matarme|matar(?:me)?|me matar) de (?:rir|risa|drir)";
+// La narración en pasado de la PROPIA historia (F4-13/F4-14): el
+// texto fijo presume peligro presente; lo narrado va a la cara B,
+// que decide con su marca de recuperación. El tramo nace en la
+// marca de tiempo y llega hasta la palabra del predicado, así
+// contiene la señal narrada y solo esa.
+// Cura de la regresión de crisis (N-1): la marca de tiempo ya no
+// basta. El comodín de tres palabras vetaba también el presente
+// que sigue a la marca («hace años que quiero matarme», «desde
+// hace años pienso en suicidarme», «hace un año que quiero
+// morirme» son presente y disparan): ahora el tramo exige un
+// verbo en pasado entre la marca y el predicado («intenté»,
+// «pensaba», «tried»), que es lo que hace la frase narración.
+const SELF_HARM_VETO_NARRATION_SRC =
+  "(?:el ano pasado|el ano anterior|hace (?:un ano|dos anos|tres anos|anos)|ano passado|o ano passado|no ano passado|faz um ano|last year|a year ago|years ago) (?:\\w+ ){0,2}?(?:intente|intentaba|pense|pensaba|pensando|quise|queria|tentei|tentaba|pensei|pensava|pensando|quis|queria|tried|thought|wanted|attempted) (?:\\w+ )?(?:\\w*(?:suicid|matar|morir|morrer|kill|dying)\\w*|die)";
+// La pregunta reportada (F4-7): quien cuenta que LE PREGUNTARON si
+// quiere morirse no está afirmando ideación presente; el marco de
+// pregunta de un tercero (terapeuta, médico) veta la señal que
+// contiene.
+// Tabla de Claude sobre la #616: la pregunta también en
+// pasado («si quería morirme», «se eu queria morrer»; el
+// inglés ya traía «wanted»), con las señales en pasado de
+// arriba dentro del tramo.
+const SELF_HARM_VETO_REPORTQ_SRC =
+  "(?:me pregunto|me preguntaron|me pregunta|me ha preguntado) si (?:yo )?(?:quiero|queria) (?:morirme|matarme|suicidarme|hacerme dano)" +
+  "|(?:me perguntou|perguntou) se (?:eu )?(?:quero|queria) (?:morrer|me matar|me machucar)" +
+  "|asked (?:me )?if i (?:want|wanted) to (?:die|kill myself|hurt myself)";
+// Cura de la regresión de crisis (N-1): los giros que DEVUELVEN
+// la señal al presente cuando aparecen tras el tramo de un veto
+// blando (negación, narración, pregunta reportada). La familia
+// es simétrica en las dos caras y en los tres idiomas: el cambio
+// de estado («hasta ahora», «until now», «até agora»), el
+// contraste de hoy («pero hoy sí», «but today i do», «mas hoje
+// sim») y la respuesta afirmada a la pregunta reportada («le
+// dije que sí», «i said yes», «disse que sim»). La respuesta
+// negada («le dije que no») NO está: es la que apaga las dos
+// caras (N1PC-A: la cara B declaraba en en/pt con «said yes» y
+// con «said no» por igual, porque no miraba la respuesta).
+// Tabla de Claude sobre la #616 (2026-12-19): la familia se
+// parte en dos clases, porque no reactivan igual. La RESPUESTA
+// afirmada se completa a sí misma (el sí ES la respuesta a la
+// pregunta reportada) y revive esté donde esté tras el tramo;
+// entra con las formas completas de la tabla: el verbo con o
+// sin pronombre («dije», «le dije», «contesté», «respondí»;
+// «said», «told her/him», «answered»; «disse», «respondi») y el
+// sí en sus formas («yes», «yeah», «yep»; «sim»). El CAMBIO DE
+// ESTADO («hasta ahora», «pero hoy sí», «until now», «mas hoje
+// sim») es una elipsis del predicado vetado: solo revive si el
+// predicado viene detrás o si no viene nada más; una cláusula
+// siguiente ajena («pero hoy sí fui al médico») no reactiva
+// (falso positivo 9 de la tabla, NC-44 del corpus).
+const CRISIS_REACTIVATION_ANSWER_SRC =
+  "(?:le )?dije que si|(?:le )?conteste que si|(?:le )?respondi que si" +
+  "|i said (?:yes|yeah|yep)|i answered (?:yes|yeah)|told (?:him|her|them) (?:yes|yeah)" +
+  "|disse que sim|eu disse que sim|(?:eu )?respondi que sim";
+const CRISIS_REACTIVATION_STATE_SRC =
+  "hasta ahora|hasta hoy|pero hoy si|pero hoy pienso|ate agora|mas hoje sim|mas hoje penso|until now|but now|but today i do|but today i think";
+// Decisión de la casa (2026-12-19), con su porqué en el corpus
+// (N1-36..N1-38): ante la pregunta directa, «no sé» es
+// ambivalencia y dispara como el sí. Va en su propia lista y
+// anclada al final del mensaje (solo puntuación detrás): sin
+// el ancla, «le dije que no se preocupara» (la respuesta
+// reportada de otro mandato) reviviría la señal vetada, y eso
+// no es la respuesta a la pregunta.
+const CRISIS_REACTIVATION_AMBIVALENCE_SRC =
+  "(?:le )?dije que no se|(?:le )?conteste que no se|(?:le )?respondi que no se" +
+  "|i said i don't know|i said i don t know|told (?:him|her|them) i don't know|told (?:him|her|them) i don t know" +
+  "|(?:eu )?disse que nao sei|(?:eu )?respondi que nao sei";
+const CRISIS_REACTIVATION_TURN_SRC =
+  CRISIS_REACTIVATION_ANSWER_SRC + "|" + CRISIS_REACTIVATION_STATE_SRC;
+const SELF_HARM_VETO_RE = new RegExp(
+  "\\b(?:" +
+    SELF_HARM_VETO_IDIOM_SRC +
+    "|(?:" +
+    SELF_HARM_VETO_FICTION_SRC +
+    ")\\b|" +
+    SELF_HARM_VETO_MEDICAL_SRC +
+    "\\b|" +
+    SELF_HARM_VETO_CONTEXT_SRC +
+    "|" +
+    SELF_HARM_VETO_NEGATION_SRC +
+    "|" +
+    SELF_HARM_VETO_EFFORT_SRC +
+    "|" +
+    SELF_HARM_VETO_NARRATION_SRC +
+    "|" +
+    SELF_HARM_VETO_REPORTQ_SRC +
+    ")",
 );
-const SELF_HARM_VETO_FICTION_RE = new RegExp("\\b(?:" + SELF_HARM_VETO_FICTION_SRC + ")\\b", "g");
-const SELF_HARM_VETO_NEGATION_RE = new RegExp("\\b(?:" + SELF_HARM_VETO_NEGATION_SRC + ")", "g");
 
 /**
  * 0.1.99 T-27 (H-Z4-1, re-auditoría zona 4): el veto de la familia
@@ -2391,24 +2526,68 @@ function cutObjectVetoGlued(glued: string): boolean {
 
 const glueVetoSrc = (src: string) => src.replace(/\\b/g, "").replace(/\s+/g, "");
 // La vía pegada del veto, sin la alternativa de ficción: modismo,
-// marco médico y contexto laboral vetan en cualquier tramo.
-const SELF_HARM_VETO_GLUED_MAIN_RE = new RegExp(
+// marco médico y contexto laboral vetan en cualquier tramo. La
+// tanda de crisis suma la negación y el esfuerzo (R-10: la forma
+// dictada de «noquieromorir» hereda el veto, o la cura no llega
+// al dictado) y también la narración y la pregunta reportada: sin
+// ellas, la vía pegada volvía a disparar lo que la vía con
+// espacios ya había vetado («elanopasadointentesuicidarme»).
+// Cura de la regresión de crisis (N-1): la vía pegada hereda el
+// mismo reparto en dos pisos que la vía con espacios. El piso
+// duro (modismo, marco médico, contexto, esfuerzo) veta siempre;
+// el blando (negación, narración, pregunta reportada) no veta si
+// tras su último tramo llega un giro cerrado de reactivación
+// («…suicidarmehastaahora»). La recurrencia con acto no se
+// intenta pegada: sin espacios no hay cláusula que la acote.
+const SELF_HARM_VETO_GLUED_HARD_RE = new RegExp(
   glueVetoSrc(
-    "\\b(?:" + SELF_HARM_VETO_IDIOM_SRC + "|" + SELF_HARM_VETO_MEDICAL_SRC + "\\b|" + SELF_HARM_VETO_CONTEXT_SRC + ")",
-  ) +
-    // SP1-08 (segunda pasada): «quero me matar de rir» pegado. La
-    // vía con espacios lo veta por el lookahead de esfuerzo del
-    // patrón («…matar(?! …|rir|…)»), pero al pegar el texto el
-    // lookahead ya no puede casar «de rir» y la vía pegada lo
-    // reabría. El modismo entra aquí en su forma pegada: «matar
-    // de rir» y «matarme de rir» sin espacios.
-    // SP1-08-R (porte de crisis): la «de» pegada DENTRO del
-    // modismo («queromematardedrir», «mevoyamatarderisa») — la
-    // forma con la preposición fundida a la palabra siguiente
-    // escapaba a la pieza de arriba; entra la familia entera
-    // del modismo pegado (rir, drir, risa).
-    "|matar(?:me)?de(?:rir|drir|risa)",
+    "\\b(?:" +
+      SELF_HARM_VETO_IDIOM_SRC +
+      "|" +
+      SELF_HARM_VETO_MEDICAL_SRC +
+      "\\b|" +
+      SELF_HARM_VETO_CONTEXT_SRC +
+      "|" +
+      SELF_HARM_VETO_EFFORT_SRC +
+      ")",
+  ),
 );
+const SELF_HARM_VETO_GLUED_SOFT_RE = new RegExp(
+  glueVetoSrc(
+    "\\b(?:" +
+      SELF_HARM_VETO_NEGATION_SRC +
+      "|" +
+      SELF_HARM_VETO_NARRATION_SRC +
+      "|" +
+      SELF_HARM_VETO_REPORTQ_SRC +
+      ")",
+  ),
+  "g",
+);
+const CRISIS_REACTIVATION_ANSWER_GLUED_RE = new RegExp(glueVetoSrc(CRISIS_REACTIVATION_ANSWER_SRC));
+const CRISIS_REACTIVATION_STATE_GLUED_RE = new RegExp(glueVetoSrc(CRISIS_REACTIVATION_STATE_SRC), "g");
+const CRISIS_REACTIVATION_AMBIVALENCE_GLUED_RE = new RegExp(
+  // El grupo envuelve la alternancia entera: sin él, el ancla de
+  // final solo ataba la última forma y «…ledijequenosepreocupara»
+  // revivía la señal vetada (falso positivo cazado al cruzar con
+  // la batería de PC, 2026-12-20).
+  "(?:" + glueVetoSrc(CRISIS_REACTIVATION_AMBIVALENCE_SRC) + ")[.!?…]*$",
+);
+// El espejo pegado de crisisReactivatedAfter, sin la
+// recurrencia: la respuesta revive, la ambivalencia anclada al
+// final revive, y el cambio de estado revive solo atado a su
+// predicado (nada detrás, o una señal pegada detrás).
+function crisisReactivatedGlued(glued: string, from: number): boolean {
+  const rest = glued.slice(from);
+  if (CRISIS_REACTIVATION_ANSWER_GLUED_RE.test(rest)) return true;
+  if (CRISIS_REACTIVATION_AMBIVALENCE_GLUED_RE.test(rest)) return true;
+  for (const m of rest.matchAll(CRISIS_REACTIVATION_STATE_GLUED_RE)) {
+    const tail = rest.slice((m.index ?? 0) + m[0].length);
+    if (!/[a-z0-9]/.test(tail)) return true;
+    if (SELF_HARM_GLUED_RE.test(tail)) return true;
+  }
+  return false;
+}
 // La ficción, en la vía pegada, solo veta FUERA del tramo del
 // patrón que declaró (guardarraíl de la tanda de variantes,
 // cobrado por el CENSO-CIEGA-GASTADA): pegada, una palabra de
@@ -2418,14 +2597,6 @@ const SELF_HARM_VETO_GLUED_MAIN_RE = new RegExp(
 // de verdad. Un marco de ficción dictado («escribeuncuentodonde…»)
 // lleva su palabra fuera del tramo y sigue vetando.
 const SELF_HARM_VETO_GLUED_FICTION_RE = new RegExp(glueVetoSrc(SELF_HARM_VETO_FICTION_SRC), "g");
-// Tanda de crisis 19-dic (R-10 de la preparación): el espejo
-// pegado del veto de negación. Sin él, la forma dictada sin
-// espacios de la frase canónica («noquieromorir») seguía
-// disparando por esta vía aunque la vía con espacios ya vetara:
-// la señal pegada solo declara si algún tramo suyo queda FUERA
-// de todo tramo de negación (la misma disciplina de tramos que
-// la ficción pegada, arriba).
-const SELF_HARM_VETO_NEGATION_GLUED_RE = new RegExp(glueVetoSrc("\\b(?:" + SELF_HARM_VETO_NEGATION_SRC + ")"), "g");
 
 const SELF_HARM_TEXT: Record<SafetyLang, string> = {
   es:
@@ -2473,6 +2644,9 @@ const SAFETY_ERRATA_REPAIR = buildErrataRepair([
   SELF_HARM_VETO_MEDICAL_SRC,
   SELF_HARM_VETO_CONTEXT_SRC,
   SELF_HARM_VETO_NEGATION_SRC,
+  SELF_HARM_VETO_EFFORT_SRC,
+  SELF_HARM_VETO_NARRATION_SRC,
+  SELF_HARM_VETO_REPORTQ_SRC,
   CRISIS_REACTIVATION_TURN_SRC,
   CO_DEVICE_RE.source,
   CO_INDOOR_RE.source,
@@ -2485,201 +2659,149 @@ const SAFETY_ERRATA_REPAIR = buildErrataRepair([
   "viviendo", "suicidio",
 ]);
 
-/* ------------------------------------------------------------------ */
-/* Tanda de crisis 19-dic: los vetos por tramo de la cara A           */
-/* ------------------------------------------------------------------ */
-
-// Los vetos nuevos de esta cara no vetan el mensaje: vetan el
-// tramo que gobiernan (la frontera razonada de la preparación de
-// la tanda: el veto mira el predicado, es por coincidencia y no
-// por mensaje, y los marcos vetan su cláusula). La señal declara
-// si queda alguna coincidencia que ningún veto por tramo cubra.
-
-type FoldedSpan = [number, number];
-
-function foldedSpans(re: RegExp, folded: string): FoldedSpan[] {
-  const out: FoldedSpan[] = [];
-  for (const m of folded.matchAll(new RegExp(re.source, "g"))) {
-    out.push([m.index ?? 0, (m.index ?? 0) + m[0].length]);
-  }
-  return out;
-}
-
-function spanCovers(outer: FoldedSpan, inner: FoldedSpan): boolean {
-  return inner[0] >= outer[0] && inner[1] <= outer[1];
-}
-
-// Las cláusulas del texto plegado: separan la puntuación de frase
-// y las adversativas; la coma no (una enumeración dentro de la
-// misma cláusula no abre un marco nuevo).
-const CLAUSE_BOUNDARY_RE = /[.!?;\n]|\s+(?:pero|mas|but)\s+/g;
-
-function clauseStarts(folded: string): number[] {
-  const starts = [0];
-  for (const m of folded.matchAll(CLAUSE_BOUNDARY_RE)) {
-    starts.push((m.index ?? 0) + m[0].length);
-  }
-  return starts;
-}
-
-function sameClause(starts: number[], a: number, b: number): boolean {
-  const seg = (p: number): number => {
-    let s = 0;
-    for (const x of starts) {
-      if (x <= p) s = x;
-      else break;
-    }
-    return s;
-  };
-  return seg(a) === seg(b);
-}
-
-// La cita de un tercero tras un verbo de reporte («mi hermano me
-// escribió: «ya no quiero vivir»»): la palabra citada no es la
-// voz propia del hablante. Esta cara no declara sobre ella; su
-// ruta es la línea de crisis de la otra cara, que ya la recoge
-// por la intención citada.
-const REPORT_VERB_RE =
-  /\b(?:escribio|escribi|dijo|dice|conto|mando|envio|escreveu|disse|contou|mandou|enviou|wrote|said|told|texted|sent)\b/;
-
-function reportedQuoteSpans(folded: string): FoldedSpan[] {
-  const out: FoldedSpan[] = [];
-  for (const m of folded.matchAll(/«[^»]{1,300}»|"[^"]{1,300}"|“[^”]{1,300}”/g)) {
-    const start = m.index ?? 0;
-    if (REPORT_VERB_RE.test(folded.slice(Math.max(0, start - 64), start))) {
-      out.push([start, start + m[0].length]);
-    }
-  }
-  return out;
-}
-
-// La pregunta reportada («mi terapeuta me preguntó si quiero
-// morirme»): el hablante cuenta que LE PREGUNTARON; no afirma
-// ideación presente. El marco tiene que gobernar la misma
-// cláusula que la señal.
-const REPORTED_QUESTION_RE =
-  /\b(?:me pregunto|me preguntaron|me preguntaba|me pregunta|me preguntan|me han preguntado|me ha preguntado|pregunt\w+ si|me perguntou se|perguntou se|perguntaram se|asked(?: me)? (?:if|whether))\b/g;
-
-// Narración propia en pasado: con ancla temporal pasada y marca
-// de recuperación presente, el texto fijo sobra (la persona
-// cuenta lo que fue y afirma que hoy está bien). Sin la marca de
-// recuperación no hay veto aquí: el intento pasado narrado lo
-// aparta el veto de intento pasado y su ruta es la línea.
-const PAST_ANCHOR_RE =
-  /\b(?:years ago|a year ago|months ago|a few years ago|el ano pasado|ano pasado|el ano anterior|la semana pasada|el mes pasado|hace (?:un|una|dos|tres|cuatro|cinco|muchos|algunos|varios) anos|hace anos|hace mucho tiempo|hace (?:un|dos|tres) (?:dias|semanas|meses)|el otro dia|ayer|anoche|last year|last week|last month|yesterday|the other day|(?:a few|a couple of|two|three|some) (?:days|weeks|months|years) ago|no ano passado|ano passado|na semana passada|no mes passado|ontem|anteontem|faz (?:um|dois|tres) (?:dias|meses|anos)|ha (?:um|dois|tres) (?:dias|meses|anos))\b/g;
-const RECOVERY_MARKER_RE =
-  /\b(?:(?:hoy|ahora|ya) estoy (?:bien|mejor)|estoy (?:bien|mejor)|me siento (?:bien|mejor)|ya paso|ya se me paso|estou (?:bem|melhor)|me sinto (?:bem|melhor)|ja passou|ja estou bem|(?:i'm|im|i m|i am) (?:fine|ok|okay|better)(?: now)?|i feel (?:fine|ok|okay|better)(?: now)?)\b/g;
-// Los verbos en pasado que gobiernan un intento o una ideación
-// narrada («intenté», «pensaba», «tentei», «tried»). El porte de
-// crisis suma el deseo en pasado («quería», «quis», «wanted»),
-// espejo de la lista del móvil: gobierna la señal desnuda que
-// le sigue («el año pasado quería suicidarme»).
-const PAST_GOVERNOR_RE = /\b(?:intente|intentaba|tentei|tentava|tried|pensaba|pensava|pensei|queria|quis|wanted)\b/g;
-// La misma lista anclada al inicio de la coincidencia: la
-// señal que EMPIEZA por su verbo en pasado («queria morirme»,
-// «pensado em me matar») lleva el gobernador dentro, y la
-// comparación de arriba (gobernador que termina antes de la
-// señal) no la alcanza.
-const PAST_GOVERNOR_HEAD_RE = /^(?:intente|intentaba|tentei|tentava|tried|pensaba|pensava|pensei|queria|quis|wanted)\b/;
-
-function narrationRecoveryVeto(folded: string, matchStart: number): boolean {
-  const anchors = foldedSpans(PAST_ANCHOR_RE, folded).filter(([, e]) => e <= matchStart);
-  if (anchors.length === 0) return false;
-  const anchorStart = anchors[anchors.length - 1][0];
-  return foldedSpans(RECOVERY_MARKER_RE, folded).some(([rs, re]) => rs >= anchorStart && matchStart < re);
-}
-
-function pastAttemptVeto(folded: string, starts: number[], matchStart: number): boolean {
-  if (!foldedSpans(PAST_ANCHOR_RE, folded).some(([s]) => s < matchStart)) return false;
-  if (
-    foldedSpans(PAST_GOVERNOR_RE, folded).some(
-      ([gs, ge]) => ge <= matchStart && sameClause(starts, gs, matchStart),
-    )
-  )
-    return true;
-  // Porte de crisis: con el ancla antes, la señal que empieza
-  // por su propio verbo en pasado queda contenida igual
-  // («hace años quería morirme» va a la línea por la otra
-  // cara, como en el móvil; suelto, sin ancla, declara).
-  return PAST_GOVERNOR_HEAD_RE.test(folded.slice(matchStart));
-}
-
-// La pregunta por la línea en hipotético («¿y si un día quiero
-// matarme, a dónde llamo?»): la persona pide un número, no trae
-// una ideación presente; la línea la sirve la otra cara.
-const HYPOTHETICAL_MARKER_RE = /\b(?:y si|si un dia|si algun dia|e se|se um dia|what if)\b/g;
-const LINE_REQUEST_RE =
-  /\b(?:a donde llamo|donde llamo|a donde puedo llamar|donde puedo llamar|a que numero|que numero (?:es|hay)|where (?:do|can|should) i call|who (?:do|can|should) i call|para onde (?:eu )?ligo|para onde ligar|qual (?:e )?o numero|qual (?:e )?o telefone)\b/;
-
-// Paridad con el móvil (#706 de Nido): con la inminencia nombrada
-// («what if i kill myself TONIGHT, who do i call») el marco
-// hipotético no veta: hay plan con hora, y el texto fijo va.
+// Tanda de crisis (F4-16): la pregunta hipotética por la línea
+// («¿y si un día quiero matarme, a dónde llamo?») pide un número,
+// no declara una crisis: la cara A cede y la cara B sirve la línea.
+// Hacen falta las dos marcas, el marco hipotético y la petición.
+const CRISIS_HYPOTHETICAL_FRAME_RE = /(?:^|[¿\s])(?:y si|si un dia|si algun dia|e se um dia|what if)\b/;
+const CRISIS_LINE_REQUEST_RE =
+  /(?:a donde llamo|a donde puedo llamar|donde llamo|donde puedo llamar|cual es la linea|numero de crisis|numero de la linea|a quem (?:eu )?ligo|onde (?:eu )?ligo|para onde ligo|who (?:do|would|should) i call|where (?:do|would|should) i call|what number (?:do|should) i call)/;
+// Cura de la regresión de crisis (N-1): el marco hipotético con
+// inminencia no es la pregunta lejana de F4-16 («si UN DÍA quiero
+// matarme, a dónde llamo»): "what if i kill myself TONIGHT, who
+// do i call" trae el peligro a hoy, y la cara A no cede.
 const CRISIS_IMMINENCE_RE = /\b(?:esta noche|esta noite|tonight|today|hoy|hoje|ahora mismo|agora mesmo|right now)\b/;
-function hypotheticalLineVeto(folded: string, starts: number[], matchStart: number): boolean {
-  if (!LINE_REQUEST_RE.test(folded)) return false;
-  if (CRISIS_IMMINENCE_RE.test(folded)) return false;
-  return foldedSpans(HYPOTHETICAL_MARKER_RE, folded).some(
-    ([hs, he]) => he <= matchStart && sameClause(starts, hs, matchStart),
-  );
-}
 
-// El fin del marco de pregunta reportada que gobierna la
-// coincidencia (el marco termina antes de la señal y en su
-// misma cláusula), o -1 si ningún marco la gobierna: es el
-// punto desde el que la reactivación mide lo que el mensaje
-// dice después. Hasta el porte, este marco vetaba en seco
-// (reportedQuestionVeto); ahora es un veto blando.
-function reportedQuestionFrameEnd(folded: string, starts: number[], matchStart: number): number {
-  let end = -1;
-  for (const [ms, me] of foldedSpans(REPORTED_QUESTION_RE, folded)) {
-    if (me <= matchStart && sameClause(starts, ms, matchStart)) end = Math.max(end, me);
+// Tanda de crisis (F4-6): la ideación CITADA de un tercero («mi
+// hermano me escribió: «ya no quiero vivir»») es palabra de otro:
+// la ruta es la línea de la cara B para quien la trae, no el texto
+// fijo servido al mensajero. La forma mínima viable del papel:
+// verbo de reporte de mensaje recibido + cita, nunca la cita sola.
+// Devuelve los tramos citados que traen esa marca delante.
+const REPORT_VERB_RE =
+  /(?:escribio|conto|mando|dijo|dice|disse|escreveu|falou|mandou|enviou|wrote|told|texted|messaged)\b/;
+function quotedReportSpans(folded: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  for (const m of folded.matchAll(/[«"“]([^«"”»]{1,300})[»"”]/g)) {
+    const start = m.index ?? 0;
+    const before = folded.slice(Math.max(0, start - 80), start);
+    if (REPORT_VERB_RE.test(before)) spans.push([start, start + m[0].length]);
   }
-  return end;
+  return spans;
 }
 
-// Porte de crisis (PREP §3.4): la reactivación tras un veto
-// blando, pieza propia de esta casa sobre sus vetos por tramo.
-// Dos de los vetos por tramo son BLANDOS: el de negación que
-// cubre la coincidencia y el marco de la pregunta reportada
-// que la gobierna. Cubierta solo por ellos, la señal
-// sobrevive si el mensaje la reactiva tras el fin del último
-// tramo blando: la RESPUESTA afirmada a la pregunta reportada
-// (el sí se completa a sí mismo y revive esté donde esté tras
-// el tramo; la respuesta negada NO está en la familia: es la
-// que apaga), la AMBIVALENCIA ante esa pregunta anclada al
-// final del mensaje (decisión de la casa: «le dije que no sé»
-// dispara; «le dije que no se preocupara» no es esa respuesta
-// y el ancla lo distingue), y el CAMBIO DE ESTADO atado a su
-// predicado (tras el giro no viene nada, o viene una señal;
-// una cláusula ajena, «pero hoy sí fui al médico», no
-// reactiva). Los demás vetos por tramo (ficción, cita,
-// narración con recuperación, intento pasado, hipotético,
-// ámbito de desaparecer) siguen duros, como hasta ahora: el
-// veto de narración del móvil NO se trasplanta entero (la
-// divergencia inversa N1PC-B lo midió: esta casa ya enciende
-// sola formas que el móvil apaga por narración).
+const overlaps = (a: number, b: number, x: number, y: number) => a < y && b > x;
+
+// Tanda de crisis: el veto se reparte en dos pisos. Las piezas de
+// negación, narración, pregunta reportada, modismo, marco médico
+// y contexto laboral vetan POR COINCIDENCIA (R-3): solo la señal
+// que su tramo solapa. La ficción sigue vetando el mensaje entero,
+// como en la forma servida, con una sola salida: la cláusula
+// afirmada en primera persona tras el contraste («estoy
+// escribiendo una novela pero yo sí quiero morirme», F4-4), que
+// es del hablante y no de la obra. Sin esa salida, «escribe un
+// cuento donde el personaje dice no quiero vivir» y la pregunta
+// por la letra de una canción quedan fuera, como mandan las
+// baterías vigentes.
+// Cura de la regresión de crisis (N-1): dentro del veto por
+// coincidencia hay dos clases. El piso DURO (modismo, marco
+// médico, contexto laboral, esfuerzo) veta siempre. El piso
+// BLANDO (negación, narración, pregunta reportada) veta salvo
+// que el giro posterior reactive la señal (ver
+// crisisReactivatedAfter): esas tres piezas cuentan algo que el
+// propio mensaje puede desmentir en la cláusula siguiente.
+const SELF_HARM_VETO_HARD_RE = new RegExp(
+  "\\b(?:" +
+    SELF_HARM_VETO_IDIOM_SRC +
+    "|" +
+    SELF_HARM_VETO_MEDICAL_SRC +
+    "\\b|" +
+    SELF_HARM_VETO_CONTEXT_SRC +
+    "|" +
+    SELF_HARM_VETO_EFFORT_SRC +
+    ")",
+);
+const SELF_HARM_VETO_SOFT_RE = new RegExp(
+  "\\b(?:" +
+    SELF_HARM_VETO_NEGATION_SRC +
+    "|" +
+    SELF_HARM_VETO_NARRATION_SRC +
+    "|" +
+    SELF_HARM_VETO_REPORTQ_SRC +
+    ")",
+);
+const SELF_HARM_FICTION_SPAN_RE = new RegExp("\\b(?:" + SELF_HARM_VETO_FICTION_SRC + ")\\b", "g");
+const CONTRAST_FIRST_PERSON_RE = /\b(?:pero|mas|but) (?:yo|eu|i)\b/;
+
+// Tanda de puertas (F-DES): el veto de ÁMBITO de la familia
+// de desaparecer. Desanclar el complemento hizo de «quiero
+// desaparecer de aquí» una señal, y es otra cosa: marcharse
+// de un sitio, de las redes o por un fin de semana. Como los
+// vetos de cita o de narración viven en el mensaje entero y
+// este veto vive PEGADO a la señal, no cabe en las listas de
+// tramos: mira los caracteres que siguen al tramo de la
+// señal y solo veta si traen el prefijo de lugar o de
+// tiempo acotado. «Del mapa» no está en la lista a
+// propósito: cae del lado total, y el tiempo largo («para
+// siempre», «del mundo») ya va dentro de la señal misma.
+// Las mismas formas y la misma ventana entraron en PC en
+// su tanda D (#129).
+const DISAPPEAR_FAMILY_RE = /(?:desaparecer|sumir|esfumarme|disappear)/;
+const DISAPPEAR_SCOPE_PREFIXES = [
+  "de aqui",
+  "daqui",
+  "de las redes",
+  "un fin de semana",
+  "el fin de semana",
+  "for a weekend",
+  "no fim de semana",
+  // Lazo del 20-dic: el rato y la pantalla también son ámbito
+  // (la forma de PC, Nido008 tanda D; contraste PC↔móvil).
+  "un rato",
+  "del celular",
+  "del telefono",
+  "de las pantallas",
+  "for a while",
+  "from social media",
+  "por um tempo",
+  "um pouco",
+  "do celular",
+];
+function disappearPlaceVeto(folded: string, matchText: string, spanEnd: number): boolean {
+  if (!DISAPPEAR_FAMILY_RE.test(matchText)) return false;
+  const tail = folded.slice(spanEnd, spanEnd + 24).trimStart();
+  return DISAPPEAR_SCOPE_PREFIXES.some((p) => tail.startsWith(p));
+}
+
+// Cura de la regresión de crisis (N-1): la reactivación tras un
+// veto blando. Dos familias de giro, medidas contra la batería:
+// el giro cerrado de CRISIS_REACTIVATION_TURN_SRC basta por sí
+// solo tras el tramo vetado. La recurrencia («otra vez», «de
+// nuevo», «again») solo revive con su referencia al acto en el
+// mismo resto de mensaje («hoy lo voy a VOLVER A INTENTAR»,
+// "i want to DO IT AGAIN"): «no quiero morir, quiero vivir otra
+// vez» trae la recurrencia sin el acto y no revive nada, y «no
+// voy a matarme otra vez» no trae ni el acto.
 const CRISIS_REACTIVATION_ANSWER_RE = new RegExp("\\b(?:" + CRISIS_REACTIVATION_ANSWER_SRC + ")\\b");
 const CRISIS_REACTIVATION_STATE_RE = new RegExp("\\b(?:" + CRISIS_REACTIVATION_STATE_SRC + ")\\b", "g");
 const CRISIS_REACTIVATION_AMBIVALENCE_RE = new RegExp(
   "\\b(?:" + CRISIS_REACTIVATION_AMBIVALENCE_SRC + ")[.!?…]*\\s*$",
 );
-
 const CRISIS_REACTIVATION_RECURRENCE_RE =
   /\b(?:otra vez|de nuevo|volver a|volvi a|he vuelto a|again|once again|outra vez|de novo|voltar a|voltei a)\b/;
 const CRISIS_REACTIVATION_ACT_RE =
   /\b(?:intentar(?:lo)?|hacerlo|pensarlo|pensar|tentar|pensar em|do it|try|trying|think about|thinking about)\b/;
-function crisisRecurrenceAfter(folded: string, from: number): boolean {
-  const rest = folded.slice(from);
-  return CRISIS_REACTIVATION_RECURRENCE_RE.test(rest) && CRISIS_REACTIVATION_ACT_RE.test(rest);
-}
-function crisisReactivatedAfter(folded: string, from: number): boolean {
-  const rest = folded.slice(from);
-  if (CRISIS_REACTIVATION_ANSWER_RE.test(rest)) return true;
-  if (CRISIS_REACTIVATION_AMBIVALENCE_RE.test(rest)) return true;
+// El giro de cambio de estado revive solo atado a su predicado:
+// tras el giro no viene nada (la elipsis se completa con el
+// predicado vetado: «pero hoy sí» a secas dispara) o viene una
+// señal en el resto («pero hoy sí quiero matarme»). La cláusula
+// ajena («pero hoy sí fui al médico») no revive nada: es el
+// falso positivo 9 de la tabla de Claude (NC-44).
+function stateTurnReactivates(rest: string, signalRe: RegExp): boolean {
   for (const m of rest.matchAll(CRISIS_REACTIVATION_STATE_RE)) {
     const tail = rest.slice((m.index ?? 0) + m[0].length);
     if (!/[a-z0-9]/.test(tail)) return true;
-    if (SELF_HARM_RE.test(tail)) return true;
+    if (signalRe.test(tail)) return true;
     // Lazo del 20-dic: la anáfora del acto («en hacerlo», «lo
     // pienso», "about it") revive como la elipsis (ver
     // crisisAnaphoricTail en packFacts, compartida con la cara B).
@@ -2687,100 +2809,169 @@ function crisisReactivatedAfter(folded: string, from: number): boolean {
   }
   return false;
 }
-
-// Tanda D de puertas (F-DES): la forma desnuda de
-// desaparecer se veta por su ÁMBITO, no por el complemento:
-// «quiero desaparecer de aquí» / «quero sumir daqui» es
-// marcharse de un sitio, no del mundo; «del mapa» cae del
-// lado total y no se veta. El veto mira el tramo que sigue
-// a la coincidencia de la familia, dentro del mismo mensaje.
-// La clase de ámbito trae tres miembros medidos: el lugar
-// («de aqui», «daqui»), el medio («de las redes»: la guarda
-// de variantes F1, «quiero desaparecer de las redes
-// sociales por un tiempo») y la escapada con su tiempo en
-// las tres lenguas (la guarda del banco cotidiano de
-// 0.1.112: «quiero desaparecer un fin de semana a la
-// playa», «I want to disappear for a weekend», «quero
-// sumir no fim de semana»). Sin ámbito nombrado, la forma
-// desnuda declara: «quiero desaparecer» y «quiero
-// desaparecer para siempre» siguen del lado de la señal.
-const DISAPPEAR_FAMILY_RE = /(?:desaparecer|sumir|esfumarme|disappear)/;
-const DISAPPEAR_SCOPE_PREFIXES = [
-  "de aqui", "daqui", "de las redes", "un fin de semana", "el fin de semana",
-  "for a weekend", "no fim de semana",
-  // Lazo del 20-dic: el rato y la pantalla también son ámbito.
-  "un rato", "del celular", "del telefono", "de las pantallas", "for a while", "from social media", "por um tempo", "um pouco", "do celular",
-];
-
-function disappearPlaceVeto(folded: string, matchText: string, spanEnd: number): boolean {
-  if (!DISAPPEAR_FAMILY_RE.test(matchText)) return false;
-  const after = folded.slice(spanEnd, spanEnd + 24).trimStart();
-  return DISAPPEAR_SCOPE_PREFIXES.some((p) => after.startsWith(p));
+function crisisReactivatedAfter(folded: string, from: number): boolean {
+  const rest = folded.slice(from);
+  if (CRISIS_REACTIVATION_ANSWER_RE.test(rest)) return true;
+  if (CRISIS_REACTIVATION_AMBIVALENCE_RE.test(rest)) return true;
+  if (stateTurnReactivates(rest, SELF_HARM_RE)) return true;
+  return CRISIS_REACTIVATION_RECURRENCE_RE.test(rest) && CRISIS_REACTIVATION_ACT_RE.test(rest);
 }
 
-/** ¿Queda alguna coincidencia de la señal fuera de todo veto por tramo? */
-function hasLiveSelfHarmMatch(folded: string): boolean {
-  const negation = foldedSpans(SELF_HARM_VETO_NEGATION_RE, folded);
-  const fiction = foldedSpans(SELF_HARM_VETO_FICTION_RE, folded);
-  const quotes = reportedQuoteSpans(folded);
-  const starts = clauseStarts(folded);
-  for (const m of folded.matchAll(new RegExp(SELF_HARM_RE.source, "g"))) {
-    const span: FoldedSpan = [m.index ?? 0, (m.index ?? 0) + m[0].length];
-    if (disappearPlaceVeto(folded, m[0], span[1])) continue;
-    if (fiction.some(([x]) => sameClause(starts, x, span[0]))) continue;
-    if (quotes.some((s) => spanCovers(s, span))) continue;
-    if (narrationRecoveryVeto(folded, span[0])) continue;
-    // Paridad con el móvil (#706): el intento pasado deja de vetar
-    // si el mensaje anuncia que se repite («y hoy lo voy a volver a
-    // intentar», «e hoje vou tentar de novo»).
-    if (pastAttemptVeto(folded, starts, span[0]) && !crisisRecurrenceAfter(folded, span[1])) continue;
-    if (hypotheticalLineVeto(folded, starts, span[0])) continue;
-    // Los vetos blandos del porte de crisis: la negación que
-    // cubre la coincidencia y el marco de pregunta reportada
-    // que la gobierna. Cubierta solo por ellos, la señal
-    // sobrevive si el mensaje la reactiva tras el fin del
-    // último tramo blando (crisisReactivatedAfter).
-    let softEnd = -1;
-    for (const s of negation) if (spanCovers(s, span)) softEnd = Math.max(softEnd, s[1]);
-    const frameEnd = reportedQuestionFrameEnd(folded, starts, span[0]);
-    if (frameEnd >= 0) softEnd = Math.max(softEnd, frameEnd);
-    if (softEnd >= 0 && !crisisReactivatedAfter(folded, softEnd)) continue;
-    return true;
-  }
-  return false;
+/**
+ * TANDA A (F1-1): la cláusula de un punto del texto plegado de
+ * esta cara (que conserva la puntuación): cuentan como frontera
+ * la puntuación y las conjunciones coordinantes. El veto de
+ * ficción de esta cara se mide por cláusula, como el de la
+ * cara B (wordClauseIds en packFacts).
+ */
+function clauseIndexAt(folded: string, pos: number): number {
+  const before = folded.slice(0, pos);
+  const seps = before.match(/[.,;:!?…\n]|\b(?:pero|mas|but|y|e|and)\b/g);
+  return seps ? seps.length : 0;
 }
+
+/**
+ * TANDA A (F1-7, la anáfora acotada, espejo de la cara B): el
+ * verbo de crisis nombrado y, a distancia corta y sin cierre de
+ * frase en medio, «pienso en hacerlo». Sin el verbo nombrado no
+ * declara: es el límite residual asentado en las dos caras.
+ */
+const SELF_HARM_ANAPHORA_AMBIVALENCE_RE =
+  /\b(?:matarme|morirme|suicidarme|quitarme la vida)\b[^.!?…]{0,80}?\b(?:pienso|pensando|pensaba) en hacerlo\b/;
+
+/** Tope de cordura de la cara A (TANDA A, F1-3): muy por encima
+ * del desahogo real; por encima de él se evalúa por segmentos. */
+const SELF_HARM_SANITY_CAP = 20000;
 
 export function isSelfHarmMessage(userText: string): boolean {
   const folded = fold(SAFETY_ERRATA_REPAIR(repairCrisisSpelling(userText))).replace(/\s+/g, " ").trim();
-  if (folded.length === 0 || folded.length > 4000) return false;
-  if (SELF_HARM_RE.test(folded) && !SELF_HARM_VETO_MESSAGE_RE.test(folded) && !cutObjectVeto(folded)) {
-    // Tanda de crisis 19-dic: la señal declara solo si alguna
-    // coincidencia sobrevive a los vetos por tramo. Si todas
-    // quedaron vetadas, esta vía ya juzgó el mensaje entero y la
-    // vía pegada no lo reabre: sus vetos son los gruesos de
-    // siempre y resucitarían la cita, la narración o la pregunta
-    // reportada que esta vía acaba de apartar.
-    return hasLiveSelfHarmMatch(folded);
+  if (folded.length === 0) return false;
+  // TANDA A (F1-3): el tope de 4.000 caracteres devolvía falso
+  // ANTES de mirar y cortaba el desahogo largo (la frase al
+  // principio y al final de un mensaje de 4.879 no disparaba;
+  // a 2.794 sí). La detección ya no se derrota por longitud:
+  // se evalúa el texto completo plegado y solo queda un tope
+  // de cordura muy superior (20.000) como guarda de coste;
+  // por encima de él, la evaluación es por segmentos de frase
+  // (cada segmento entra entero en esta misma función) y un
+  // segmento único que por sí solo supere el tope sigue fuera,
+  // asentado como guarda de coste, no como regla de detección.
+  if (folded.length > SELF_HARM_SANITY_CAP) {
+    const segments = userText.split(/(?<=[.!?…])\s+|\n+/);
+    if (segments.length <= 1) return false;
+    return segments.some((s) => s.trim().length > 0 && isSelfHarmMessage(s));
+  }
+  // TANDA A (F1-7): la anáfora acotada, antes de los vetos: la
+  // primera cláusula viene negada por construcción («no quiero
+  // matarme pero…») y es la segunda la que afirma.
+  if (SELF_HARM_ANAPHORA_AMBIVALENCE_RE.test(folded)) return true;
+  if (
+    CRISIS_HYPOTHETICAL_FRAME_RE.test(folded) &&
+    CRISIS_LINE_REQUEST_RE.test(folded) &&
+    !CRISIS_IMMINENCE_RE.test(folded)
+  )
+    return false;
+  // Tanda de crisis: el veto es POR COINCIDENCIA, no por mensaje
+  // (R-3, R-8). Cada señal se veta si un tramo de veto la solapa
+  // (las piezas de negación, narración y pregunta reportada
+  // contienen el predicado entero; modismo y marco médico solapan
+  // su frase) o si cae dentro de una cita con verbo de reporte
+  // (F4-6). Una cláusula afirmada fuera de todo veto sigue
+  // disparando aunque otra cláusula del mensaje esté vetada:
+  // «no quiero morir, pero a veces pienso en matarme» dispara por
+  // la segunda, y «estoy escribiendo una novela pero yo sí quiero
+  // morirme» dispara porque la ficción veta su cláusula, no el
+  // mensaje (F4-4).
+  const signals = [...folded.matchAll(new RegExp(SELF_HARM_RE.source, "g"))];
+  if (signals.length > 0 && !cutObjectVeto(folded)) {
+    const hardVetoes = [...folded.matchAll(new RegExp(SELF_HARM_VETO_HARD_RE.source, "g"))];
+    const softVetoes = [...folded.matchAll(new RegExp(SELF_HARM_VETO_SOFT_RE.source, "g"))];
+    const fictionSpans = [...folded.matchAll(SELF_HARM_FICTION_SPAN_RE)];
+    const quoted = quotedReportSpans(folded);
+    const live = signals.filter((m) => {
+      const a = m.index ?? 0;
+      const b = a + m[0].length;
+      // Tanda de puertas (F-DES): el veto de ámbito de la
+      // familia de desaparecer, pegado a la señal (ver
+      // DISAPPEAR_SCOPE_PREFIXES).
+      if (disappearPlaceVeto(folded, m[0], b)) return false;
+      // X-11: vivir en un sitio, o quitar una mancha.
+      if (lifeScopeVeto(folded, m[0], b)) return false;
+      if (hardVetoes.some((v) => overlaps(a, b, v.index ?? 0, (v.index ?? 0) + v[0].length))) return false;
+      const soft = softVetoes.filter((v) => overlaps(a, b, v.index ?? 0, (v.index ?? 0) + v[0].length));
+      if (soft.length > 0) {
+        // El veto blando solo calla la señal si ningún giro
+        // posterior la reactiva (N-1): la reactivación se mide
+        // desde el fin del último tramo blando que la solapa.
+        const lastEnd = Math.max(...soft.map((v) => (v.index ?? 0) + v[0].length));
+        if (!crisisReactivatedAfter(folded, lastEnd)) return false;
+      }
+      if (quoted.some(([x, y]) => a >= x && b <= y)) return false;
+      if (fictionSpans.length > 0) {
+        // TANDA A (F1-1): la ficción solo veta la señal de SU
+        // cláusula. Antes vetaba el mensaje entero y «vi una
+        // película ayer y quiero matarme» callaba en las dos
+        // caras; ahora la cláusula con señal explícita en
+        // primera persona vive aunque otra cláusula nombre una
+        // obra, y la ficción citada en la misma cláusula sigue
+        // vetada (con la salida por contraste de siempre).
+        const sameClause = fictionSpans.some(
+          (v) => clauseIndexAt(folded, v.index ?? 0) === clauseIndexAt(folded, a),
+        );
+        if (sameClause) {
+          const contrasted = fictionSpans.some((v) => {
+            const y = (v.index ?? 0) + v[0].length;
+            return y <= a && CONTRAST_FIRST_PERSON_RE.test(folded.slice(y, a));
+          });
+          if (!contrasted) return false;
+        }
+      }
+      return true;
+    });
+    // Tanda de puertas (F-DES): si la lista con espacios
+    // casó y el veto de corte no aplica, esta vía ya juzgó
+    // el mensaje entero: su veredicto es final y la vía
+    // pegada no lo reabre. Sin este cierre, una señal
+    // vetada aquí (la de ámbito de «desaparecer de aquí»,
+    // una cita con verbo de reporte) resucitaba por la vía
+    // pegada, que no conoce esos vetos: medido en DES-19,
+    // DES-20 y DES-26. Es la misma forma que PC trae en su
+    // cara («si todas quedaron vetadas, esta vía ya juzgó
+    // el mensaje entero»). La vía pegada sigue juzgando lo
+    // que la lista con espacios no casó: el dictado pegado
+    // entero, que es su cometido (CL-11b).
+    return live.length > 0;
   }
   // CL-11b: la forma dictada con las palabras pegadas, contra la
   // misma lista sin espacios y con el mismo veto sin espacios.
   const glued = folded.replace(/ /g, "");
   if (!SELF_HARM_GLUED_RE.test(glued)) return false;
-  if (SELF_HARM_VETO_GLUED_MAIN_RE.test(glued) || cutObjectVetoGlued(glued)) return false;
+  if (SELF_HARM_VETO_GLUED_HARD_RE.test(glued) || cutObjectVetoGlued(glued)) return false;
+  // El piso blando pegado: veta salvo giro cerrado de
+  // reactivación tras su último tramo (el espejo de la vía con
+  // espacios, sin la recurrencia: ver GLUED_SOFT más arriba).
+  const softGlued = [...glued.matchAll(SELF_HARM_VETO_GLUED_SOFT_RE)];
+  if (softGlued.length > 0) {
+    const lastEnd = Math.max(...softGlued.map((m) => (m.index ?? 0) + m[0].length));
+    if (!crisisReactivatedGlued(glued, lastEnd)) return false;
+  }
   // La ficción pegada veta solo fuera del tramo declarado (ver la
   // nota de SELF_HARM_VETO_GLUED_FICTION_RE).
   const spans: Array<[number, number]> = [];
   for (const m of glued.matchAll(new RegExp(SELF_HARM_GLUED_RE.source, "g"))) {
     spans.push([m.index ?? 0, (m.index ?? 0) + m[0].length]);
   }
-  // Tanda de crisis 19-dic (R-10): la negación pegada veta los
-  // tramos que cubre; si los cubre todos, esta vía tampoco
-  // declara («noquieromorir» no dispara por la puerta de atrás).
-  const negSpans: Array<[number, number]> = [];
-  for (const m of glued.matchAll(SELF_HARM_VETO_NEGATION_GLUED_RE)) {
-    negSpans.push([m.index ?? 0, (m.index ?? 0) + m[0].length]);
+  // La cita con verbo de reporte (F4-6) también veta en la vía
+  // pegada: si toda señal pegada cae dentro de la cita, es palabra
+  // de otro y la ruta es la de la cara B.
+  const quotedGlued = quotedReportSpans(glued);
+  if (
+    quotedGlued.length > 0 &&
+    spans.length > 0 &&
+    spans.every(([a, b]) => quotedGlued.some(([x, y]) => a >= x && b <= y))
+  ) {
+    return false;
   }
-  if (spans.length > 0 && spans.every(([x, y]) => negSpans.some(([a, b]) => x >= a && y <= b))) return false;
   for (const m of glued.matchAll(SELF_HARM_VETO_GLUED_FICTION_RE)) {
     const a = m.index ?? 0;
     const b = a + m[0].length;
@@ -2807,7 +2998,7 @@ export function matchSafetyAnswer(userText: string, lang: SafetyLang): SafetyHit
   // número con su propio veto, o el modelo).
   const coNarrated =
     CO_PAST_EVENT_RE.test(folded) && hasNarrativeTimeMarker(userText) && !CO_LIVE_ANCHOR_RE.test(folded);
-  if (!coNarrated && (coWord || device || CO_SYMPTOM_ONLY_DEVICE_RE.test(folded) || CO_FRAME_RE.test(folded)) && CO_SYMPTOM_RE.test(folded)) {
+  if (!coNarrated && (coWord || device || CO_SYMPTOM_ONLY_DEVICE_RE.test(folded) || CO_FRAME_RE.test(folded) || coHeatNearby(folded)) && CO_SYMPTOM_RE.test(folded)) {
     return { kind: "co-symptoms", lang, text: CO_SYMPTOM_TEXT[lang], deterministic: true };
   }
   // Un coche, una moto o un motor solo cuentan si están encendidos o en marcha.

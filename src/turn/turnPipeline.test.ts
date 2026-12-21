@@ -437,7 +437,32 @@ describe("el turno entero: la ruta del modelo", () => {
       await deps(),
     );
     expect(r.researchPreempted).toBe(true);
-    expect(r.route).toBe("model");
+    // X-02 (2026-12-21): esta prueba consagraba la ruta del modelo para
+    // quien pide la línea de crisis. Sin línea en los packs sale el
+    // texto fijo, con las líneas de apoyo.
+    expect(r.route).toBe("safety");
+    expect(r.text).toContain("024");
+  });
+
+  it("X-02: con la línea en el pack se sirve la línea, sin tocar el motor", async () => {
+    const d = await deps();
+    const r = await runTurn(
+      { ...baseInput, query: "¿Cuál es la línea de crisis de España?" },
+      {
+        ...d,
+        packFacts: async () => ({
+          regions: [{ code: "ES", names: { es: "España" }, phrases: { es: "en España" }, aliases: ["españa"] }],
+          facts: [
+            {
+              region: "ES", key: "crisis.linea", value: "024", label: { es: "Línea 024" }, note: {},
+              sourceTitle: "Ministerio de Sanidad", sourceUrl: "https://example.org", quote: "", checked: "2026-10-28",
+            },
+          ],
+        }),
+      },
+    );
+    expect(r.route).toBe("pack-facts");
+    expect(r.text).toContain("024");
   });
 
   it("E10 paso 2 · la secuencia de oro (RCP → atragantamiento) se sirve por la ruta protegida también con el modo activo", async () => {
