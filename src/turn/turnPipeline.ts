@@ -100,6 +100,7 @@
  * registro de integración, no de este orden.
  */
 
+import { gateActionClaims } from "../agent/loop/actionClaims.js";
 import { existsSync } from "node:fs";
 import { totalmem } from "node:os";
 import { join } from "node:path";
@@ -1620,6 +1621,12 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       // también su producto se descarta entero.
       if (stopCharged()) return finishStopped();
     }
+  }
+
+  // X-05 (2026-12-21): esta ruta no ejecuta herramientas. Si el modelo
+  // afirma «Listo, ya lo guardé», se dice la verdad.
+  if (!substituted && !coherence && !deepTurn) {
+    servedText = gateActionClaims(servedText, query, false, lang);
   }
 
   // 12. La tarjeta de evidencia (sin tarjeta sobre texto fijo).
