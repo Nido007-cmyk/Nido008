@@ -24,9 +24,10 @@
  * Puro salvo las dependencias inyectadas. 100% testeable.
  */
 
+import { classifyPeelingCourtesy, isContentIntroducerTail, isPureCourtesy } from "./courtesy.js";
 import { mentionsTerm } from "./memoryEquiv.js";
 import { nextOccurrence } from "../memory/reminderRepeat.js";
-import { convertUnits } from "../tools/convert.js";
+import { convertUnits, ConvertError, convertErrorMessage, type ConvertErrorCode } from "../tools/convert.js";
 import {
   extractCalcAction,
   extractReminderAction,
@@ -35,12 +36,13 @@ import {
   parseReminderDateTime,
   reminderMissingText,
   stripDateWords,
+  takeDstNote,
+  type DstNote,
 } from "./actionRouter.js";
 import type { ReminderRepeat } from "../memory/reminderRepeat.js";
 import { extractImplicitFact, extractPeople, extractRememberFact } from "./rememberRouter.js";
-import { BUILT_IN_SKILLS } from "../skills/builtIn.js";
-import { classifyPeelingCourtesy, isContentIntroducerTail, isPureCourtesy } from "./courtesy.js";
 import type { DispatchStatus } from "./contactRouter.js";
+import { BUILT_IN_SKILLS } from "../skills/builtIn.js";
 
 export type RouterLang = "es" | "en" | "pt";
 
@@ -58,6 +60,7 @@ export const TOOL_KINDS = [
   "calendarCreate",
   "calendarList",
   "convert",
+  "convertError",
   "countdown",
   "currencyInfo",
   "memoryForgetHelp",
@@ -86,6 +89,7 @@ export const TOOL_KINDS = [
   "reminderStarter",
   "reminderStarterFill",
   "time",
+  "timeOtherCity",
   "weekday",
 ] as const;
 
@@ -93,6 +97,14 @@ export type ToolKind = (typeof TOOL_KINDS)[number];
 
 export type ToolAction =
   | { kind: "time"; what: "time" | "date"; lang: RouterLang }
+  /** ROMPER F2-8 (2026-12-21): «qué hora es en Tokio» — sin conexión no
+   *  hay reloj mundial: la respuesta honesta sale del router, como la
+   *  de moneda. Un reloj mundial real sería función nueva, aparte. */
+  | { kind: "timeOtherCity"; city: string; lang: RouterLang }
+  /** ROMPER F2-3 (2026-12-21): la conversión tiene forma pero es
+   *  imposible o desconocida: el error honesto de convertUnits se
+   *  responde determinista, no se cae al modelo. */
+  | { kind: "convertError"; code: ConvertErrorCode; unit?: string; fromUnit?: string; toUnit?: string; lang: RouterLang }
   /** 0.1.41: «qué día cae el 25 de diciembre» → día de la semana, calculado. */
   | { kind: "weekday"; year: number; month: number; day: number; lang: RouterLang }
   | { kind: "noteSave"; title: string; body: string; lang: RouterLang }
@@ -107,7 +119,7 @@ export type ToolAction =
   | { kind: "reminderOfferCreate"; range: "today" | "tomorrow" | null; lang: RouterLang }
   | { kind: "reminderFill"; text: string; dueAt: string; lang: RouterLang; repeat?: ReminderRepeat | null }
   | { kind: "calendarList"; from: string; to: string; label: CalendarRange; lang: RouterLang; rangeText?: string }
-  | { kind: "calendarCreate"; title: string; start: string | null; end?: string | null; invalidWhen?: boolean; lang: RouterLang }
+  | { kind: "calendarCreate"; title: string; start: string | null; end?: string | null; invalidWhen?: boolean; dstNote?: DstNote; lang: RouterLang }
   | { kind: "nidoSend"; to: string; text: string | null; lang: RouterLang }
   | { kind: "nidoSendNoContact"; lang: RouterLang }
   | { kind: "skillUseUnnamed"; lang: RouterLang }
@@ -182,6 +194,7 @@ export function settleSharedLang<T extends { lang: RouterLang }>(action: T, text
 export function toolForAction(a: ToolAction): string | null {
   switch (a.kind) {
     case "time":
+    case "timeOtherCity":
     case "weekday":
       return "device_time";
     case "noteSave":
@@ -193,6 +206,7 @@ export function toolForAction(a: ToolAction): string | null {
     case "noteRead":
       return "read_note";
     case "convert":
+    case "convertError":
       return "convert_units";
     case "calendarList":
       return "list_calendar_events";
@@ -672,7 +686,9 @@ const MEMORY_FORGET_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
   // B18 (barrido «revisa todo», clase 1): PT con el objeto primero,
   // espejo de es/en: «apaga meu endereço da memória» y «exclui meu
   // endereço da memória» daban null y la orden caía al modelo.
-  { re: /^(?:apaga|apague|exclui|exclua|elimina|deleta|remove)\s+(?:meu|minha|o|a|esse|essa|este|esta)\s+.{2,}?\s+da\s+(?:sua\s+)?mem[oó]ria$/i, lang: "pt" },
+  // ROMPER F4-6 (2026-12-21): la misma regla gana «tira/tire», como la
+  // gemela «tira da memória» y el «quita» español.
+  { re: /^(?:apaga|apague|exclui|exclua|elimina|deleta|remove|tira|tire)\s+(?:meu|minha|o|a|esse|essa|este|esta)\s+.{2,}?\s+da\s+(?:sua\s+)?mem[oó]ria$/i, lang: "pt" },
   // Auditoría 0.1.146 (A-04): gemelas de «elimina de la memoria …» y
   // «borra el hecho …».
   { re: /^(?:exclui|exclua|remove|remova|tira|tire|deleta|delete)\s+da\s+(?:sua\s+|minha\s+)?mem[oó]ria\s+(?!(?:isso|isto)$).{2,}/i, lang: "pt" },
@@ -687,8 +703,23 @@ const TIME_RULES: Array<{ re: RegExp; what: "time" | "date"; lang: RouterLang }>
   { re: /^(?:qu[eé] (?:d[ií]a|fecha) es(?: hoy)?|a qu[eé] (?:d[ií]a|fecha) estamos|qu[eé] d[ií]a es hoy|cu[aá]l es la fecha(?: de hoy)?)$/i, what: "date", lang: "es" },
   { re: /^(?:what time is it(?: now)?|what(?:'s| is) the time(?: now)?|do you have the time|tell me the time|current time|time please|the time)$/i, what: "time", lang: "en" },
   { re: /^(?:what(?:'s| is) (?:the date|today'?s date|the day)(?: today)?|what day is (?:it|today)(?: today)?|what(?:'s| is) today)$/i, what: "date", lang: "en" },
-  { re: /^(?:que horas s[aã]o(?: agora)?|me diz as horas|diga as horas|hora atual)$/i, what: "time", lang: "pt" },
+  // ROMPER F4-7 (2026-12-21): la forma de posesión «você tem horas?»,
+  // espejo del «tienes la hora» español.
+  { re: /^(?:que horas s[aã]o(?: agora)?|me diz as horas|diga as horas|hora atual|(?:você\s+)?tem\s+(?:as\s+)?horas)$/i, what: "time", lang: "pt" },
   { re: /^(?:que dia [eé] hoje|qual [eé] a data(?: de hoje)?|que dia [eé] hoje\??)$/i, what: "date", lang: "pt" },
+];
+
+// ROMPER F2-8 (2026-12-21): la hora de OTRA ciudad. No existe
+// herramienta de zona horaria y la ruta «time» solo cubre la hora
+// local: las 9 frases auditadas (3 ciudades × 3 idiomas) daban null
+// en las tres rutas y caían al modelo, que inventaba la hora. La
+// cura asentada es la honestidad determinista (como la de moneda):
+// sin conexión no se puede saber la hora de otro lugar. Un reloj
+// mundial real sería función nueva, decisión aparte del dueño.
+const TIME_CITY_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
+  { re: /^(?:qu[eé] hora es|qu[eé] horas son)(?: ahora)? en (.+)$/i, lang: "es" },
+  { re: /^(?:what time is it(?: now)?|what(?:'s| is) the time) in (.+)$/i, lang: "en" },
+  { re: /^que horas s[aã]o(?: agora)? em (.+)$/i, lang: "pt" },
 ];
 
 // ------------------------------------------------- día de la semana
@@ -828,8 +859,10 @@ const NOTE_SAVE_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
 // anclaje en los tres idiomas; las gemelas sin adjetivo sí entraban.
 const NOTE_LIST_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
   { re: /^(?:(?:mu[eé]strame|lista|listar|ver|dame|ens[eé][ñn]ame|abre)\s+)?(?:mis|las|todas las|todas mis)\s+notas(?: guardadas)?$|^qu[eé] notas tengo(?: guardadas)?$|^cu[aá]les son mis notas$|^notas$/i, lang: "es" },
-  { re: /^(?:(?:show|list|see|open)(?: me)?\s+)?(?:my|all|all my)\s+notes$|^what notes do i have(?: saved)?$/i, lang: "en" },
-  { re: /^(?:(?:mostra|mostre|lista|listar|ver|abre)\s+)?(?:minhas|as minhas|as|todas as)\s+notas$|^quais notas eu tenho$|^que notas (?:eu )?tenho(?: salvas)?$/i, lang: "pt" },
+  // ROMPER F4-3 (2026-12-21): «what are my notes» y «quais são minhas
+  // notas» no tenían espejo del «cuáles son mis notas» español.
+  { re: /^(?:(?:show|list|see|open)(?: me)?\s+)?(?:my|all|all my)\s+notes$|^what notes do i have(?: saved)?$|^what are my notes(?: saved)?$/i, lang: "en" },
+  { re: /^(?:(?:mostra|mostre|lista|listar|ver|abre)\s+)?(?:minhas|as minhas|as|todas as)\s+notas$|^quais notas eu tenho$|^que notas (?:eu )?tenho(?: salvas)?$|^quais s[aã]o (?:as )?minhas notas$/i, lang: "pt" },
 ];
 
 // 0.1.14 (guía de usuario): "qué recordatorios tengo" no tenía camino propio.
@@ -843,11 +876,15 @@ const REMINDER_LIST_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
     lang: "es",
   },
   {
-    re: /^(?:(?:show|list|see)(?: me)?\s+)?(?:my|all|all my)\s+reminders$|^what reminders do i have$|^do i have any reminders$|^what'?s pending$|^what do i have pending$/i,
+    // ROMPER F4-3 (2026-12-21): «what are my reminders», espejo del
+    // «cuáles son mis recordatorios».
+    re: /^(?:(?:show|list|see)(?: me)?\s+)?(?:my|all|all my)\s+reminders$|^what reminders do i have$|^what are my reminders$|^do i have any reminders$|^what'?s pending$|^what do i have pending$/i,
     lang: "en",
   },
   {
-    re: /^(?:(?:mostra|mostre|lista|listar|ver)\s+)?(?:meus|os|todos os)\s+lembretes$|^(?:que|quais)\s+lembretes\s+(?:eu\s+)?tenho$|^tenho algum lembrete$|^o que (?:eu )?tenho pendente$|^o que (?:tem|h[aá]) pendente$/i,
+    // ROMPER F4-3 (2026-12-21): «quais são meus lembretes», espejo del
+    // «cuáles son mis recordatorios».
+    re: /^(?:(?:mostra|mostre|lista|listar|ver)\s+)?(?:meus|os|todos os)\s+lembretes$|^(?:que|quais)\s+lembretes\s+(?:eu\s+)?tenho$|^quais s[aã]o (?:os )?meus lembretes$|^tenho algum lembrete$|^o que (?:eu )?tenho pendente$|^o que (?:tem|h[aá]) pendente$/i,
     lang: "pt",
   },
 ];
@@ -928,6 +965,44 @@ function unitWord(raw: string): string {
   const w = raw.trim().toLowerCase().replace(/^(?:grad[oe]s?|degrees?|graus?)\s+/, "").replace(/[º°]/g, "");
   // «grades»/«grado» solos son la misma unidad que «grados».
   return /^grad[oe]s?$/.test(w) ? "grados" : w;
+}
+
+// ROMPER F2-9 (2026-12-21): las conversiones COMPUESTAS cotidianas
+// («5 pies 6 pulgadas a cm», «1 hora 30 minutos a minutos») daban
+// null en las tres lenguas y caían al modelo: el extractor solo
+// admitía un valor y un par de unidades. Aquí se acepta la suma de
+// dos términos de la MISMA dimensión y se convierte el total: la
+// acción sale como una conversión simple del total expresado en la
+// primera unidad (5 pies 6 pulgadas = 5,5 pies → cm). La temperatura
+// queda fuera: sus unidades llevan desplazamiento y no se suman.
+const COMPOUND_CONVERT_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
+  { re: new RegExp(`^(?:convierte|pasa|cu[aá]nto(?:s|as)? son|cu[aá]nto es)?\\s*${NUM}\\s*${UNIT}\\s+${NUM}\\s*${UNIT}\\s+(?:a|en)\\s+${UNIT}$`, "i"), lang: "es" },
+  { re: new RegExp(`^(?:convert|how much is|what is)?\\s*${NUM}\\s*${UNIT}\\s+${NUM}\\s*${UNIT}\\s+(?:to|in|into)\\s+${UNIT}$`, "i"), lang: "en" },
+  { re: new RegExp(`^(?:converte|converta|quanto(?:s|as)? s[aã]o)?\\s*${NUM}\\s*${UNIT}\\s+${NUM}\\s*${UNIT}\\s+(?:para|em)\\s+${UNIT}$`, "i"), lang: "pt" },
+];
+
+function compoundConvertAction(t: string): Extract<ToolAction, { kind: "convert" }> | null {
+  for (const { re, lang } of COMPOUND_CONVERT_RULES) {
+    const m = re.exec(t);
+    if (!m) continue;
+    if (isAmbiguousThousandsNumber(m[1]) || isAmbiguousThousandsNumber(m[3])) return null;
+    const v1 = Number(m[1].replace(",", "."));
+    const v2 = Number(m[3].replace(",", "."));
+    const u1 = unitWord(m[2]);
+    const u2 = unitWord(m[4]);
+    const to = unitWord(m[5]);
+    try {
+      // El segundo término se expresa en la primera unidad y se suma;
+      // convertUnits valida unidades y que la dimensión sea la misma.
+      const second = convertUnits(v2, u2, u1);
+      if (second.category === "temperature") return null;
+      convertUnits(v1 + second.value, u1, to); // valida el destino
+      return { kind: "convert", value: v1 + second.value, from: u1, to, lang };
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 /**
@@ -1147,7 +1222,9 @@ const NIDO_SEND_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
 const NIDO_INBOX_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
   { re: /^(?:(?:lee|leer|l[eé]eme|revisa|mu[eé]strame|ver|abre)\s+)?(?:mis\s+)?mensajes(?:\s+(?:de\s+)?nido)?(?:\s+nuevos)?$|^(?:tengo|hay)\s+mensajes(?:\s+nuevos)?(?:\s+de\s+nido)?$|^(?:tengo|hay)\s+alg[uú]n\s+mensaje(?:\s+nuevo)?(?:\s+de\s+nido)?$|^(?:mi\s+)?bandeja(?:\s+de\s+entrada)?(?:\s+de\s+nido)?$/i, lang: "es" },
   { re: /^(?:(?:read|check|show(?: me)?|open)\s+)?my\s+(?:nido\s+)?(?:messages|inbox)$|^do i have (?:any )?(?:new )?(?:nido )?messages(?: from nido)?$|^any (?:new )?nido messages$/i, lang: "en" },
-  { re: /^(?:(?:l[eê]|ler|leia|ver|mostra|mostre|abre)\s+)?(?:minhas\s+)?mensagens(?:\s+(?:do\s+)?nido)?$|^(?:eu\s+)?tenho\s+(?:mensagens(?:\s+novas)?|alguma\s+mensagem(?:\s+nova)?)(?:\s+do\s+nido)?$/i, lang: "pt" },
+  // ROMPER F4-8 (2026-12-21): el inbox PT gana «verifica/confere»,
+  // espejo del «revisa» español y el «check» inglés.
+  { re: /^(?:(?:l[eê]|ler|leia|ver|mostra|mostre|abre|verifica|verifique|confere|confira)\s+)?(?:minhas\s+)?mensagens(?:\s+(?:do\s+)?nido)?$|^(?:eu\s+)?tenho\s+(?:mensagens(?:\s+novas)?|alguma\s+mensagem(?:\s+nova)?)(?:\s+do\s+nido)?$/i, lang: "pt" },
 ];
 
 const NIDO_CODE_RULES: Array<{ re: RegExp; lang: RouterLang }> = [
@@ -1175,13 +1252,17 @@ const OPEN_LINK_RE: Array<{ re: RegExp; lang: RouterLang }> = [
   // no cuenta como dominio.
   { re: /^(?:abre|abrir|abre el enlace|abre la p[aá]gina|ve a)\s+((?:https?:\/\/\S+|www\.\S+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?!(?:pdf|txt|csv|docx?|xlsx?|pptx?|jpe?g|png|gif|mp[34]|json|md|zip|apk)(?:\/|$))[a-z]{2,}(?:\/\S*)?))$/i, lang: "es" },
   { re: /^(?:open|open the link|go to|visit)\s+((?:https?:\/\/\S+|www\.\S+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?!(?:pdf|txt|csv|docx?|xlsx?|pptx?|jpe?g|png|gif|mp[34]|json|md|zip|apk)(?:\/|$))[a-z]{2,}(?:\/\S*)?))$/i, lang: "en" },
-  { re: /^(?:abra|abrir|abre o link|v[aá] para)\s+((?:https?:\/\/\S+|www\.\S+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?!(?:pdf|txt|csv|docx?|xlsx?|pptx?|jpe?g|png|gif|mp[34]|json|md|zip|apk)(?:\/|$))[a-z]{2,}(?:\/\S*)?))$/i, lang: "pt" },
+  // ROMPER F4-9 (2026-12-21): el PT gana «visita», espejo del «visit»
+  // inglés: «visita youtube.com» daba null solo en PT.
+  { re: /^(?:abra|abrir|abre o link|visita|visite|visitar|v[aá] para)\s+((?:https?:\/\/\S+|www\.\S+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?!(?:pdf|txt|csv|docx?|xlsx?|pptx?|jpe?g|png|gif|mp[34]|json|md|zip|apk)(?:\/|$))[a-z]{2,}(?:\/\S*)?))$/i, lang: "pt" },
 ];
 
 const PICK_FILE_RE: Array<{ re: RegExp; lang: RouterLang }> = [
   { re: /^(lee|leer|abre|abrir|analiza|analizar|revisa|elige|escoge|selecciona)\s+(?:un|el|este|mi|una)\s+(?:archivo|documento|csv|excel|tabla)$/i, lang: "es" },
   { re: /^(read|open|analy[sz]e|check|pick|choose|select)\s+(?:a|the|this|my)\s+(?:file|document|csv|spreadsheet|table)$/i, lang: "en" },
-  { re: /^(l[eê]|ler|leia|abre|abra|abrir|analisa|analise|analisar|escolha|escolhe|seleciona|selecione)\s+(?:um|o|este|meu|uma)\s+(?:arquivo|documento|csv|planilha|tabela)$/i, lang: "pt" },
+  // ROMPER F4-9 (2026-12-21): el PT gana «revisa», espejo del español:
+  // «revisa um arquivo» daba null solo en PT.
+  { re: /^(l[eê]|ler|leia|abre|abra|abrir|analisa|analise|analisar|revisa|revise|revisar|escolha|escolhe|seleciona|selecione)\s+(?:um|o|este|meu|uma)\s+(?:arquivo|documento|csv|planilha|tabela)$/i, lang: "pt" },
 ];
 
 /**
@@ -1202,8 +1283,11 @@ const DELETE_VERB_ES = "(?:borra|borrar|elimina|eliminar|quita|quitar)";
 const DELETE_VERB_ES_C = "(?:borra|borrar|elimina|eliminar|cancela|cancelar|quita|quitar)";
 const DELETE_VERB_EN = "(?:delete|remove)";
 const DELETE_VERB_EN_C = "(?:delete|remove|cancel)";
-const DELETE_VERB_PT = "(?:apaga|apague|exclui|exclua|remove|remova)";
-const DELETE_VERB_PT_C = "(?:apaga|apague|exclui|exclua|remove|remova|cancela|cancele)";
+// ROMPER F4-4 (2026-12-21): el PT ganaba «elimina/deleta» en las
+// reglas de olvidar pero no en las de borrar: «elimina todas as
+// minhas notas» caía al modelo.
+const DELETE_VERB_PT = "(?:apaga|apague|exclui|exclua|remove|remova|elimina|elimine|deleta|delete)";
+const DELETE_VERB_PT_C = "(?:apaga|apague|exclui|exclua|remove|remova|elimina|elimine|deleta|delete|cancela|cancele)";
 
 /**
  * 0.1.20 (P3-9): borrados por chat. La auditoría de routing confirmó
@@ -1440,6 +1524,12 @@ export function extractToolAction(
 
 function classifyToolAction(t: string, now: Date, opts?: { fills?: boolean; peek?: boolean }): ToolAction | null {
 
+  // ROMPER F2-8: la hora de otra ciudad se cobra ANTES que la local:
+  // su respuesta es la honestidad determinista, no el modelo.
+  for (const { re, lang } of TIME_CITY_RULES) {
+    const mCity = re.exec(t);
+    if (mCity) return { kind: "timeOtherCity", city: mCity[1].trim(), lang };
+  }
   for (const { re, what, lang } of TIME_RULES) if (re.test(t)) return { kind: "time", what, lang };
   const weekday = weekdayAction(t, now);
   if (weekday) return weekday;
@@ -1589,11 +1679,18 @@ function classifyToolAction(t: string, now: Date, opts?: { fills?: boolean; peek
     }
     break;
   }
+  // ROMPER F2-9: la compuesta válida también es conversión a efectos
+  // de la moneda («libras» como peso, no como divisa).
+  if (!isConversion && compoundConvertAction(t)) isConversion = true;
   if (!isConversion) {
     for (const { re, lang } of CURRENCY_RULES) {
       if (re.test(t)) return { kind: "currencyInfo", lang };
     }
   }
+
+  // ROMPER F2-9: la compuesta se cobra antes que la simple.
+  const compound = compoundConvertAction(t);
+  if (compound) return compound;
 
   for (const { re, lang, inv } of CONVERT_RULES) {
     const m = re.exec(t);
@@ -1609,7 +1706,21 @@ function classifyToolAction(t: string, now: Date, opts?: { fills?: boolean; peek
     try {
       convertUnits(value, from, to); // valida unidades y categoría
       return { kind: "convert", value, from, to, lang };
-    } catch {
+    } catch (e) {
+      // ROMPER F2-3: el error honesto de conversión se responde como
+      // acción determinista (debajo del cero absoluto, categorías
+      // distintas, unidad desconocida); antes el catch lo tragaba y
+      // la frase caía al modelo, que podía «convertir» lo imposible.
+      if (e instanceof ConvertError) {
+        return {
+          kind: "convertError",
+          code: e.code,
+          unit: e.detail.unit,
+          fromUnit: e.detail.from,
+          toUnit: e.detail.to,
+          lang,
+        };
+      }
       return null;
     }
   }
@@ -1763,8 +1874,12 @@ function classifyToolAction(t: string, now: Date, opts?: { fills?: boolean; peek
         end = e.toISOString();
       }
     }
+    // ROMPER F2-6: la nota del hueco/solape de DST viaja con el evento.
+    const dstNote = start && startFixed === start ? (takeDstNote(start) ?? undefined) : undefined;
     if (startFixed !== start) return end ? { kind: "calendarCreate", title, start: startFixed, end, lang } : { kind: "calendarCreate", title, start: startFixed, lang };
-    return end ? { kind: "calendarCreate", title, start, end, lang } : { kind: "calendarCreate", title, start, lang };
+    return end
+      ? { kind: "calendarCreate", title, start, end, dstNote, lang }
+      : { kind: "calendarCreate", title, start, dstNote, lang };
   }
 
   for (const { re, lang } of OPEN_LINK_RE) {
@@ -1798,6 +1913,9 @@ function classifyToolAction(t: string, now: Date, opts?: { fills?: boolean; peek
 
 type Key =
   | "timeNow"
+  | "timeOtherCity"
+  | "dstGapNote"
+  | "dstOverlapNote"
   | "dateToday"
   | "weekdayOf"
   | "noteSaved"
@@ -2062,6 +2180,24 @@ const MSG: Record<Key, Record<RouterLang, string>> = {
     pt: " Também criei um lembrete para essa data.",
   },
   timeNow: { es: "Son las {{time}} ({{day}}).", en: "It's {{time}} ({{day}}).", pt: "São {{time}} ({{day}})." },
+  // ROMPER F2-8: la hora de otra ciudad no se inventa: sin conexión
+  // solo se sabe la de aquí.
+  timeOtherCity: {
+    es: "No puedo saber la hora de {{city}}: sin conexión solo sé la hora de aquí, la de este teléfono.",
+    en: "I can't know the time in {{city}}: offline I only know the local time, the one on this phone.",
+    pt: "Não consigo saber as horas de {{city}}: sem conexão só sei a hora daqui, a deste telefone.",
+  },
+  // ROMPER F2-6: avisos del hueco y del solape del cambio de horario.
+  dstGapNote: {
+    es: " Ojo: las {{requested}} no existen ese día por el cambio de horario; quedó a las {{actual}}.",
+    en: " Note: {{requested}} doesn't exist that day because of the clock change; it was set to {{actual}}.",
+    pt: " Atenção: as {{requested}} não existem nesse dia pela mudança de horário; ficou às {{actual}}.",
+  },
+  dstOverlapNote: {
+    es: " Ojo: las {{requested}} se repiten ese día por el cambio de horario; tomé la primera vez que ocurren.",
+    en: " Note: {{requested}} happens twice that day because of the clock change; I took the first one.",
+    pt: " Atenção: as {{requested}} se repetem nesse dia pela mudança de horário; peguei a primeira vez.",
+  },
   dateToday: { es: "Hoy es {{day}} de {{year}}.", en: "Today is {{day}}, {{year}}.", pt: "Hoje é {{day}} de {{year}}." },
   weekdayOf: {
     es: "El {{date}} de {{year}} cae en {{weekday}}.",
@@ -2824,6 +2960,13 @@ export async function runToolAction(action: ToolAction, deps: ToolRouterDeps): P
           : say(routerMessage("dateToday", lang, { day: formatDay(now, lang), year: String(now.getFullYear()) }));
       }
 
+      case "timeOtherCity": {
+        // ROMPER F2-8: sin herramienta de zonas horarias ni red, la
+        // respuesta honesta ES la función (como currencyInfo).
+        uses.push({ name: "device_time", result: "Hora de otra ciudad: sin zona horaria offline; respuesta honesta." });
+        return say(routerMessage("timeOtherCity", lang, { city: action.city }));
+      }
+
       case "weekday": {
         const d = new Date(action.year, action.month - 1, action.day);
         const date =
@@ -3151,6 +3294,19 @@ export async function runToolAction(action: ToolAction, deps: ToolRouterDeps): P
         return out.ok ? say(out.text) : failure(out);
       }
 
+      case "convertError": {
+        // ROMPER F2-3: el error honesto de convertUnits, con la misma
+        // redacción del handler (convertErrorMessage), sin despachar
+        // la herramienta ni caer al modelo.
+        uses.push({ name: "convert_units", result: "Conversión imposible: respuesta honesta determinista." });
+        const err = new ConvertError("", action.code, {
+          unit: action.unit,
+          from: action.fromUnit,
+          to: action.toUnit,
+        });
+        return say(convertErrorMessage(err, lang));
+      }
+
       case "calendarList": {
         const out = await run("list_calendar_events", { from: action.from, to: action.to });
         if (out.status !== "executed") return failure(out);
@@ -3173,7 +3329,14 @@ export async function runToolAction(action: ToolAction, deps: ToolRouterDeps): P
             : lang === "pt"
               ? ` para ${formatDay(d, lang)} às ${formatTime(d, lang)}`
               : ` para el ${formatDay(d, lang)} a las ${formatTime(d, lang)}`;
-        return say(routerMessage("calCreated", lang, { title: action.title, when }));
+        // ROMPER F2-6: el hueco/solape de DST se avisa con la hora real.
+        const dstNote = action.dstNote
+          ? routerMessage(action.dstNote.kind === "gap" ? "dstGapNote" : "dstOverlapNote", lang, {
+              requested: action.dstNote.requested,
+              actual: action.dstNote.actual,
+            })
+          : "";
+        return say(routerMessage("calCreated", lang, { title: action.title, when }) + dstNote);
       }
 
       case "nidoSend": {
