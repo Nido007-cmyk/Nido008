@@ -164,7 +164,9 @@ import { findDateConflicts, findNumberConflicts, type NumberConflict } from "../
 import type { SentenceProvenance } from "../rag/provenance.js";
 import {
   composeFactsAnswer,
+  composeCrisisAnswer,
   composeFactsAnswerForRegion,
+  crisisWithoutLine,
   crisisQuestionKind,
   emergencyRegions,
   type PackFact,
@@ -892,6 +894,19 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       ? null
       : composeFactsAnswerForRegion(query, lang, regions, facts, chosenRegion);
   if (factsAnswer) return finish({ text: factsAnswer.text, route: "pack-facts" });
+  // X-02 (2026-12-21): la línea de crisis. El turno solo componía los
+  // números de emergencia: quien pedía la línea de crisis, o contaba la
+  // de otra persona, seguía a las guías o al modelo aunque el pack la
+  // trajera. Con línea comprobada (país nombrado o región elegida) se
+  // sirve esa; sin ella, el texto fijo. La emergencia viva conserva su
+  // propia puerta.
+  if (!isEmergencySituation(query)) {
+    const crisis = composeCrisisAnswer(query, lang, regions, facts, chosenRegion);
+    const researchPreempted = input.researchMode ?? false;
+    if (crisis) return finish({ text: crisis.text, route: "pack-facts", researchPreempted });
+    const crisisText = safety ? null : crisisWithoutLine(query, lang);
+    if (crisisText) return finish({ text: crisisText, route: "safety", researchPreempted });
+  }
   if (safety) {
     // Ronda 11 (H-2): la rama hermana de la §2.4 para la
     // cara de pánico. Sin país nombrado y con región
@@ -1696,6 +1711,7 @@ export async function planTurn(input: TurnInput, deps: TurnDeps): Promise<Resear
   const chosenRegion = await getChosenEmergencyRegion().catch(() => null);
   if (composeFactsAnswerForRegion(query, lang, regions, facts, chosenRegion)) return { kind: "preempted" };
   if (safety) return { kind: "preempted" };
+  if (crisisQuestionKind(query) && !isEmergencySituation(query)) return { kind: "preempted" };
   // Curas de la auditoría de #116 (V-4): el plan clasifica
   // ojeando (peek): su sonda no consume la anulación de una
   // pregunta abierta si el envío no ocurre; el turno real
