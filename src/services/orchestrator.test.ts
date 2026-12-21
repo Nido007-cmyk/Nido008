@@ -151,7 +151,12 @@ describe("D/F5 — legitimate synthesis preserved", () => {
         return "Perspective 1\nYes, it is good [1].\nPerspective 2\nNo, it is bad [2].\nReconcile: keep both.";
       return opts.prompt.includes("Perspective 1") ? "Yes, it is good [1]." : "No, it is bad [1].";
     });
-    retrieveMock.mockResolvedValue([chunk(1)]);
+    // Las dos perspectivas salen de fuentes que las dicen (F3-2: el
+    // juez retira la frase corta sin ningún apoyo).
+    retrieveMock.mockResolvedValue([
+      { ...chunk(1), title: "Perspective 1", body: "Yes, it is good." },
+      { ...chunk(2), title: "Perspective 2", body: "No, it is bad. Reconcile: keep both." },
+    ]);
     const result = await runDeepResearch("query", undefined, undefined, 200);
     expect(result.answer).toContain("Perspective 1");
     expect(result.answer).toContain("Perspective 2");
