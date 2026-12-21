@@ -43,6 +43,29 @@ siempre presente.
 > favor: los reportes de errores son la forma en que esta app
 > mejora.
 
+## Apoya a NIDO
+
+NIDO es gratis, y seguirá siéndolo. Lo construye una
+sola persona y lo paga todo ella: los aparatos de
+prueba, el cómputo que construye cada mapa sin conexión,
+las cuentas. Si NIDO te sirve, hay tres formas de ayudar
+a que siga.
+
+1. **Revisa un idioma.** NIDO habla varios idiomas y en
+   algunos se equivoca. Si uno de ellos es tu lengua
+   materna, los issues de idiomas de este repo están
+   abiertos para revisores.
+2. **Pruébalo y reporta lo que falle.** Cada reporte se
+   lee, y la mayoría de los arreglos de las últimas
+   versiones empezaron con uno.
+3. **Aporta, si puedes.** Unos pocos dólares al mes
+   cubren la construcción de mapas, los aparatos de
+   prueba y la CI. Los detalles y las opciones están en
+   la [página de apoyo](https://salvorapacks.com/apoyar-a-nido.html).
+   Donar no desbloquea nada, y las donaciones no son
+   deducibles de impuestos. La app es la misma de
+   cualquier forma.
+
 ## Qué hace hoy
 
 - **Conversar con un modelo local grande.** Eliges en un
