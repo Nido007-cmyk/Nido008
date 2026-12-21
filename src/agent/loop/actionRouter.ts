@@ -16,7 +16,7 @@
  */
 
 import { nextOccurrence, type ReminderRepeat } from "../memory/reminderRepeat.js";
-import { evaluateExpression } from "../tools/calc.js";
+import { CalcError, evaluateExpression } from "../tools/calc.js";
 import { classifyPeelingCourtesy } from "./courtesy.js";
 
 /** Resultado de una acción de calculadora. */
@@ -30,6 +30,31 @@ export interface CalcAction {
    * La división entre cero no tiene resultado; la respuesta lo dice.
    */
   divisionByZero?: boolean;
+  /**
+   * I-12: «cuánto es 10^1000» no tiene respuesta numérica que
+   * mostrar (el resultado no es finito): la vía rápida caía al
+   * modelo en vez de decirlo. La respuesta lo dice: demasiado
+   * grande.
+   */
+  tooLarge?: boolean;
+  /**
+   * ROMPER F2-5 (2026-12-21): «cuánto es (-8)^(1/3)» daba NaN y se
+   * etiquetaba tooLarge («demasiado grande») sin serlo: la cuenta
+   * no tiene resultado real y la respuesta lo dice así.
+   */
+  noRealResult?: boolean;
+}
+
+/**
+ * ROMPER F2-6: nota de cambio de horario. «gap»: la hora pedida no
+ * existe ese día (salto de primavera) y el aviso nace a la hora real
+ * resultante («actual»). «overlap»: la hora se repite (solape de
+ * otoño) y se toma la primera ocurrencia. Horas en formato H:MM.
+ */
+export interface DstNote {
+  kind: "gap" | "overlap";
+  requested: string;
+  actual: string;
 }
 
 /**
@@ -121,6 +146,11 @@ function normalizeCalcText(text: string): string | null {
   // teléfono, sumar o restar un porcentaje a una cantidad es sobre esa
   // cantidad: 100 − 30% = 70; 200 + 15% = 230. Solo la forma entera
   // «A ± B%»; «15% de 200» y el resto no cambian.
+  // ROMPER F2-7 (2026-12-21): «100 menos 30 por ciento» sin «de» no
+  // estaba cubierto y caía al modelo. La forma entera «A ± B por
+  // ciento» al final se escribe como «A ± B%» y la resuelve la
+  // misma regla de porcentaje sobre la base de abajo.
+  t = t.replace(/(\d+(?:\.\d+)?)\s*(?:por\s*ciento|por\s*cento|percent)\s*$/i, "$1%");
   const pct = /^\s*(\d+(?:\.\d+)?)\s*([+-])\s*(\d+(?:\.\d+)?)\s*%\s*$/.exec(t);
   if (pct) return `(${pct[1]})*(1${pct[2]}(${pct[3]})/100)`;
   return t;
@@ -152,7 +182,10 @@ export function extractCalcAction(userText: string): CalcAction | null {
     if (/\d{1,2}\/\d{1,2}\/\d{2,4}/.test(trimmed)) return null;
   }
 
-  const raw = (m ? m[1] : loose ? loose[1] : trimmed).trim();
+  const raw = (m ? m[1] : loose ? loose[1] : trimmed)
+    .trim()
+    // X-12: «80 menos el 25%», «100 más el 10%», «80 menos o 25%».
+    .replace(/(?<!\p{L})(menos|m[áa]s|mais|minus|plus)\s+(?:el|un|o|um|the|a)\s+(?=\d)/giu, "$1 ");
   // «Teléfono es 555-1234» no es una resta.
   if (loose && !m && /^\d+(?:\s*-\s*\d+)+$/.test(raw)) return null;
   // 0.1.37 (auditoría): «hoy es 14/10», «today is 10/14» son fechas, no divisiones.
@@ -223,6 +256,18 @@ export function extractCalcAction(userText: string): CalcAction | null {
     if (e instanceof Error && /divisi[oó]n entre cero/.test(e.message)) {
       return { expression: shown, result: NaN, divisionByZero: true };
     }
+    // ROMPER F2-5: el NaN («(-8)^(1/3)») no es «demasiado grande»:
+    // no tiene resultado real y se dice así, no se cae al modelo.
+    if (e instanceof CalcError && (e as CalcError & { code?: string }).code === "noRealResult") {
+      return { expression: shown, result: NaN, noRealResult: true };
+    }
+    // I-12: el resultado no finito («10^1000») se dice, no se cae
+    // al modelo: demasiado grande para mostrarlo. Se reconoce
+    // por el código del error (I-11) y, mientras esa PR no
+    // aterrice, por su mensaje de siempre.
+    if (e instanceof CalcError && ((e as CalcError & { code?: string }).code === "nonFinite" || e.message === "resultado no finito")) {
+      return { expression: shown, result: NaN, tooLarge: true };
+    }
     return null;
   }
 }
@@ -255,6 +300,12 @@ export interface ReminderAction {
    * diaria/semanal y completeReminder avanza a la siguiente.
    */
   repeat?: ReminderRepeat;
+  /**
+   * ROMPER F2-6 (2026-12-21): la hora pedida cae en el hueco o en el
+   * solape del cambio de horario (DST): el aviso se crea con la hora
+   * real y el caller DEBE avisar con esta nota.
+   */
+  dstNote?: DstNote;
 }
 
 const RECURRENCE_RE =
@@ -523,6 +574,29 @@ function hasNearMissWordClock(text: string): boolean {
   return false;
 }
 
+/**
+ * ROMPER F2-1 (2026-12-21, ALTO): la fecha numérica que readNumericDate
+ * descarta por ambigüedad de fracción («el 03/04») NO es fecha para el
+ * juez (doctrina de dates.ts, que no se toca), pero en la capa de
+ * ÓRDENES la frase no es una fracción de cocina: trae una hora, y el
+ * respaldo de «hora sola» de parseReminderDateTime creaba el evento
+ * MAÑANA con el título mutilado («dentista el 03/») y sin avisar. Si
+ * la forma descartada por fracción viene con hora, la orden se
+ * bloquea con el mismo aviso que la ambigua con año: no se crea nada
+ * en silencio. Sin hora no hay respaldo que la convierta en otra
+ * fecha y la fracción sigue siendo fracción.
+ */
+const FRACTION_TIME_RE =
+  /(?:a\s+las|a\s+la|at|às|à)\s+\d{1,2}(?::\d{2})?\b|\d{1,2}:\d{2}|mediod[ií]a|medianoche|noon|midnight|meio-dia|meia-noite/iu;
+function hasDiscardedFractionDateWithTime(text: string): boolean {
+  const m = NUMERIC_DATE_RE.exec(text);
+  if (!m || m[3]) return false;
+  const a = parseInt(m[1], 10);
+  const b = parseInt(m[2], 10);
+  if (!(a >= 1 && a <= 12 && b <= 12 && a < b && FRACTION_DENOMINATORS.has(b))) return false;
+  return FRACTION_TIME_RE.test(text) || parseWordClock(text) !== null;
+}
+
 /** ¿Trae el texto una hora o una fecha explícita que no existe? */
 export function hasImpossibleWhen(text: string): boolean {
   // 0.1.99 (A-C1): la fecha numérica que no se puede fijar (ambigua)
@@ -532,6 +606,9 @@ export function hasImpossibleWhen(text: string): boolean {
   // cocina no es fecha y no se marca (readNumericDate la da null).
   const numReading = readNumericDate(text);
   if (numReading && (numReading.ambiguous || numReading.impossible)) return true;
+  // ROMPER F2-1: la descartada por fracción CON hora tampoco se crea:
+  // el respaldo de hora sola la convertía en un evento para mañana.
+  if (hasDiscardedFractionDateWithTime(text)) return true;
   // 0.1.99 (T-28, H-Z4-5): la casi-gemela de dictado tras el marco
   // de reloj tampoco se lee: aviso, nunca las 09:00 en silencio.
   if (hasNearMissWordClock(text)) return true;
@@ -721,14 +798,53 @@ export function extractReminderAction(userText: string, now: Date = new Date()):
   return classifyPeelingCourtesy(userText, (t) => extractReminderActionCore(t, now));
 }
 
-function extractReminderActionCore(userText: string, now: Date): ReminderAction | null {
+/** ROMPER F2-6: recoge la nota DST del resultado parseado, si la hay. */
+function withDstNote(action: ReminderAction | null): ReminderAction | null {
+  if (action?.dueAt) {
+    const note = takeDstNote(action.dueAt);
+    if (note) action.dstNote = note;
+  }
+  return action;
+}
+
+/**
+ * X-12 (2026-12-21): formas corrientes que no llegaban al extractor.
+ * «alarma a las 6» sin verbo, «acuérdame de…», «não me deixe esquecer
+ * de…» y «tengo que pagar la renta mañana, recuérdamelo a las 9» se
+ * reescriben a la forma que el extractor ya entiende. X-09: «14h30» es
+ * una hora con minutos; se leía «14» y el aviso sonaba media hora antes.
+ */
+export function normalizeReminderForms(text: string): string {
+  return text
+    .replace(/(?<![\p{L}\d])(\d{1,2})\s?h\s?(\d{2})(?!\d)/giu, "$1:$2")
+    .replace(/^\s*(?:una\s+)?alarma\s+(?=(?:a|para)\s+las?\s)/iu, "ponme una alarma ")
+    .replace(/^\s*(?:an?\s+)?alarm\s+(?=(?:at|for)\s)/iu, "set an alarm ")
+    .replace(/^\s*(?:um\s+)?alarme\s+(?=(?:[àa]s?|para)\s)/iu, "coloca um alarme ")
+    .replace(/(?<!\p{L})acu[ée]rdame(?=\s+(?:de\s+)?\p{L})/iu, "recuérdame")
+    .replace(/(?<!\p{L})n[ãa]o\s+me\s+deix[ea]\s+esquecer(?=\s+(?:de|que)\s)/iu, "me lembre")
+    .replace(
+      /^\s*(?:tengo\s+que|hay\s+que|debo)\s+(.{3,160}?)\s*[,;.]\s*(?:y\s+)?recu[ée]rdamelo(?:\s+(.{1,60}))?\s*$/iu,
+      (_m, task: string, when?: string) => `recuérdame ${task}${when ? ` ${when}` : ""}`,
+    )
+    .replace(
+      /^\s*(?:i\s+have\s+to|i\s+need\s+to|i\s+must)\s+(.{3,160}?)\s*[,;.]\s*(?:and\s+|so\s+)?remind\s+me(?:\s+(?:about|of)\s+it)?(?:\s+(.{1,60}))?\s*$/iu,
+      (_m, task: string, when?: string) => `remind me to ${task}${when ? ` ${when}` : ""}`,
+    )
+    .replace(
+      /^\s*(?:tenho\s+que|tenho\s+de|preciso)\s+(.{3,160}?)\s*[,;.]\s*(?:e\s+)?me\s+lembr[ae](?:\s+disso)?(?:\s+(.{1,60}))?\s*$/iu,
+      (_m, task: string, when?: string) => `me lembre de ${task}${when ? ` ${when}` : ""}`,
+    );
+}
+
+function extractReminderActionCore(rawText: string, now: Date): ReminderAction | null {
+  const userText = normalizeReminderForms(rawText);
   lastMissingText = null;
   lastInvalidWhen = false;
   // 0.1.37: un intervalo no soportado manda: una sola vez y aviso honesto,
   // aunque la frase traiga también «todos los días» o «cada lunes».
-  if (hasUnsupportedInterval(userText)) return extractReminderCore(userText, now);
+  if (hasUnsupportedInterval(userText)) return withDstNote(extractReminderCore(userText, now));
   const spec = detectReminderRepeat(userText.trim());
-  if (!spec) return extractReminderCore(userText, now);
+  if (!spec) return withDstNote(extractReminderCore(userText, now));
   const res = extractReminderCore(spec.cleaned, now);
   if (!res) return null;
   // Hora: la que dijo el usuario o la por defecto del ritmo. «cada noche a
@@ -899,6 +1015,10 @@ function extractReminderCore(userText: string, now: Date = new Date()): Reminder
   // «traduce al inglés: recuérdame comprar pan», «una canción que se llame
   // recuérdame siempre» o «how do I say remind me to…» no crean nada.
   if (!isOrderLead(trimmed.slice(0, m.index))) return null;
+  // X-08 (2026-12-21): «não me lembre de comprar leite» pide lo
+  // contrario. «não» suelto pasaba por muletilla y el aviso se creaba.
+  // Con coma («não, me lembra amanhã») sí es una corrección.
+  if (/(?<!\p{L})n[ãa]o\s*$/iu.test(trimmed.slice(0, m.index)) && /^(?:me\s+|(?:voc[eê]\s+)?(?:pode|podes|poderia)\s)/i.test(m[1])) return null;
   // «avísame si llueve», «let me know if…», «me avisa se chover»: NIDO no
   // puede comprobar condiciones; no es un recordatorio.
   if (/^(?:si|if|se)\s+\S/i.test(m[2].trim())) return null;
@@ -918,7 +1038,11 @@ function extractReminderCore(userText: string, now: Date = new Date()): Reminder
   // explícita, se añade la de la mañana según el idioma del verbo.
   // 0.1.35: una ALARMA sin parte del día también es de mañana (como el
   // despertador): «set an alarm for 7» a las 20:00 son las 7:00, no las 19:00.
-  const isWakeVerb = /despi|despert|wake|acord|alarm/i.test(m[1]);
+  // X-10 (2026-12-21): en «ponme una alarma…» el verbo capturado es solo
+  // «ponme» (la palabra va en una mirada adelante) y la alarma de las 7
+  // caía a las 19:00; en inglés y portugués era de mañana.
+  const isAlarmNoun = /^\S+\s+una?\s+alarma(?!\p{L})/iu.test(trimmed.slice(m.index));
+  const isWakeVerb = isAlarmNoun || /despi|despert|wake|acord|alarm/i.test(m[1]);
   // «set an alarm for 7» / «coloca um alarme para 7»: hora suelta → «at 7».
   // Pruebas adversarias del 2026-11-03: «coloca um alarme para as 7» deja
   // «as 7» (el «para» lo consume el verbo) y quedaba sin hora.
@@ -1095,8 +1219,11 @@ const NIGHT_RE = /(?:noche|night|noite)/i;
 // La preposición que acompaña al mediodía y a la medianoche sale con
 // ella en las tres lenguas: antes solo «a», y «remind me at noon to
 // eat» dejaba el título «at to eat» y «ao meio-dia», «ao de almoçar».
-const NOON_RE = /(?<![\p{L}])(?:(?:a|al|at|ao|à|pelo|por)\s+(?:(?:el|the|o)\s+)?)?(?:mediod[ií]a|noon|meio-dia|meio\s+dia)(?![\p{L}])/giu;
-const MIDNIGHT_RE = /(?<![\p{L}])(?:(?:a|al|at|à|pela|por)\s+(?:(?:la|the|a)\s+)?)?(?:medianoche|midnight|meia-noite|meia\s+noite)(?![\p{L}])/giu;
+// ROMPER F2-7 (2026-12-21): «del» entra en las preposiciones de
+// ambas: «a las 12 del mediodía» dejaba el resto «del» dentro del
+// título del recordatorio.
+const NOON_RE = /(?<![\p{L}])(?:(?:a|al|del|at|ao|à|pelo|por)\s+(?:(?:el|the|o)\s+)?)?(?:mediod[ií]a|noon|meio-dia|meio\s+dia)(?![\p{L}])/giu;
+const MIDNIGHT_RE = /(?<![\p{L}])(?:(?:a|al|del|at|à|pela|por)\s+(?:(?:la|the|a)\s+)?)?(?:medianoche|midnight|meia-noite|meia\s+noite)(?![\p{L}])/giu;
 
 /** «el viernes 10», «friday 10», «sexta 10»: día de la semana con un número detrás que no es hora escrita ni fecha con mes. */
 const WEEKDAY_NUMBER_RE =
@@ -1136,7 +1263,7 @@ export function stripDateWords(input: string): string {
   // («el 25/12 comprar pan» → «comprar pan», no «/12 comprar pan»).
   // Solo sale la que readNumericDate fija: la fracción de cocina y
   // la ambigua (que no creó nada) se quedan como texto del usuario.
-  const noNumeric = input.replace(
+  const noNumeric = input.replace(/(?<![\p{L}\d])(\d{1,2})\s?h\s?(\d{2})(?!\d)/giu, "$1:$2").replace(
     /(?:(?<![\p{L}])(?:el|on|no|em)\s+)?(?<![\d/])\d{1,2}\/\d{1,2}(?:\/\d{2,4})?(?![\d/])/giu,
     (match) => {
       const r = readNumericDate(match);
@@ -1346,7 +1473,13 @@ let lastTimerRange: "zero" | "tooLong" | null = null;
 
 /** «10 minutos», «1 hora y 30 minutos», «half an hour», «meia hora». */
 function parseTimerDuration(raw: string): number | null {
-  const t = raw.trim().toLowerCase().replace(/,/g, " ");
+  // ROMPER F2-2 (2026-12-21): la coma entre dígitos seguida de 1-2
+  // decimales es la coma decimal española («1,5 horas» = 90 min), no
+  // un separador: se normaliza a punto ANTES de partir en tokens.
+  // Antes «1,5» se partía en dos tokens y la orden caía al modelo, y
+  // «0,5 minutos» se reportaba como duración «cero». La coma de
+  // miles («1,000») no se toca: sigue sin leerse como decimal.
+  const t = raw.trim().toLowerCase().replace(/(\d),(\d{1,2})(?!\d)/g, "$1.$2").replace(/,/g, " ");
   if (!t) return null;
   // Se recorre por componentes número+unidad; «y/and/e» son conectores.
   let total = 0;
@@ -1445,9 +1578,9 @@ const TIMER_FORMS: Array<{ re: RegExp }> = [
   // PT: «coloca um temporizador de 10 minutos (para a massa)»
   // 0.1.133 (hallazgo 7): «em» entra junto a «de» y «para»
   // («coloca o temporizador em 3 minutos» daba null).
-  { re: /^(?:coloca|inicia|come[çc]a|ativa|p[õo]e|ponha|liga)\s+(?:(?:um|o)\s+)?(?:temporizador|cron[ôo]metro|timer)\s+(?:(?:de|para|em|por)\s+)?(.+?)(?:\s+(?:para|de)\s+(.+))?$/i },
+  { re: /^(?:coloca|inicia|come[çc]a|ativa|p[õo]e|ponha|liga|bota|bote|marca|marque)\s+(?:(?:um|o)\s+)?(?:temporizador|cron[ôo]metro|timer)\s+(?:(?:de|para|em|por)\s+)?(.+?)(?:\s+(?:para|de)\s+(.+))?$/i },
   // 0.1.42 (barrido): «cuenta 3 minutos», «cronometra 5 minutos».
-  { re: /^(?:cuenta|cronometra|count|conta)\s+(\d+\s*(?:segundos?|seconds?|minutos?|minutes?|min|horas?|hours?))(?:\s+(?:para|de|for)\s+(.+))?$/i },
+  { re: /^(?:cuenta(?:\s+(?:atr[aá]s|regresiva)(?:\s+de)?)?|cronometra|count(?:\s+down)?(?:\s+from)?|conta(?:gem\s+regressiva(?:\s+de)?)?)\s+(\d+\s*(?:segundos?|seconds?|minutos?|minutes?|min|horas?|hours?))(?:\s+(?:para|de|for)\s+(.+))?$/i },
   { re: /^(?:temporizador|cron[ôo]metro)\s+(?:(?:de|por)\s+)?(.+?)(?:\s+(?:para|de)\s+(.+))?$/i },
 ];
 
@@ -1627,7 +1760,7 @@ interface ClockContext extends ClockReading {
  * Devuelve false si la hora escrita no existe (25:00, 10:75): el
  * llamante no crea nada (el aviso lo levanta hasImpossibleWhen).
  */
-function applyClock(targetDate: Date, ctx: ClockContext): boolean {
+function applyClock(targetDate: Date, ctx: ClockContext, out?: { requested?: { h: number; mi: number } }): boolean {
   const { timeMatch, wordClock, digitFraction, noon, midnight, period, full } = ctx;
   if (timeMatch) {
     let hour = parseInt(timeMatch[1], 10);
@@ -1651,6 +1784,9 @@ function applyClock(targetDate: Date, ctx: ClockContext): boolean {
     // Sin am/pm: asumir hora razonable (de 1 a 7, probablemente PM). "a las
     // 0" es medianoche, no mediodía.
     if (!ampm && hour >= 1 && hour < 8) hour += 12;
+    // ROMPER F2-6: la hora que se INTENTA fijar, para la verificación
+    // de ida y vuelta contra la zona (hueco/solape de DST).
+    if (out) out.requested = { h: hour, mi: minute };
     targetDate.setHours(hour, minute, 0, 0);
   } else if (wordClock) {
     // 0.1.99 (A-M3): la hora en letra pasa por la MISMA lectura que la
@@ -1663,6 +1799,7 @@ function applyClock(targetDate: Date, ctx: ClockContext): boolean {
     else if (ampm === "pm" && hour < 12) hour += 12;
     if (ampm === "am" && hour === 12) hour = 0;
     if (!ampm && hour >= 1 && hour < 8) hour += 12;
+    if (out) out.requested = { h: hour, mi: wordClock.minute };
     targetDate.setHours(hour, wordClock.minute, 0, 0);
   } else if (noon) {
     targetDate.setHours(12, 0, 0, 0);
@@ -1681,13 +1818,55 @@ function applyClock(targetDate: Date, ctx: ClockContext): boolean {
 }
 
 /**
+ * ROMPER F2-6 (2026-12-21): notas de cambio de horario por resultado.
+ * parseReminderDateTime registra aquí la nota del instante que
+ * devuelve (cuando la hora pedida cae en el hueco o el solape de DST)
+ * y quien crea el aviso o el evento la recoge con takeDstNote. El
+ * mapa se acota solo: las lecturas especulativas que nadie recoge se
+ * purgan al crecer.
+ */
+const dstNoteByResult = new Map<string, DstNote>();
+
+export function takeDstNote(iso: string): DstNote | null {
+  const note = dstNoteByResult.get(iso) ?? null;
+  if (note) dstNoteByResult.delete(iso);
+  if (dstNoteByResult.size > 100) dstNoteByResult.clear();
+  return note;
+}
+
+function fmtWallTime(h: number, mi: number): string {
+  return `${h}:${String(mi).padStart(2, "0")}`;
+}
+
+/** ¿La hora de pared de `d` ocurre dos veces en su zona (solape)? */
+function isAmbiguousWallTime(d: Date): boolean {
+  for (const delta of [1800_000, 3600_000, 5400_000, 7200_000]) {
+    for (const sign of [1, -1]) {
+      const other = new Date(d.getTime() + sign * delta);
+      if (
+        other.getTimezoneOffset() !== d.getTimezoneOffset() &&
+        other.getFullYear() === d.getFullYear() &&
+        other.getMonth() === d.getMonth() &&
+        other.getDate() === d.getDate() &&
+        other.getHours() === d.getHours() &&
+        other.getMinutes() === d.getMinutes()
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * Parsea fecha/hora de un texto de recordatorio.
  * Soporta: días de semana (es/en), hoy/mañana, horas, tiempos relativos
  * ("en 2 minutos", "in 1 hour") y hora suelta ("a las 6:02" → hoy).
  * Devuelve ISO string o null si no hay fecha clara.
  */
 export function parseReminderDateTime(text: string, now: Date = new Date()): string | null {
-  const full = text.toLowerCase();
+  // X-09: «14h30» → «14:30», también para el calendario.
+  const full = text.toLowerCase().replace(/(?<![\p{L}\d])(\d{1,2})\s?h\s?(\d{2})(?!\d)/gu, "$1:$2");
   const period = dayPeriod(full);
   const noon = new RegExp(NOON_RE.source, "iu").test(full);
   const midnight = new RegExp(MIDNIGHT_RE.source, "iu").test(full);
@@ -1957,7 +2136,32 @@ export function parseReminderDateTime(text: string, now: Date = new Date()): str
   if (!targetDate) return null;
 
   // Hora: "a las 10", "at 10am", "a las 10:30", «a las cinco»…
-  if (!applyClock(targetDate, { ...clock, noon, midnight, period, full })) return null;
+  const clockOut: { requested?: { h: number; mi: number } } = {};
+  if (!applyClock(targetDate, { ...clock, noon, midnight, period, full }, clockOut)) return null;
+
+  // ROMPER F2-6: verificación de ida y vuelta en la zona. Hasta aquí
+  // solo se validaban los RANGOS: la hora inexistente del hueco de
+  // primavera (02:30 del día del salto en America/New_York) nacía
+  // desplazada a las 03:30 EN SILENCIO, y la del solape de otoño
+  // elegía una de las dos sin decirlo. Ahora: si la hora resultante
+  // no es la pedida, es el hueco y la nota lleva la hora real; si es
+  // la pedida pero ocurre dos veces, es el solape y la nota avisa de
+  // la elección (la primera). La nota solo se asienta si el resultado
+  // final conserva ese día y esa hora (los rollovers de abajo mueven
+  // el aviso a otra fecha y la nota ya no describiría lo creado).
+  let dstCandidate: { note: DstNote; y: number; mo: number; d: number } | null = null;
+  if (clockOut.requested) {
+    const { h, mi } = clockOut.requested;
+    const y = targetDate.getFullYear(), mo = targetDate.getMonth(), d = targetDate.getDate();
+    if (targetDate.getHours() !== h || targetDate.getMinutes() !== mi) {
+      dstCandidate = {
+        note: { kind: "gap", requested: fmtWallTime(h, mi), actual: fmtWallTime(targetDate.getHours(), targetDate.getMinutes()) },
+        y, mo, d,
+      };
+    } else if (isAmbiguousWallTime(targetDate)) {
+      dstCandidate = { note: { kind: "overlap", requested: fmtWallTime(h, mi), actual: fmtWallTime(h, mi) }, y, mo, d };
+    }
+  }
 
   // F6 (auditoría 2026-10-10): "hoy a las 8" dicho por la tarde. Sin am/pm
   // la hora se leía como 8:00, ya pasada, y el rollover de abajo la movía a
@@ -2006,6 +2210,18 @@ export function parseReminderDateTime(text: string, now: Date = new Date()): str
     } else {
       targetDate.setDate(targetDate.getDate() + 1);
     }
+  }
+
+  // ROMPER F2-6: la nota se registra solo si el resultado final es
+  // el mismo día y la misma hora real que se verificaron arriba.
+  if (
+    dstCandidate &&
+    targetDate.getFullYear() === dstCandidate.y &&
+    targetDate.getMonth() === dstCandidate.mo &&
+    targetDate.getDate() === dstCandidate.d &&
+    fmtWallTime(targetDate.getHours(), targetDate.getMinutes()) === dstCandidate.note.actual
+  ) {
+    dstNoteByResult.set(targetDate.toISOString(), dstCandidate.note);
   }
 
   return targetDate.toISOString();
