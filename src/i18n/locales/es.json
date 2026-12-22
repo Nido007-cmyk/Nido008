@@ -1894,7 +1894,9 @@
     "reported": "Denuncia guardada. Revisa el borrador en tu correo.",
     "reportedAlready": "Ya denunciaste a {{name}} en este equipo.",
     "reportFailed": "No se pudo guardar la denuncia. Inténtalo de nuevo.",
-    "reportNoMail": "No hay app de correo. Escribe a arsrs91@gmail.com para denunciarlo."
+    "reportNoMail": "No hay app de correo. Escribe a arsrs91@gmail.com para denunciarlo.",
+    "v5Missing": "Esta conexión no usa la clave por mensaje ni la protección cuántica, aunque este contacto las tiene. Tus mensajes esperan aquí sin enviarse y NIDO vuelve a intentarlo. Si sigue igual, puede que alguien la esté bloqueando: hablad en persona.",
+    "chainMissing": "NIDO guarda una clave de cada conexión para reconocer a {{name}} en la siguiente, y esta vez no coincidió. Es normal si reinstaló NIDO, restauró una copia o borró tu contacto. Si no hizo nada de eso, no escribas nada delicado hasta comprobarlo en persona."
   },
   "p2p": {
     "serviceTitle": "Mensajes NIDO",

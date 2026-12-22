@@ -39,6 +39,8 @@ function fakeMessenger() {
     disconnectPeer: vi.fn(async () => undefined),
     contacts: vi.fn(async () => contacts),
     contactFingerprint: vi.fn(() => "AAAA-BBBB"),
+    sessionV5Warning: vi.fn(async () => false),
+    chainAlert: vi.fn(async () => false),
     ensureIdentity: vi.fn(async () => ({ fingerprint: "MIA-HUELLA" })),
     myPairingCode: vi.fn(async () => "NIDO1:codigo"),
     pairWith: vi.fn(async (): Promise<unknown> => ({ pkHex: PK_B, name: "Beto" })),
@@ -213,7 +215,7 @@ describe("nidoMessaging · canales", () => {
     expect(st.linking).toBe(true);
     expect(st.identity).toEqual({ code: "NIDO1:codigo", fingerprint: "MIA-HUELLA" });
     expect(st.contacts).toEqual([
-      { pkHex: PK_A, name: "Ana", verified: false, blocked: false, fingerprint: "AAAA-BBBB", online: false, reported: false },
+      { pkHex: PK_A, name: "Ana", verified: false, blocked: false, fingerprint: "AAAA-BBBB", online: false, reported: false, warning: null },
     ]);
   });
 });
