@@ -4,6 +4,44 @@ All notable changes to NIDO PC are recorded here. Versions are
 early alphas while the app matures; each one promises fewer
 failures than the one before it.
 
+## 0.1.12-alpha (2026-12-21)
+
+- **A paired contact can no longer fill your disk.** The storage
+  limit counted only the text of chat messages. Task requests,
+  oversized message ids and empty messages went around it.
+- **Blocked means blocked.** A blocked contact could still reach
+  you with proposals, pack offers, timer changes and carried
+  messages. All of those doors are closed now.
+- **Nobody on your network can switch off the quantum
+  protection.** Dropping a single message made a conversation
+  continue without ML-KEM after five seconds. Now nothing with
+  content is sent that way: your messages wait, NIDO connects
+  again, and the NIDO panel says why.
+- **Each connection now vouches for the next one.** Every
+  protected connection leaves a secret key on both devices, and
+  the next one checks it. Someone who one day breaks today's
+  signatures could sign as your contact, but would not have that
+  key, and NIDO would tell you. It does not cover the first
+  connection with a contact.
+- **Crisis help, the same as the phone.** It understands more
+  everyday ways of saying it in Spanish, English and Portuguese,
+  and gives the crisis line for your region. Symptoms near a lit
+  stove or heater get the carbon monoxide warning.
+- **A copied guide with one piece changed is not served.** Above
+  for below, before for after, adults for children: NIDO now
+  shows the guide's own sentence.
+- **Backups that survive a power cut.** A cut while restoring
+  could lose the last changes or leave the app unable to open.
+  Backups over 2 GB, which could be made but not restored, now
+  work, and a lack of space is said before anything is touched.
+- **What it says is what it did.** NIDO no longer claims it saved
+  a reminder it did not save. "At 8 and at 20" and "Mondays and
+  Wednesdays" create exactly those reminders.
+- **Ask NIDO how to use NIDO.** "How do I make a backup?" is
+  answered by the built-in guide, which you can now search.
+- **A text that froze the app** (a polite phrase repeated many
+  times before a reminder) no longer does.
+
 ## 0.1.11-alpha (2026-12-20)
 
 - **A key change that stops halfway now undoes itself.** When
