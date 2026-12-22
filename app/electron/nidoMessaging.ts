@@ -122,8 +122,12 @@ export interface NidoContactDto {
   /**
    * v5: el contacto tiene clave por mensaje y ML-KEM, pero esta conexión no la
    * usa; los mensajes esperan. chain: no reconoció la clave de la anterior.
+   * pqFailed: no probó la clave poscuántica de su QR y se cortó. pqWaiting: su
+   * QR la trae, pero él la tiene apagada; los mensajes esperan.
    */
-  warning: "v5" | "chain" | null;
+  warning: "v5" | "chain" | "pqFailed" | "pqWaiting" | null;
+  /** Esta conexión comprobó la firma poscuántica de la clave de su QR. */
+  pqChecked: boolean;
 }
 
 export interface NidoStateDto {
@@ -266,6 +270,15 @@ export function createNidoMessaging(deps: NidoMessagingDeps) {
       .catch(() => undefined);
   }
 
+  /** Lo más grave primero: una clave del QR que no se pudo probar cortó la conexión. */
+  async function warningFor(m: NidoMessenger, pkHex: string): Promise<NidoContactDto["warning"]> {
+    const pq = m.pqStatus(pkHex);
+    if (pq === "failed") return "pqFailed";
+    if (pq === "waiting") return "pqWaiting";
+    if (await m.sessionV5Warning(pkHex)) return "v5";
+    return (await m.chainAlert(pkHex)) ? "chain" : null;
+  }
+
   async function contactsDto(m: NidoMessenger): Promise<NidoContactDto[]> {
     const rows: P2PContact[] = await m.contacts();
     return Promise.all(
@@ -277,7 +290,8 @@ export function createNidoMessaging(deps: NidoMessagingDeps) {
         fingerprint: m.contactFingerprint(c),
         online: online.has(c.pkHex.toLowerCase()),
         reported: await deps.peerReported(c.pkHex).catch(() => false),
-        warning: (await m.sessionV5Warning(c.pkHex)) ? "v5" : (await m.chainAlert(c.pkHex)) ? "chain" : null,
+        warning: await warningFor(m, c.pkHex),
+        pqChecked: m.pqStatus(c.pkHex) === "verified",
       })),
     );
   }

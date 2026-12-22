@@ -46,8 +46,11 @@ export interface NidoContactRow {
   /** Ya denunciado en este equipo (PA20). */
   reported?: boolean;
   /** Ver NidoContactDto.warning (app/electron/nidoMessaging.ts). */
-  warning?: "v5" | "chain" | null;
+  warning?: "v5" | "chain" | "pqFailed" | "pqWaiting" | null;
+  pqChecked?: boolean;
 }
+
+const WARNING_TEXT = { v5: "v5Missing", chain: "chainMissing", pqFailed: "pqFailed", pqWaiting: "pqWaiting" } as const;
 
 export interface NidoPanelState {
   ok: boolean;
@@ -385,9 +388,10 @@ export function NidoPanel({ strings, bridge }: { strings: Strings; bridge: NidoP
             {current.online ? N("online") : N("offlineQueued")}
             {current.verified ? N("verifiedSuffix") : N("unverifiedSuffix")}
             {current.blocked ? N("blockedSuffix") : ""}
+            {current.online && current.pqChecked ? ` · ${N("pqActive")}` : ""}
           </p>
-          {current.warning === "chain" || (current.warning === "v5" && current.online) ? (
-            <p role="status">{fill(N(current.warning === "chain" ? "chainMissing" : "v5Missing"), { name: current.name })}</p>
+          {current.warning && (current.warning !== "v5" || current.online) ? (
+            <p role="status">{fill(N(WARNING_TEXT[current.warning]), { name: current.name })}</p>
           ) : null}
           <div aria-live="polite">
             {messages.length === 0 ? (
