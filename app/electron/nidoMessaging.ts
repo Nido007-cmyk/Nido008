@@ -119,6 +119,11 @@ export interface NidoContactDto {
   online: boolean;
   /** Ya denunciado en este equipo (PA20). */
   reported: boolean;
+  /**
+   * v5: el contacto tiene clave por mensaje y ML-KEM, pero esta conexión no la
+   * usa; los mensajes esperan. chain: no reconoció la clave de la anterior.
+   */
+  warning: "v5" | "chain" | null;
 }
 
 export interface NidoStateDto {
@@ -272,6 +277,7 @@ export function createNidoMessaging(deps: NidoMessagingDeps) {
         fingerprint: m.contactFingerprint(c),
         online: online.has(c.pkHex.toLowerCase()),
         reported: await deps.peerReported(c.pkHex).catch(() => false),
+        warning: (await m.sessionV5Warning(c.pkHex)) ? "v5" : (await m.chainAlert(c.pkHex)) ? "chain" : null,
       })),
     );
   }

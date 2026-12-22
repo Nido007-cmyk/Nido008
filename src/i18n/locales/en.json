@@ -1894,7 +1894,9 @@
     "reported": "Report saved. Review the draft in your email app.",
     "reportedAlready": "You already reported {{name}} on this computer.",
     "reportFailed": "The report could not be saved. Try again.",
-    "reportNoMail": "No email app found. Write to arsrs91@gmail.com to report it."
+    "reportNoMail": "No email app found. Write to arsrs91@gmail.com to report it.",
+    "v5Missing": "This connection is not using per-message keys or quantum protection, although this contact has them. Your messages wait here unsent and NIDO keeps trying. If it stays like this, someone may be blocking it: talk in person.",
+    "chainMissing": "NIDO keeps a key from each connection to recognize {{name}} in the next one, and this time it did not match. That is normal if they reinstalled NIDO, restored a backup or deleted your contact. If they did none of that, do not write anything sensitive until you check in person."
   },
   "p2p": {
     "serviceTitle": "NIDO messages",
