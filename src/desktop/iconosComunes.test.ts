@@ -31,7 +31,7 @@ const markupOf = (name: string): string | undefined => {
 };
 
 /** La misma huella está en src/ui/components/icons/__tests__/iconosComunes.test.ts de NIDO para Android. */
-const HUELLA_ICONOS = "8bf128d757079ffb659c4595f723c28f12bf82512ad67fc3da4f06d13e58455a";
+const HUELLA_ICONOS = "5a96c0347f80375a58bac5e8aab4471f850faa836840ee4a9cb5acc0e7a00fe1";
 
 describe("UI común · glifos v2", () => {
   it("el JSON de iconos es el fichero común", () => {
@@ -64,5 +64,12 @@ describe("UI común · glifos v2", () => {
   it("cada tono del asistente usa un icono del registro", () => {
     const names = new Set([...registry.matchAll(/^  "([^"]+)": "/gm)].map((m) => m[1]));
     for (const p of PERSONALITIES) expect(names.has(p.icon), p.id).toBe(true);
+  });
+
+  it("en Emergencia, cada tema lleva su icono (como en el teléfono)", () => {
+    const view = readFileSync(new URL("../../app/src/App/EmergencyView.tsx", import.meta.url), "utf8");
+    const used = [...view.matchAll(/\{ label: P\("emergencyTopic[^}]*icon: "([^"]+)"/g)].map((m) => m[1]);
+    expect(used.length).toBe(7);
+    expect(new Set(used).size, used.join(", ")).toBe(used.length);
   });
 });

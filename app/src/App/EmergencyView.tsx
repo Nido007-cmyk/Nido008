@@ -97,9 +97,9 @@ export function EmergencyView({
     { label: P("emergencyTopicSelfHarm"), query: P("emergencyQuerySelfHarm"), icon: "user", urgent: false },
     { label: P("emergencyTopicCo"), query: P("emergencyQueryCo"), icon: "warning", urgent: true },
     { label: P("emergencyTopicRcp"), query: P("emergencyQueryRcp"), guideKey: "esencial-rcp-adultos", icon: "heart-pulse", urgent: true },
-    { label: P("emergencyTopicChoking"), query: P("emergencyQueryChoking"), guideKey: "esencial-atragantamiento", icon: "warning", urgent: true },
-    { label: P("emergencyTopicBleeding"), query: P("emergencyQueryBleeding"), guideKey: "esencial-hemorragias-graves", icon: "warning", urgent: true },
-    { label: P("emergencyTopicBurns"), query: P("emergencyQueryBurns"), guideKey: "esencial-quemaduras", icon: "warning", urgent: true },
+    { label: P("emergencyTopicChoking"), query: P("emergencyQueryChoking"), guideKey: "esencial-atragantamiento", icon: "choking", urgent: true },
+    { label: P("emergencyTopicBleeding"), query: P("emergencyQueryBleeding"), guideKey: "esencial-hemorragias-graves", icon: "drop", urgent: true },
+    { label: P("emergencyTopicBurns"), query: P("emergencyQueryBurns"), guideKey: "esencial-quemaduras", icon: "flame", urgent: true },
     { label: P("emergencyTopicNumber"), query: P("emergencyQueryNumber"), icon: "phone", urgent: false },
   ];
   const ask = async (query: string, guideKey?: string) => {
