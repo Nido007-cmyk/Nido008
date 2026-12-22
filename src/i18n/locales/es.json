@@ -1896,7 +1896,10 @@
     "reportFailed": "No se pudo guardar la denuncia. Inténtalo de nuevo.",
     "reportNoMail": "No hay app de correo. Escribe a arsrs91@gmail.com para denunciarlo.",
     "v5Missing": "Esta conexión no usa la clave por mensaje ni la protección cuántica, aunque este contacto las tiene. Tus mensajes esperan aquí sin enviarse y NIDO vuelve a intentarlo. Si sigue igual, puede que alguien la esté bloqueando: hablad en persona.",
-    "chainMissing": "NIDO guarda una clave de cada conexión para reconocer a {{name}} en la siguiente, y esta vez no coincidió. Es normal si reinstaló NIDO, restauró una copia o borró tu contacto. Si no hizo nada de eso, no escribas nada delicado hasta comprobarlo en persona."
+    "chainMissing": "NIDO guarda una clave de cada conexión para reconocer a {{name}} en la siguiente, y esta vez no coincidió. Es normal si reinstaló NIDO, restauró una copia o borró tu contacto. Si no hizo nada de eso, no escribas nada delicado hasta comprobarlo en persona.",
+    "pqActive": "clave por mensaje · firma poscuántica comprobada",
+    "pqFailed": "La última conexión no pudo probar la clave poscuántica del código QR de {{name}}, así que NIDO la cortó. Por ella no se envió ningún mensaje. Puede que alguien se haga pasar por {{name}}: compruébalo en persona. Si reinstaló NIDO, borra el contacto y vuelvan a escanear sus códigos.",
+    "pqWaiting": "{{name}} tiene apagada la protección poscuántica. Tus mensajes esperan aquí sin enviarse. Pídele que la active en Ajustes o que escanee tu código otra vez."
   },
   "p2p": {
     "serviceTitle": "Mensajes NIDO",

@@ -4,6 +4,16 @@ All notable changes to NIDO PC are recorded here. Versions are
 early alphas while the app matures; each one promises fewer
 failures than the one before it.
 
+## Unreleased
+
+- **The first connection is post-quantum too.** Your pairing code
+  now carries the fingerprint of an ML-DSA-65 key, and every
+  connection has to prove it. Someone who one day breaks today's
+  signatures could not pose as your contact, not even the first
+  time. If the proof does not match, NIDO does not connect and
+  tells you. Contacts you already have keep working; read each
+  other's code again to add it.
+
 ## 0.1.12-alpha (2026-12-21)
 
 - **A paired contact can no longer fill your disk.** The storage

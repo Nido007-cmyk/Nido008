@@ -117,7 +117,8 @@ user's identity, relationships, permissions or memory**.
   calendar).
 - **Crypto agility**: cryptographic versioning from the design stage. Ed25519 /
   X25519 aren't permanent; post-quantum must be addable without
-  rebuilding the system. Never a silent security downgrade.
+  rebuilding the system (NIDO messages already add ML-KEM-768 to
+  each connection and an ML-DSA-65 key to the pairing code). Never a silent security downgrade.
 - **Personal data vault**: MEMORY is the user's private context store
   (view, export, migrate, delete, partially authorize). The
   model gets temporary access; it **never owns the vault**.

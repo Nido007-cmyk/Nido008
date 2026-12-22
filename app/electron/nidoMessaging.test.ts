@@ -41,6 +41,7 @@ function fakeMessenger() {
     contactFingerprint: vi.fn(() => "AAAA-BBBB"),
     sessionV5Warning: vi.fn(async () => false),
     chainAlert: vi.fn(async () => false),
+    pqStatus: vi.fn((_pk: string): "verified" | "failed" | "waiting" | "pinned" | "none" => "none"),
     ensureIdentity: vi.fn(async () => ({ fingerprint: "MIA-HUELLA" })),
     myPairingCode: vi.fn(async () => "NIDO1:codigo"),
     pairWith: vi.fn(async (): Promise<unknown> => ({ pkHex: PK_B, name: "Beto" })),
@@ -215,8 +216,31 @@ describe("nidoMessaging · canales", () => {
     expect(st.linking).toBe(true);
     expect(st.identity).toEqual({ code: "NIDO1:codigo", fingerprint: "MIA-HUELLA" });
     expect(st.contacts).toEqual([
-      { pkHex: PK_A, name: "Ana", verified: false, blocked: false, fingerprint: "AAAA-BBBB", online: false, reported: false, warning: null },
+      { pkHex: PK_A, name: "Ana", verified: false, blocked: false, fingerprint: "AAAA-BBBB", online: false, reported: false, warning: null, pqChecked: false },
     ]);
+  });
+});
+
+describe("nidoMessaging · avisos de un contacto", () => {
+  it("el más grave primero: la clave del QR, la conexión sin v5, la clave de la anterior", async () => {
+    const h = harness();
+    const seen = async () => {
+      const st = (await h.call("nido:p2p-state")) as { contacts: { warning: string | null; pqChecked: boolean }[] };
+      return [st.contacts[0].warning, st.contacts[0].pqChecked];
+    };
+    expect(await seen()).toEqual([null, false]);
+    h.m.chainAlert.mockResolvedValue(true);
+    expect(await seen()).toEqual(["chain", false]);
+    h.m.sessionV5Warning.mockResolvedValue(true);
+    expect(await seen()).toEqual(["v5", false]);
+    h.m.pqStatus.mockReturnValue("waiting");
+    expect(await seen()).toEqual(["pqWaiting", false]);
+    h.m.pqStatus.mockReturnValue("failed");
+    expect(await seen()).toEqual(["pqFailed", false]);
+    h.m.pqStatus.mockReturnValue("verified");
+    h.m.sessionV5Warning.mockResolvedValue(false);
+    h.m.chainAlert.mockResolvedValue(false);
+    expect(await seen()).toEqual([null, true]);
   });
 });
 
