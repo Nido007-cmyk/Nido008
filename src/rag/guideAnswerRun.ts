@@ -9,13 +9,14 @@
  */
 import { retrieve, activeRetrievalProfile } from "./retrieve.js";
 import { readPackSource, resolvePackGuideByKey } from "./packs.js";
+import { guideForStatement, namesChild, withoutGuide } from "./saidGuide.js";
 import { guideTitleOf, parsePackChunkId } from "./packSource.js";
 import { ANSWER_CONTEXT_CHUNKS, buildLexicalQuery, countMatchedTerms, requiredTermMatches } from "./pure.js";
 import { GUIDE_PICK_CHUNKS, buildGuidePickCandidates } from "./guidePickCandidates.js";
 import type { RetrievedChunk } from "./retrieve.types.js";
 import type { GroundingLang, GroundingResult } from "./grounding.js";
 import type { SentenceProvenance } from "./provenance.js";
-import { composeGuideAnswer, isLiteralGuideChunk, pickGuideChunk, pickIsSignDenied, stripShortRequest, wantsShortGuide, type LiteralRouteContext } from "./guideAnswer.js";
+import { composeGuideAnswer, isEssentialsChunk, isLiteralGuideChunk, pickGuideChunk, pickIsSignDenied, stripShortRequest, wantsShortGuide, WITHOUT_GUIDE, type LiteralRouteContext } from "./guideAnswer.js";
 import { verifiedImportedPacks } from "../services/packImporter.js";
 import { isEmergencySituation } from "../routing/emergencyGate.js";
 
@@ -58,6 +59,18 @@ export async function answerFromGuide(
           importedPackNames: new Map([...imported].map(([id, v]) => [id, v.name])),
         }
       : undefined;
+    // Quien dice lo que le pasa a alguien va derecho a su guía (saidGuide.ts).
+    const first = short ? null : guideForStatement(query, true);
+    const answer = first ? await answerFromGuideKey(first, lang) : null;
+    if (answer) return { answer, retrieved };
+    // Una molestia de la que no habla ninguna guía: se dice, y se enseña cuándo no hay que esperar.
+    const none = short ? null : withoutGuide(query);
+    if (none === "health") {
+      const signs = await answerFromGuideKey(namesChild(query) ? "ninos-cuando-ir-a-urgencias" : "esencial-signos-de-alarma", lang, true);
+      if (signs) return { answer: { ...signs, text: `${WITHOUT_GUIDE[lang]}\n\n${signs.text}` }, retrieved };
+    }
+    // Ni se enseña la que más se parece ni se le da al modelo.
+    if (none) return { answer: null, retrieved: retrieved.filter((c) => !isEssentialsChunk(c.chunkId)) };
     // 0.1.87: la elección juzga con la vara del perfil que puntuó de
     // verdad (retrieve la deja leída) y sobre la pregunta tal cual.
     const pickOpts = { profile: activeRetrievalProfile(), query };
@@ -121,7 +134,11 @@ export async function answerFromGuide(
       // sirve su guía; si tampoco elige, null como siempre: el suelo
       // no baja jamás.
       const rescued = await electOnAsked();
-      if (!rescued) return { answer: null, retrieved };
+      if (!rescued) {
+        // Una urgencia dicha en cuatro palabras no destaca en la búsqueda (saidGuide.ts).
+        const said = guideForStatement(query);
+        return { answer: said ? await answerFromGuideKey(said, lang) : null, retrieved };
+      }
       pick = rescued.pick;
       candidates = rescued.candidates;
     }
@@ -216,12 +233,12 @@ export async function answerFromGuide(
  * camino normal, que es la degradación declarada de la pieza.
  * Nunca lanza, como answerFromGuide.
  */
-export async function answerFromGuideKey(guideKey: string, lang: GroundingLang): Promise<GuideAnswer | null> {
+export async function answerFromGuideKey(guideKey: string, lang: GroundingLang, firstPart = false): Promise<GuideAnswer | null> {
   try {
     const resolved = await resolvePackGuideByKey(guideKey, lang);
     if (!resolved) return null;
     return {
-      text: composeGuideAnswer(resolved.doc, lang, { packId: resolved.packId }),
+      text: composeGuideAnswer(resolved.doc, lang, { firstPart, packId: resolved.packId }),
       chunks: resolved.chunks,
     };
   } catch (e) {

@@ -10,6 +10,7 @@
  * expo-sqlite y llama.rn) para que se puedan probar en
  * Node y vitest tal cual, sin un runtime de RN.
  */
+import { foreignHintWords } from "./englishWords.js";
 import type { RetrievedChunk } from "./retrieve.types.js";
 // P2.3: pure context-budget manager (no native deps — safe for this module).
 import {
@@ -267,11 +268,12 @@ function hasPortugueseEnding(text: string, wordCount: number): boolean {
 export function detectLexicalLang(text: string): LexicalLang | null {
   const ws = tokenize(text);
   if (ws.length < 4) return null;
+  const foreign = foreignHintWords(ws);
   let best: LexicalLang | null = null;
   let bestScore = 0;
   let second = 0;
   for (const lang of ["en", "es", "pt"] as LexicalLang[]) {
-    const score = ws.filter((w) => LEXICAL_LANG_HINTS[lang].has(w)).length / ws.length;
+    const score = (lang === "en" ? ws : foreign).filter((w) => LEXICAL_LANG_HINTS[lang].has(w)).length / ws.length;
     if (score > bestScore) {
       second = bestScore;
       bestScore = score;
