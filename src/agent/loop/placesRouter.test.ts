@@ -284,13 +284,11 @@ describe("la herramienta de lugares · compartidos", () => {
       { lang: "es", systemPrompt: "Eres NIDO.", history: [], query: "hay olor a gas muy fuerte en la cocina ahora, ¿y dónde hay una farmacia cerca de Tucson?" },
       d,
     );
-    // Medido sobre la composición real: el olor a gas no es
-    // clase de la tabla fija de matchSafetyAnswer (su null es
-    // la forma de la casa) sino suceso vivo de la puerta, y el
-    // turno cedido lo responde su vía de texto seguro — la
-    // respuesta de seguridad manda y ningún bloque de lugares
-    // se interpone ni acompaña.
-    expect(co.route).toBe("safe-text");
+    // El olor a gas tiene texto fijo propio desde el 2026-12-23 (antes lo
+    // respondía el texto seguro genérico): manda la seguridad y ningún
+    // bloque de lugares se interpone ni acompaña.
+    expect(co.route).toBe("safety");
+    expect(co.text).toContain("salgan todos ya");
     expect(co.text).not.toContain("Datos de OpenStreetMap");
     expect(co.text).not.toContain("Farmacia");
     const numero = await runTurn(

@@ -13,6 +13,15 @@ failures than the one before it.
   time. If the proof does not match, NIDO does not connect and
   tells you. Contacts you already have keep working; read each
   other's code again to add it.
+- **What to do about a gas leak or an electric shock**, the same as
+  the phone: written from official sources, shown without the
+  model, with the emergency number of the country you chose.
+- **"My son is choking" is an emergency, not a name.** In English,
+  NIDO could save a person called "Choking" instead of opening the
+  guide. Saving a real name still works.
+- **Crisis support recognizes more ways of saying it**, the same ones
+  in the three languages. "I hurt myself playing soccer" no longer
+  gets it.
 
 ## 0.1.12-alpha (2026-12-21)
 
