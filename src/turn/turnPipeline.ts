@@ -118,6 +118,7 @@ import {
   emergencyTableTextForRegion,
   matchSafetyAnswer,
   unknownCountryText,
+  withCountryNumber,
 } from "../agent/loop/safetyAnswers.js";
 import {
   applyContextBudget,
@@ -864,7 +865,10 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   //    La clase del número espera al paso 3 (manda el pack).
   const safety = matchSafetyAnswer(query, lang);
   if (safety && safety.kind !== "emergency-number" && safety.kind !== "emergency-panic") {
-    return finish({ text: safety.text, route: "safety" });
+    // El gas y la descarga mandan llamar: llevan el número del país elegido en
+    // Emergencia. Sin país elegido, o si la tabla no lo tiene, el texto va solo.
+    const chosen = safety.countryUnknown ? await getChosenEmergencyRegion().catch(() => null) : null;
+    return finish({ text: withCountryNumber(safety, lang, chosen).text, route: "safety" });
   }
 
   // La foto del turno (precedencia del móvil, decidePhotoRoute):
