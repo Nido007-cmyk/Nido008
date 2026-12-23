@@ -19,6 +19,12 @@ failures than the one before it.
 - **"My son is choking" is an emergency, not a name.** In English,
   NIDO could save a person called "Choking" instead of opening the
   guide. Saving a real name still works.
+- **What you say is happening opens its guide.** "My dad is unconscious"
+  goes straight to the guide, in Spanish, English and Portuguese, even when
+  the search puts another one first. The phone does the same since 0.1.157.
+- **A backache no longer opens a guide about something else.** NIDO has no
+  guide for everyday aches, a cough or heartburn. It now says so, and shows
+  when you should not wait.
 - **Crisis support recognizes more ways of saying it**, the same ones
   in the three languages. "I hurt myself playing soccer" no longer
   gets it.
