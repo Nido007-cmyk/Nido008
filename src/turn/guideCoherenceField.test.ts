@@ -216,10 +216,18 @@ describe("la puerta de coherencia de guía, sobre el clúster real", () => {
   it("la guarda de la ganadora: si la composición descansa en la guía de la pregunta, no se toca", async () => {
     retrieval.chunks = cluster(190, 193, 232, 231, 206, 260);
     facade.answer = CHEST_COMPOSITION;
-    const r = await runTurn({ ...baseInput, query: "¿Qué hago si me duele mucho el pecho?" }, await deps());
+    const r = await runTurn({ ...baseInput, query: "¿Qué señales avisan de un infarto?" }, await deps());
     expect(r.route).toBe("model");
     expect(r.text).toContain("aspirina");
     expect(r.text).not.toContain("tal como está escrita (sin modelo)");
+  });
+
+  it("quien dice que le duele el pecho ve la guía tal como está escrita: el modelo ni la reescribe", async () => {
+    retrieval.chunks = cluster(190, 193, 232, 231, 206, 260);
+    facade.answer = CHEST_COMPOSITION;
+    const r = await runTurn({ ...baseInput, query: "¿Qué hago si me duele mucho el pecho?" }, await deps());
+    expect(r.route).toBe("guide-literal");
+    expect(r.text).toContain("tal como está escrita (sin modelo)");
   });
 
   it("la guarda sin ganadora: una pregunta sin guía en el clúster no se toca", async () => {
