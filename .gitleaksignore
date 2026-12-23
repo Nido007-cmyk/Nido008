@@ -1,0 +1,5 @@
+# Dos falsos positivos, uno a uno (el resto del repo se sigue mirando entero).
+# Son los vectores, en base64, de «what are the who five keys to safer food» y
+# «generate a password»: la regla ve «key» o «password» y al lado un texto largo.
+f1efbff0509456ff2bf10e7b7c2aaa5268fa54d4:src/rag/__fixtures__/auxilioEnIngles.json:generic-api-key:156
+f1efbff0509456ff2bf10e7b7c2aaa5268fa54d4:src/rag/__fixtures__/auxilioEnIngles.json:generic-api-key:381
