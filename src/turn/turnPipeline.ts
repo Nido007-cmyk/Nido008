@@ -867,7 +867,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   if (safety && safety.kind !== "emergency-number" && safety.kind !== "emergency-panic") {
     // El gas y la descarga mandan llamar: llevan el número del país elegido en
     // Emergencia. Sin país elegido, o si la tabla no lo tiene, el texto va solo.
-    const chosen = safety.countryUnknown ? await getChosenEmergencyRegion().catch(() => null) : null;
+    const chosen = safety.countryUnknown ? await getChosenEmergencyRegion().catch(() => null) : null; // silencio-justificado: sin poder leer el país elegido, el texto de peligro sale igual, sin número
     return finish({ text: withCountryNumber(safety, lang, chosen).text, route: "safety" });
   }
 
