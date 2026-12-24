@@ -117,3 +117,16 @@ describe("tarjeta de evidencia: el apartado de cierre no es la fuente principal 
     expect(buildEvidenceCard([cierre, rcp], "curso de rcp")?.chunkId).toBe("c2");
   });
 });
+
+describe("una guía enseñada tal cual no se repite en la tarjeta", () => {
+  // NIDO PC, 2026-12-23: la tarjeta de la fuente repetía debajo el pasaje de la guía que la respuesta ya traía entero.
+  const body = "Si la persona no puede toser ni hablar, ponte detrás. Da cinco golpes entre los omóplatos. Si no sale, haz cinco compresiones abdominales.";
+  const guide = chunk(body, { chunkId: "g1", title: "Atragantamiento" });
+  it("si lo servido ya lo contiene, sin tarjeta", () => {
+    expect(buildEvidenceCard([guide], "atragantamiento", null, { servedText: `Atragantamiento\n\n${body}\n\nFuentes` })).toBeNull();
+  });
+  it("si lo servido lo cuenta con otras palabras, la tarjeta sigue", () => {
+    expect(buildEvidenceCard([guide], "atragantamiento", null, { servedText: "Golpea la espalda y luego comprime el abdomen." })?.chunkId).toBe("g1");
+    expect(buildEvidenceCard([guide], "atragantamiento")?.chunkId).toBe("g1");
+  });
+});

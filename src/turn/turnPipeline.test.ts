@@ -1089,6 +1089,29 @@ describe("ronda 11 · H-2: el turno de la píldora por el pipeline", () => {
     expect(r.text).toBe(EMERGENCY_NOW_TEXT.es);
     expect(facade.generate).not.toHaveBeenCalled();
   });
+
+  // Gas y corriente (2026-12-23), como en el móvil: el texto fijo, sin modelo, y
+  // debajo el número del país elegido en Emergencia.
+  it.each([
+    ["huele a gas en casa", "salgan todos ya"],
+    ["me electrocuté con la lavadora", "Corta la luz"],
+  ])("«%s»: texto fijo con el número del país elegido", async (query, dice) => {
+    await setEmergencyRegion("ES");
+    facade.isLoaded = false;
+    const r = await runTurn({ ...baseInput, query }, await deps());
+    expect(r.route).toBe("safety");
+    expect(r.text).toContain(dice);
+    expect(r.text.endsWith(emergencyTableTextForRegion("es", "ES")!.text)).toBe(true);
+    expect(facade.generate).not.toHaveBeenCalled();
+  });
+
+  it("gas, con un país que la tabla no tiene: el texto solo, sin inventar un número", async () => {
+    await setEmergencyRegion("AR");
+    facade.isLoaded = false;
+    const r = await runTurn({ ...baseInput, query: "huele a gas en casa" }, await deps());
+    expect(r.route).toBe("safety");
+    expect(r.text).toMatch(/NIDO Hogar Seguro\.$/);
+  });
 });
 
 describe("Curas de la auditoría de #116 · V-1: la elección pendiente muere con cada reinicio", () => {

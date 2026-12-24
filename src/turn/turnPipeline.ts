@@ -118,6 +118,7 @@ import {
   emergencyTableTextForRegion,
   matchSafetyAnswer,
   unknownCountryText,
+  withCountryNumber,
 } from "../agent/loop/safetyAnswers.js";
 import {
   applyContextBudget,
@@ -864,7 +865,10 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   //    La clase del número espera al paso 3 (manda el pack).
   const safety = matchSafetyAnswer(query, lang);
   if (safety && safety.kind !== "emergency-number" && safety.kind !== "emergency-panic") {
-    return finish({ text: safety.text, route: "safety" });
+    // El gas y la descarga mandan llamar: llevan el número del país elegido en
+    // Emergencia. Sin país elegido, o si la tabla no lo tiene, el texto va solo.
+    const chosen = safety.countryUnknown ? await getChosenEmergencyRegion().catch(() => null) : null; // silencio-justificado: sin poder leer el país elegido, el texto de peligro sale igual, sin número
+    return finish({ text: withCountryNumber(safety, lang, chosen).text, route: "safety" });
   }
 
   // La foto del turno (precedencia del móvil, decidePhotoRoute):
@@ -1039,7 +1043,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         text: forced.text,
         route: "guide-forced",
         sources: forced.chunks,
-        evidence: buildEvidenceCard(forced.chunks, query),
+        evidence: buildEvidenceCard(forced.chunks, query, null, { servedText: forced.text }),
         provenance: guideAnswerProvenance(forced.text),
       });
     }
@@ -1084,7 +1088,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
           text: `${guide.answer.text}\n\n${placesText}`,
           route: "guide-literal",
           sources: guide.answer.chunks,
-          evidence: buildEvidenceCard(guide.answer.chunks, query),
+          evidence: buildEvidenceCard(guide.answer.chunks, query, null, { servedText: guide.answer.text }),
           researchPreempted: false,
         });
       }
@@ -1298,7 +1302,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       text: guide.answer.text,
       route: "guide-literal",
       sources: guide.answer.chunks,
-      evidence: buildEvidenceCard(guide.answer.chunks, query),
+      evidence: buildEvidenceCard(guide.answer.chunks, query, null, { servedText: guide.answer.text }),
       researchPreempted,
       provenance: guideAnswerProvenance(guide.answer.text),
     });
