@@ -1043,7 +1043,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         text: forced.text,
         route: "guide-forced",
         sources: forced.chunks,
-        evidence: buildEvidenceCard(forced.chunks, query),
+        evidence: buildEvidenceCard(forced.chunks, query, null, { servedText: forced.text }),
         provenance: guideAnswerProvenance(forced.text),
       });
     }
@@ -1088,7 +1088,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
           text: `${guide.answer.text}\n\n${placesText}`,
           route: "guide-literal",
           sources: guide.answer.chunks,
-          evidence: buildEvidenceCard(guide.answer.chunks, query),
+          evidence: buildEvidenceCard(guide.answer.chunks, query, null, { servedText: guide.answer.text }),
           researchPreempted: false,
         });
       }
@@ -1302,7 +1302,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       text: guide.answer.text,
       route: "guide-literal",
       sources: guide.answer.chunks,
-      evidence: buildEvidenceCard(guide.answer.chunks, query),
+      evidence: buildEvidenceCard(guide.answer.chunks, query, null, { servedText: guide.answer.text }),
       researchPreempted,
       provenance: guideAnswerProvenance(guide.answer.text),
     });

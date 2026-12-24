@@ -172,11 +172,14 @@ export function servedSourceIndex(
  * mejor responde y el pasaje que la rodea. null sin fuentes o con la
  * fuente elegida vacía — la tarjeta no finge lo que no hay.
  */
+/** Solo letras y números, para comparar textos sin fijarse en signos ni formato. */
+const evidenceLetters = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
 export function buildEvidenceCard(
   chunks: readonly RetrievedChunk[],
   query: string,
   preferredIndex?: number | null,
-  opts?: { servedFixedText?: boolean; lang?: SourceLabelLang },
+  opts?: { servedFixedText?: boolean; lang?: SourceLabelLang; servedText?: string },
 ): EvidenceCardData | null {
   // 0.1.106 (Defecto B, foto del dueño 07:39): lo servido es un texto
   // fijo de la casa (el texto seguro de salud que sustituye a la
@@ -221,6 +224,10 @@ export function buildEvidenceCard(
     }
   }
   const excerpt = sentences.slice(lo, hi + 1).join(" ");
+  // Una guía enseñada tal cual ya trae el pasaje: la tarjeta lo repetía
+  // entero debajo (el arreglo del móvil, «una guía tal cual no empieza
+  // dos veces»). Si lo servido ya lo contiene, no hay tarjeta.
+  if (opts?.servedText && evidenceLetters(opts.servedText).includes(evidenceLetters(excerpt))) return null;
   const page = top.page ?? null;
   return {
     chunkId: top.chunkId,
