@@ -7,7 +7,7 @@ package metadata. Each component keeps its own license; the
 full license texts ship inside the packages themselves.
 
 Generated from the production dependencies in the
-`package-lock.json` files of the 0.1.12 candidate
+`package-lock.json` files of the 0.1.13 candidate
 (the core and the desktop shell) by `npm run notices`.
 
 ## (BSD-2-Clause OR MIT OR Apache-2.0)
