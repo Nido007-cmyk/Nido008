@@ -31,7 +31,7 @@ const markupOf = (name: string): string | undefined => {
 };
 
 /** La misma huella está en src/ui/components/icons/__tests__/iconosComunes.test.ts de NIDO para Android. */
-const HUELLA_ICONOS = "5a96c0347f80375a58bac5e8aab4471f850faa836840ee4a9cb5acc0e7a00fe1";
+const HUELLA_ICONOS = "7dbd6d3dca2f2d8c060a7430d0f80b2f13680ad89d8f5e156185079a5777435c";
 
 describe("UI común · glifos v2", () => {
   it("el JSON de iconos es el fichero común", () => {
