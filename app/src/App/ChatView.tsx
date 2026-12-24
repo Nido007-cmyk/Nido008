@@ -866,12 +866,12 @@ export function ChatView({
   // Mientras contesta, la lista sigue al final solo mientras la
   // respuesta cabe; una guía larga se queda con su principio arriba
   // (answerFollow.ts). Antes se abría por su última línea.
-  const answerRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!sending) return;
     const el = scrollRef.current;
     if (!el) return;
-    const a = answerRef.current;
+    // La burbuja que se va escribiendo (sin ref: su marcado está fijado por las pruebas de accesibilidad).
+    const a = el.querySelector<HTMLElement>('.turn-assistant[aria-busy="true"]');
     const top = a ? a.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : null;
     el.scrollTop = followAnswerTop(el.scrollHeight, el.clientHeight, top);
     setShowGoEnd(el.scrollHeight - el.scrollTop - el.clientHeight > 240);
@@ -1162,7 +1162,7 @@ export function ChatView({
               );
             })}
             {sending && streamed && activeTurnConv.current === currentId && (
-              <div className="turn-assistant" aria-busy="true" ref={answerRef}>
+              <div className="turn-assistant" aria-busy="true">
                 <div className="bubble">{streamed}</div>
               </div>
             )}
