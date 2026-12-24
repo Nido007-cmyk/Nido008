@@ -6,6 +6,8 @@ failures than the one before it.
 
 ## Unreleased
 
+## 0.1.13-alpha (2026-12-24)
+
 - **The first connection is post-quantum too.** Your pairing code
   now carries the fingerprint of an ML-DSA-65 key, and every
   connection has to prove it. Someone who one day breaks today's
@@ -28,6 +30,17 @@ failures than the one before it.
 - **Crisis support recognizes more ways of saying it**, the same ones
   in the three languages. "I hurt myself playing soccer" no longer
   gets it.
+- **A long guide opens at its start.** While NIDO answered, the chat
+  kept jumping to the end, so a long guide opened at its last line.
+  Now the chat follows the answer only while it fits, and a longer one
+  stays with its first line at the top. The phone does the same.
+- **A guide shown as written is not repeated under it.** The source
+  card showed the same passage again below the guide. Now it only
+  appears when the answer tells the source in other words.
+- **Each Emergency topic has its own icon.** Choking, bleeding and
+  burns no longer share the warning triangle with carbon monoxide.
+- **The icons match the phone's.** Photo, clothes, voice, flag and
+  speaker come from the same shared set as NIDO for Android.
 
 ## 0.1.12-alpha (2026-12-21)
 
