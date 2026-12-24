@@ -409,6 +409,13 @@ import { tmpdir } from "node:os";
 import { readAppSource } from "../../app/src/App/appSource.testkit.js";
 import { readServicesSource } from "../../app/electron/servicesSource.testkit.js";
 
+/** ¿La tarjeta de evidencia enseña un pasaje que la respuesta ya trae entero? */
+function repeatsAnswer(r: { text: string; evidence: { excerpt: string } | null }): boolean {
+  if (!r.evidence) return false;
+  const letters = (t: string) => t.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  return letters(r.text).includes(letters(r.evidence.excerpt));
+}
+
 const entry06 = MODEL_CATALOG.find((m) => m.id === "qwen3-0.6b-q4km")!;
 const toolCalls: string[] = [];
 
@@ -670,12 +677,14 @@ async function expectRoute(decl: Decl, lessonId: string, lang: Lang, text: strin
     case "guide-literal":
       expect(r.route, where).toBe("guide-literal");
       expect(r.sources.length, `${where} · la respuesta no trae su fuente`).toBeGreaterThan(0);
-      expect(r.evidence, `${where} · sin tarjeta de evidencia`).not.toBeNull();
+      // La guía se enseña tal cual: la tarjeta no repite debajo un pasaje que ya está en la respuesta.
+      expect(repeatsAnswer(r), `${where} · la tarjeta repite la guía`).toBe(false);
       break;
     case "semantic-judged":
       expect(r.sources.length, `${where} · la respuesta no trae procedencia`).toBeGreaterThan(0);
-      expect(r.evidence, `${where} · sin tarjeta de evidencia`).not.toBeNull();
       expect(["guide-literal", "model"], where).toContain(r.route);
+      if (r.route === "model") expect(r.evidence, `${where} · sin tarjeta de evidencia`).not.toBeNull();
+      else expect(repeatsAnswer(r), `${where} · la tarjeta repite la guía`).toBe(false);
       break;
     case "abstention":
       expect(r.sources.length, `${where} · sirvió una fuente inventada`).toBe(0);
