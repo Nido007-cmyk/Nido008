@@ -22,6 +22,7 @@ import { TurnRow, useReading, useSpeechAvailable } from "./ChatTurn.tsx";
 import { ResearchPlanPanel } from "./ResearchPanels.tsx";
 
 import { earlierTurnWindow, firstShownTurn, initialTurnWindow } from "./turnWindow.ts";
+import { followAnswerTop } from "./answerFollow.ts";
 
 export function ChatView({
   boot,
@@ -862,9 +863,33 @@ export function ChatView({
     })();
   };
 
+  // Mientras contesta, la lista sigue al final solo mientras la
+  // respuesta cabe; una guía larga se queda con su principio arriba
+  // (answerFollow.ts). Antes se abría por su última línea.
   useEffect(() => {
-    if (sending) scrollToEnd();
-  }, [streamed, sending, scrollToEnd]);
+    if (!sending) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    // La burbuja que se va escribiendo (sin ref: su marcado está fijado por las pruebas de accesibilidad).
+    const a = el.querySelector<HTMLElement>('.turn-assistant[aria-busy="true"]');
+    const top = a ? a.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : null;
+    el.scrollTop = followAnswerTop(el.scrollHeight, el.clientHeight, top);
+    setShowGoEnd(el.scrollHeight - el.scrollTop - el.clientHeight > 240);
+  }, [streamed, sending]);
+  // Una respuesta que llega entera (una guía literal no pasa por la
+  // burbuja que se va escribiendo): al asentarse, la misma regla con
+  // su propio principio.
+  const settledTurns = conv?.turns.length ?? 0;
+  useEffect(() => {
+    if (!sending) return;
+    const el = scrollRef.current;
+    const last = el?.querySelector<HTMLElement>(`.turn-assistant[data-turn="${settledTurns - 1}"]`);
+    if (!el || !last) return;
+    const top = last.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+    el.scrollTop = followAnswerTop(el.scrollHeight, el.clientHeight, top);
+    setShowGoEnd(el.scrollHeight - el.scrollTop - el.clientHeight > 240);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settledTurns]);
 
   const send = useCallback(
     async (text: string, planOverride?: ResearchPlanData, sessionId?: string) => {
