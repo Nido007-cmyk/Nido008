@@ -157,7 +157,7 @@ en el primer issue de este repo.
 
    El valor tiene que coincidir exactamente con el fichero
    `.sha256`. La huella SHA-256 del instalador es
-   `PENDING: copiado del .sha256 de la release v0.1.13-alpha antes de fusionar`. Si el valor no coincide, borra la
+   `428e3d20cef376ba6fe39d7475d122e5c737a3c9d9fc6dc69c14f70c36bf4169`. Si el valor no coincide, borra la
    descarga y bájala otra vez desde la página de la release.
 3. Abre el instalador. Windows enseñará un aviso de
    SmartScreen porque el instalador no lleva certificado
@@ -219,7 +219,7 @@ profunda con sus informes guardados, la guía integrada, la API local opcional
 para otras apps de esta computadora y las herramientas MCP con
 un sí para cada llamada.
 
-En el último hito verificado (la corrida de CI sobre main, corrida 50945212181 sobre 72f696e1, el commit del que se construyó la v0.1.12-alpha), la batería de pruebas pasó sin ningún fallo, en Windows y en Linux: 797 ficheros en verde y 18 saltados; 15232 pruebas en verde en Linux y 15227 en Windows, 10 fallos esperados y 154 (Linux) a 159 (Windows) saltadas (las suites que necesitan los archivos de modelos de la casa declaran su salto por su nombre).
+En el último hito verificado (la corrida de CI sobre main, corrida 51494839249 sobre 3a862297, el commit del que se construyó la v0.1.13-alpha), la batería de pruebas pasó sin ningún fallo, en Windows y en Linux: 806 ficheros en verde y 18 saltados; 16040 pruebas en verde en Linux y 16035 en Windows, 10 fallos esperados y 154 (Linux) a 159 (Windows) saltadas (las suites que necesitan los archivos de modelos de la casa declaran su salto por su nombre).
 
 La CI pública corre la batería entera, en Windows y en Linux,
 sobre lo que este repositorio publica: las suites que necesitan los archivos
