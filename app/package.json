@@ -35,7 +35,7 @@
     "electron-builder": "26.18.1",
     "rimraf": "6.1.6",
     "typescript": "7.1.2",
-    "vite": "7.3.8",
+    "vite": "8.4.5",
     "vite-plugin-electron": "0.29.1",
     "vite-plugin-electron-renderer": "1.0.0",
     "zx": "8.8.5"
