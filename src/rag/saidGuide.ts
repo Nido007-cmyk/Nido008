@@ -54,8 +54,11 @@ const LASTS = "(?! (?:con|com|de|que|sin|sem|en|em|ago|y medio con) )";
 const BABY_AGE = new RegExp(` (?:${FEW} (?:month|week|day)s? olds?|(?:${LITTLE_ONE} de|tiene|tem|cumplio|fez) ${FEW} (?:mes|meses|semanas?)${LASTS}) `);
 const CHILD_AGE = new RegExp(` (?:${YEARS} (?:year|yr)s? olds?|(?:${LITTLE_ONE} de|tiene|tem|cumplio|fez) ${YEARS} (?:anos?|anitos?|aninhos?)${LASTS}) `);
 const PREGNANT = / (?:embaraz[a-z]*|gravid[a-z]*|pregnan[a-z]*|gestacion|gestacao) /;
-const isBaby = (t: string): boolean => BABY.test(t) || (BABY_AGE.test(t) && !PREGNANT.test(t));
-const isChild = (t: string): boolean => CHILD.test(t) || CHILD_AGE.test(t) || isBaby(t);
+/** «My dog is 3 years old», «mi coche tiene 3 años», «un año bisiesto»: esos años no son de un niño. */
+const THING = "(?:perr[oa]s?|perrit[oa]s?|gat[oa]s?|gatit[oa]s?|gatinh[oa]s?|mascotas?|cachorr[oa]s?|cachorrinh[oa]s?|cao|dogs?|pupp(?:y|ies)|cats?|kittens?|pets?|coche|carro|auto|camion|moto|bici|casa|telefono|celular|cars?|trucks?|bike|house|phone|laptop|computer|computadora|computador|estufa|horno|stove|oven|fogao|forno)";
+const THING_AGE = new RegExp(` (?:${THING} (?:is|s|tiene|tem|de|cumplio|fez) ${FEW} (?:years?|yrs?|months?|weeks?|days?|anos?|mes|meses|semanas?)(?: olds?)?|${FEW} (?:year|yr|month|week|day)s? old ${THING}|un ano bisiesto|um ano bissexto)(?= )`, "g");
+const isBaby = (t: string): boolean => BABY.test(t) || (BABY_AGE.test(t.replace(THING_AGE, "")) && !PREGNANT.test(t));
+const isChild = (t: string): boolean => CHILD.test(t) || CHILD_AGE.test(t.replace(THING_AGE, "")) || isBaby(t);
 
 /** El niño como sujeto, y cualquier medicina (CR-6). */
 const CHILD_WORD = "(?:hij[oa]s?|nin[oa]s?|nen[ea]s?|bebes?|niet[oa]s?|sobrin[oa]s?|son|daughter|kid|kids|child|toddler|baby|boy|girl|grandson|granddaughter|nephew|niece|filh[oa]s?|crianca|menin[oa]|net[oa]s?|sobrinh[oa]s?)";

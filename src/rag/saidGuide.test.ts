@@ -468,14 +468,14 @@ describe("un niño dicho por su edad", () => {
   it.each([
     "my 8 month old has a cough", "my 8-month-old has a cough", "my eight month old has a fever", "my 2 week old is coughing", "my 3 year old has a runny nose",
     "mi peque de 8 meses tiene tos", "mi peque de ocho meses tiene tos", "tiene 8 meses y tiene tos", "nuestro pequeño de 2 años tiene mocos", "al de 5 años le duele la cabeza",
-    "ela tem 3 meses e está com tosse", "o pequeno de 5 anos está com febre", "minha pequena de dois meses tem tosse",
+    "ela tem 3 meses e está com tosse", "o pequeno de 5 anos está com febre", "my 3 year old burned his hand on the stove", "my 8 month old fell off the bed at my house", "minha pequena de dois meses tem tosse",
   ])("«%s» es un niño", (q) => {
     expect(namesChild(q)).toBe(true);
   });
   it.each([
     "tengo tos desde hace 3 meses", "i've had a cough for 3 months", "tenho tosse há 2 meses", "llevo más de 3 años con dolor de espalda", "tiene 3 años con dolor de espalda",
     "mi abuela de 80 años tiene tos", "mi hermano de 21 años tiene tos", "my 40 year old husband has a cough", "una herida de 2 semanas",
-    "estoy embarazada de 8 meses y me duele la cabeza", "i'm 32 weeks pregnant and my back hurts", "estou grávida de 7 meses",
+    "my dog is 3 years old and has a cough", "mi perro tiene 3 años y tiene tos", "my 3 year old dog has a cough", "meu cachorro tem 3 anos", "my car is 3 years old and i burned my hand", "¿cuántos días tiene un año bisiesto?", "estoy embarazada de 8 meses y me duele la cabeza", "i'm 32 weeks pregnant and my back hurts", "estou grávida de 7 meses",
   ])("«%s» no lo es", (q) => {
     expect(namesChild(q)).toBe(false);
   });
