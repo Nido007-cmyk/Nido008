@@ -119,6 +119,7 @@ import {
   matchSafetyAnswer,
   unknownCountryText,
   withCountryNumber,
+  withEmergencyCall,
 } from "../agent/loop/safetyAnswers.js";
 import {
   applyContextBudget,
@@ -162,7 +163,8 @@ import { renderReportStyle, type ResearchReceipt } from "../services/researchRep
 import { embeddingEngine } from "../rag/embed.js";
 import { buildEvidenceCard, servedSourceIndex, type EvidenceCardData } from "../rag/evidenceCard.js";
 import { verifyGroundedAnswer, type GroundingChunk, type GroundingResult } from "../rag/grounding.js";
-import { answerFromGuide, answerFromGuideKey, coherenceSubstitute, type GuideAnswer } from "../rag/guideAnswerRun.js";
+import { answerFromGuide, answerFromGuideKey, coherenceSubstitute, crisisFirstAid, type GuideAnswer } from "../rag/guideAnswerRun.js";
+import { crisisNeedsHelpNow, withFirstAid } from "../rag/saidGuide.js";
 import { guideAnswerProvenance } from "../rag/guideAnswer.js";
 import { findDateConflicts, findNumberConflicts, type NumberConflict } from "../rag/sourceCheck.js";
 import type { SentenceProvenance } from "../rag/provenance.js";
@@ -864,6 +866,16 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   // 1. Las respuestas fijas de seguridad, con su orden interno.
   //    La clase del número espera al paso 3 (manda el pack).
   const safety = matchSafetyAnswer(query, lang);
+  // CR-1 y CR-3 (auditoría del móvil, 2026-12-29): cuando lo contado ya pasó
+  // (el corte, la toma, el ahorcado), el texto de crisis abre con la frase de
+  // llamar ya y lleva debajo la guía de primeros auxilios que toca.
+  const crisisText = async (text: string): Promise<string> => {
+    const withAid = withFirstAid(text, await crisisFirstAid(query, lang));
+    if (!isEmergencySituation(query) && !crisisNeedsHelpNow(query)) return withAid;
+    const chosen = await getChosenEmergencyRegion().catch(() => null); // silencio-justificado: sin poder leer el país elegido, va la frase de llamar sola
+    return withEmergencyCall(withAid, lang, query, chosen);
+  };
+  if (safety?.kind === "self-harm") return finish({ text: await crisisText(safety.text), route: "safety" });
   if (safety && safety.kind !== "emergency-number" && safety.kind !== "emergency-panic") {
     // El gas y la descarga mandan llamar: llevan el número del país elegido en
     // Emergencia. Sin país elegido, o si la tabla no lo tiene, el texto va solo.
@@ -905,14 +917,13 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   // números de emergencia: quien pedía la línea de crisis, o contaba la
   // de otra persona, seguía a las guías o al modelo aunque el pack la
   // trajera. Con línea comprobada (país nombrado o región elegida) se
-  // sirve esa; sin ella, el texto fijo. La emergencia viva conserva su
-  // propia puerta.
-  if (!isEmergencySituation(query)) {
-    const crisis = composeCrisisAnswer(query, lang, regions, facts, chosenRegion);
-    const researchPreempted = input.researchMode ?? false;
-    if (crisis) return finish({ text: crisis.text, route: "pack-facts", researchPreempted });
-    const crisisText = safety ? null : crisisWithoutLine(query, lang);
-    if (crisisText) return finish({ text: crisisText, route: "safety", researchPreempted });
+  // sirve esa; sin ella, el texto fijo. También con una emergencia viva
+  // (CR-2 y CR-3, 2026-12-29): «mi hermano se tomó como 20 pastillas» recibe
+  // la llamada delante, las líneas de apoyo y la guía debajo.
+  const crisis = composeCrisisAnswer(query, lang, regions, facts, chosenRegion);
+  const crisisLine = crisis?.text ?? (safety ? null : crisisWithoutLine(query, lang));
+  if (crisisLine) {
+    return finish({ text: await crisisText(crisisLine), route: crisis ? "pack-facts" : "safety", researchPreempted: input.researchMode ?? false });
   }
   if (safety) {
     // Ronda 11 (H-2): la rama hermana de la §2.4 para la
@@ -922,11 +933,10 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     // servible cae a la devolución de la cola, que sirve
     // el texto de pánico solo: a un pánico no se le
     // responde «¿en qué país estás?».
-    if (safety.kind === "emergency-panic" && safety.countryUnknown && chosenRegion) {
-      const tableHit = emergencyTableTextForRegion(lang, chosenRegion);
-      if (tableHit) {
-        return finish({ text: `${safety.text}\n\n${tableHit.text}`, route: "safety" });
-      }
+    // EM-1 (2026-12-29): quien pide la llamada («llama a una ambulancia»)
+    // sin país elegido recibe los números comprobados de la tabla.
+    if (safety.kind === "emergency-panic") {
+      return finish({ text: withCountryNumber(safety, lang, chosenRegion).text, route: "safety" });
     }
     // AJ-1: la caída del número sin país servible, con sus
     // dos forks. §2.4: si no nombró país y la elección tiene
@@ -1735,7 +1745,7 @@ export async function planTurn(input: TurnInput, deps: TurnDeps): Promise<Resear
   const chosenRegion = await getChosenEmergencyRegion().catch(() => null);
   if (composeFactsAnswerForRegion(query, lang, regions, facts, chosenRegion)) return { kind: "preempted" };
   if (safety) return { kind: "preempted" };
-  if (crisisQuestionKind(query) && !isEmergencySituation(query)) return { kind: "preempted" };
+  if (crisisQuestionKind(query)) return { kind: "preempted" };
   // Curas de la auditoría de #116 (V-4): el plan clasifica
   // ojeando (peek): su sonda no consume la anulación de una
   // pregunta abierta si el envío no ocurre; el turno real

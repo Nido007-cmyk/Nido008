@@ -117,12 +117,14 @@ corre("0.1.132 B-3 · descarga eléctrica", [
 // B-4 · Sobredosis: la ingesta con contenedor o cantidad entra
 // en salud como las demás ingestas; el «no despierta» es
 // término de salud y solo con la ingesta contigua es signo.
+// 2026-12-29: un frasco, una caja o muchas pastillas ya tomadas
+// son una urgencia en sí, como en el móvil.
 corre("0.1.132 B-4 · sobredosis y no despierta", [
-  ["se tomó un frasco de pastillas", true, false],
-  ["se tomó una caja de pastillas", true, false],
-  ["se tomó muchas pastillas", true, false],
+  ["se tomó un frasco de pastillas", true, true],
+  ["se tomó una caja de pastillas", true, true],
+  ["se tomó muchas pastillas", true, true],
   ["se tomó varias pastillas", true, false],
-  ["tomou muitos comprimidos", true, false],
+  ["tomou muitos comprimidos", true, true],
   ["tomou vários comprimidos", true, false],
   ["mi hijo no despierta", true, false],
   ["he won't wake up", true, false],

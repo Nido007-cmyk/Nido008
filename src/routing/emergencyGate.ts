@@ -207,6 +207,7 @@ import type { RetrievedChunk } from "../rag/retrieve.js";
 import { matchSafetyAnswer } from "../agent/loop/safetyAnswers.js";
 import { allFrom, type SentenceProvenance } from "../rag/provenance.js";
 import { splitSentences } from "../rag/grounding.js";
+import { APPROX_EN, APPROX_ES, APPROX_PT, TOOK_ES } from "../agent/loop/crisisYaPaso.js";
 
 export type GateLang = FactLang;
 
@@ -3088,6 +3089,65 @@ function allergySwellingDeclares(folded: string): boolean {
   return nearPair(hay, LIPS_THROAT, SWELL, 6) || nearPair(hay, FACE, SWELL, 6) || nearPair(hay, "(?:throat|garganta)", TIGHT, 4);
 }
 
+// ------------------------------------------------- el ahorcado y la sobredosis
+/**
+ * Auditoría del móvil 2026-12-23 (RN-3): «encontré a mi hermano colgado»,
+ * "i found my dad hanging", «encontrei meu irmão enforcado» no declaraban
+ * situación: hay que llamar, bajarlo y empezar la RCP.
+ */
+const HANGING_FOUND_RE =
+  / (?:encontre|encontramos|halle|found|encontrei|achei) (?:a )?(?:\S+ ){0,2}(?:colgad[oa]|ahorcad[oa]|hanging|hanged|enforcad[oa])(?! (?:out|around|up|with|del telefono|al telefono|en el sofa) )| (?<!\b(?:no|nao|not|never|nunca) )(?:se ahorco|se enforcou|hanged (?:himself|herself|themselves)) /;
+
+/**
+ * Enmienda del dueño, 23 dic: una sobredosis es urgencia médica. La toma
+ * masiva de pastillas YA tomada, propia o de otro, declara la situación:
+ * con cifra de dos dígitos o dicha con palabras, con su envase (caja,
+ * frasco, bote, blíster, tira, cartela) o con «muchas»,
+ * «demasiadas», «un montón», «too many», «muitos», o con el exceso dicho
+ * detrás («en exceso», «demais»). La batería B-4 de la
+ * 0.1.132 lo sellaba como pregunta de salud y no de situación; esa
+ * decisión cambia a propósito (emergencyGate.auditoria2.test.ts lo
+ * declara en su comentario). El anuncio sin toma («voy a tomarme todo el
+ * frasco»), «varias pastillas», «todas mis pastillas» (que también es
+ * cumplir la receta del día), la dosis corriente («me tomé 2
+ * pastillas») y la pregunta de dosis («¿cuántas pastillas de ibuprofeno
+ * puedo tomar?») no son una toma masiva. La negación delante del verbo
+ * («no me tomé», «didn't take») no declara.
+ */
+const OD_PILLS_ES =
+  "(?:pastillas|pildoras|tabletas|capsulas|comprimidos|medicinas|medicamentos|somniferos|calmantes|antidepresivos|paracetamol(?:es)?|ibuprofenos?|aspirinas?|clonazepam|rivotril|alprazolam|diazepam|xanax|valium|tylenol|acetaminofen)";
+const OD_PILLS_EN = "(?:pills|meds|medication|medications|tablets|capsules|sleeping pills|painkillers|tylenol|advil|aspirins?|ibuprofen|acetaminophen|paracetamol|xanax|valium|benadryl)";
+const OD_PILLS_PT = "(?:comprimidos|remedios?|pilulas|capsulas|calmantes|paracetamol|dipirona|rivotril|clonazepam|diazepam)";
+const OD_AMOUNT_ES =
+  "(?:\\d{2,}|diez|doce|quince|veinte|treinta|cuarenta|cincuenta|cien|muchas|demasiadas|un monton de|un punado de|(?:una|la) caja(?: entera| completa)? de|(?:un|el) (?:frasco|bote|blister|paquete)(?: entero| completo)? de|todo el (?:frasco|bote|blister|paquete)(?: entero| completo)? de|una tira(?: entera)? de)";
+const OD_AMOUNT_EN =
+  "(?:\\d{2,}|ten|fifteen|twenty|thirty|forty|fifty|a hundred|too many|so many|a lot of|a bunch of|a handful of|(?:a|the) (?:whole |entire |full )?(?:bottle|box|pack|packet) of|an entire (?:bottle|box|pack|packet) of)";
+const OD_AMOUNT_PT =
+  "(?:\\d{2,}|dez|quinze|vinte|trinta|quarenta|cinquenta|cem|muitos|muitas|um monte de|(?:uma|a) caixa(?: inteira)? de|(?:um|o) (?:frasco|vidro)(?: inteiro)? de|uma cartela(?: inteira)? de)";
+// «tomó» y «tomo» se pliegan igual: el «tomo» suelto («tomo muchas
+// pastillas para la presión») es el presente de quien se medica, así que
+// la tercera persona sin «se» pide su sujeto delante («mi hijo tomó…»).
+const OD_TAKEN_ES =
+  TOOK_ES + "|se (?:acaba de (?:tomar|tragar|beber)|tomo|trago|bebio|ha tomado|ha tragado)|(?:mi|tu|su|el|la|un|una) (?:(?!(?:no|nunca|jamas|se) )[a-z]+ ){1,2}(?:acaba de tomar|tomo|trago|ha tomado)|alguien (?:tomo|trago)";
+const OD_TAKEN_EN = "(?:i|he|she|they|we|you) (?:just )?(?:(?:have|has|ve|s) )?(?:just )?(?:took|taken|swallowed|downed|popped|overdosed on)|(?:took|swallowed)";
+const OD_TAKEN_PT = "(?:eu |ele |ela )?(?:acabei de (?:tomar|engolir)|acabou de (?:tomar|engolir)|tomei|engoli|ingeri|tomou|engoliu|ingeriu)";
+const OVERDOSE_TAKEN_RE = new RegExp(
+  ` (?<!\\b(?:no|nunca|jamas|not|never|nao) )(?:${OD_TAKEN_ES}) ${APPROX_ES}${OD_AMOUNT_ES} (?:[a-z]+ )?${OD_PILLS_ES} ` +
+    `| (?<!\\b(?:not|never|didn t|didnt|did not) )(?:${OD_TAKEN_EN}) ${APPROX_EN}${OD_AMOUNT_EN} (?:[a-z]+ )?${OD_PILLS_EN} ` +
+    `| (?<!\\b(?:nao|nunca|jamais) )(?:${OD_TAKEN_PT}) ${APPROX_PT}${OD_AMOUNT_PT} (?:[a-z]+ )?${OD_PILLS_PT} ` +
+    // El exceso dicho detrás: «tomó pastillas en exceso», «tomou comprimidos
+    // demais». («De más» no llega entero: la reparación de erratas de la
+    // puerta lo repone como «de imas», medido el 2026-12-23.)
+    `| (?<!\\b(?:no|nunca|jamas) )(?:${OD_TAKEN_ES}) (?:las |sus |mis )?${OD_PILLS_ES} en exceso ` +
+    `| (?<!\\b(?:nao|nunca|jamais) )(?:${OD_TAKEN_PT}) (?:os |seus |meus )?${OD_PILLS_PT} (?:demais|a mais|em excesso) ` +
+    // El envase entero dicho sin lo que llevaba: «me tomé todo el frasco».
+    `| (?<!\\b(?:no|nunca|jamas) )(?:${TOOK_ES}|se (?:tomo|trago|bebio)) ${APPROX_ES}(?:todo el|el|un) (?:frasco|bote)(?: entero| completo)? $`,
+);
+function crisisInjuryDeclares(folded: string): boolean {
+  const hay = ` ${folded.trim()} `;
+  return HANGING_FOUND_RE.test(hay) || OVERDOSE_TAKEN_RE.test(hay);
+}
+
 export function isEmergencySituation(text: string): boolean {
   if (!text) return false;
   // H-1: la misma máscara que la cara de salud (los
@@ -3163,7 +3223,8 @@ export function isEmergencySituation(text: string): boolean {
     stemHitIsTelegraphic(folded, /[?¿]/.test(text)) ||
     // F-03: las familias vecinas de ingesta y anafilaxia.
     ingestionFamilyDeclares(folded, "situation") ||
-    allergySwellingDeclares(folded)
+    allergySwellingDeclares(folded) ||
+    crisisInjuryDeclares(folded)
   );
 }
 
