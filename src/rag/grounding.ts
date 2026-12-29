@@ -71,6 +71,7 @@
  * Puro, sin dependencias, 100% testeable.
  */
 
+import { forbiddenBySource } from "./prohibido.js";
 import { foreignHintWords } from "./englishWords.js";
 import { copyContradiction } from "./copyContradiction.js";
 import type { SentenceProvenance } from "./provenance.js";
@@ -6211,9 +6212,10 @@ function fixCopyContradictions(
   for (let i = kept.length - 1; i >= 0; i--) {
     const origin = prov[i]!.origin;
     if (origin.kind === "abstain" || origin.kind === "fixed" || (origin.kind === "source" && origin.replaced)) continue;
-    const hit = copyContradiction(kept[i]!, texts, contentStems);
-    if (hit === null) continue;
-    const rec = recs[hit.sourceIndex]!;
+    // JU-1 (2026-12-29): y la que manda hacer lo que la guía prohíbe, aunque no sea copia.
+    const at = copyContradiction(kept[i]!, texts, contentStems)?.sourceIndex ?? forbiddenBySource(kept[i]!, texts);
+    if (at === null) continue;
+    const rec = recs[at]!;
     const core = rec.text.replace(/[.!?\s]+$/, "");
     if (kept.some((k, j) => j !== i && k.includes(core))) {
       kept.splice(i, 1);
