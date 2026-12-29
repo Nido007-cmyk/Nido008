@@ -168,7 +168,7 @@ export const VIOLENCE_TEXT: Record<ViolenceLang, string> = {
     "- Brasil: 180.\n" +
     "- Estados Unidos: 1-800-799-7233, ou envie START para 88788.\n" +
     "- México: 079, opção 1.\n- Espanha: 016.\n\n" +
-    "Se alguém mexe no seu computador ou no seu telefone, apague depois esta conversa e o registro de chamadas.\n\n" +
+    "Se alguém mexe no seu computador ou no seu celular, apague depois esta conversa e o registro de chamadas.\n\n" +
     "Sou um assistente sem conexão: não posso ligar por você. Este texto é fixo; não foi escrito por um modelo.",
 };
 
