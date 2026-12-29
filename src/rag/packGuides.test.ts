@@ -58,7 +58,7 @@ import { writeImportedPacks } from "../models/importedPacksRegistry.js";
 import type { PackCatalogEntry } from "../models/packCatalog.js";
 
 type GuideRow = { id: number; key: string; lang: string; title: string; category: string; region: string; sources: string; verified: string };
-type ChunkRow = { id: number; title: string; body: string; source: string; guide: number | null };
+type ChunkRow = { id: number; title: string; body: string; source: string; guide: number | null; keys?: string };
 type World = {
   installed: { filename: string; size: number };
   meta: Record<string, string>;
@@ -186,14 +186,14 @@ function materialize() {
   db.exec(
     "CREATE TABLE meta (key TEXT, value TEXT);" +
       "CREATE TABLE guides (id INTEGER, key TEXT, lang TEXT, title TEXT, category TEXT, region TEXT, sources TEXT, verified TEXT);" +
-      "CREATE TABLE chunks (id INTEGER, title TEXT, body TEXT, source TEXT, guide INTEGER);"
+      "CREATE TABLE chunks (id INTEGER, title TEXT, body TEXT, source TEXT, guide INTEGER, keys TEXT);"
   );
   const insMeta = db.prepare("INSERT INTO meta (key, value) VALUES (?, ?)");
   for (const [k, v] of Object.entries(w.meta)) insMeta.run(k, v);
   const insGuide = db.prepare("INSERT INTO guides (id, key, lang, title, category, region, sources, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
   for (const g of w.guides) insGuide.run(g.id, g.key, g.lang, g.title, g.category, g.region, g.sources, g.verified);
-  const insChunk = db.prepare("INSERT INTO chunks (id, title, body, source, guide) VALUES (?, ?, ?, ?, ?)");
-  for (const c of w.chunks) insChunk.run(c.id, c.title, c.body, c.source, c.guide);
+  const insChunk = db.prepare("INSERT INTO chunks (id, title, body, source, guide, keys) VALUES (?, ?, ?, ?, ?, ?)");
+  for (const c of w.chunks) insChunk.run(c.id, c.title, c.body, c.source, c.guide, c.keys ?? "");
   db.close();
   const bytes = readFileSync(filePath);
   const proof = {
@@ -283,6 +283,16 @@ describe("guide document reader (no model)", () => {
 
   it("returns null for a guide id that does not exist", async () => {
     expect(await packs.readPackGuide("wiki-vital5", 99)).toBeNull();
+  });
+
+  it("dice de qué guía es un trozo y qué preguntas lleva apuntadas esa guía", async () => {
+    W().chunks = W().chunks.map((c) => (c.id === 10 ? { ...c, keys: "how do I do CPR\nhow hard do I push" } : c));
+    await packs.closeAllPacks();
+    expect(await packs.guideOfChunk("pack:wiki-vital5:9")).toEqual({ key: "cpr", questions: ["how do I do CPR", "how hard do I push"] });
+    expect(await packs.guideOfChunk("pack:wiki-vital5:11")).toEqual({ key: "burns", questions: [] });
+    expect(await packs.guideOfChunk("pack:wiki-vital5:99")).toBeNull();
+    expect(await packs.guideOfChunk("pack:no-such-pack:1")).toBeNull();
+    expect(await packs.guideOfChunk("nota:1")).toBeNull();
   });
 
   it("never loads a model engine while listing or reading", async () => {

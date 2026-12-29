@@ -29,6 +29,11 @@ failures than the one before it.
   to an ache are no longer waved off either.
 - **"Help", "SOS" or "911" alone gets the call to emergency services**,
   with your country's number, in the three languages.
+- **With a child, the danger signs come first.** For a cough or an ache
+  NIDO has no guide about, it used to open with "see a doctor if it
+  doesn't get better". It also recognizes a child by age, as in "my
+  8 month old", and works without the children's collection.
+- **An adult's burn no longer opens the children's guide.**
 - **A sick dog or cat no longer opens a guide written for people.**
 - **A source that says "do not" is no longer turned around.** When an
   answer recommends what its own guide forbids, NIDO shows the

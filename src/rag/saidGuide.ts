@@ -43,6 +43,19 @@ const one = (state: string): string => `${WHO} (?:(?!(?:no|not|nao|never|nunca|t
 const far = (state: string): string => `${WHO} (?:(?!(?:no|not|nao|never|nunca|t) )[a-z0-9]+ ){0,8}(?:${state})`;
 const BABY = / (?:bebes?|baby|recien nacid[oa]|newborn|recem nascid[oa]|infant) /;
 const CHILD = / (?:hij[oa]s?|nin[oa]s?|nen[ea]s?|bebes?|son|daughter|kid|child|toddler|baby|newborn|boy|girl|filh[oa]|crianca|menin[oa]) /;
+/**
+ * Un niño dicho por su edad: «my 8 month old», «mi peque de 8 meses», «tem 3 anos».
+ * No cuenta lo que lleva un dolor («hace 3 meses», «una herida de 2 semanas») ni un embarazo.
+ */
+const FEW = "(?:\\d{1,2}|un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|one|two|three|four|five|six|seven|eight|nine|ten|eleven|um|uma|dois|duas|quatro|sete|oito|nove|dez|onze)";
+const YEARS = "(?:[1-9]|1[0-2]|un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|one|two|three|four|five|six|seven|eight|nine|ten|um|dois|quatro|sete|oito|nove|dez)";
+const LITTLE_ONE = "(?:peques?|pequen[oa]s?|pequenit[oa]s?|pequenin[oa]s?|niet[oa]s?|net[oa]s?|sobrin[oa]s?|sobrinh[oa]s?|chiquit[oa]s?|chiquitin[oa]s?|chamac[oa]s?|cri[oa]s?|gemel[oa]s?|gemeos?|al|la|el|una|uno|um|uma)";
+const LASTS = "(?! (?:con|com|de|que|sin|sem|en|em|ago|y medio con) )";
+const BABY_AGE = new RegExp(` (?:${FEW} (?:month|week|day)s? olds?|(?:${LITTLE_ONE} de|tiene|tem|cumplio|fez) ${FEW} (?:mes|meses|semanas?)${LASTS}) `);
+const CHILD_AGE = new RegExp(` (?:${YEARS} (?:year|yr)s? olds?|(?:${LITTLE_ONE} de|tiene|tem|cumplio|fez) ${YEARS} (?:anos?|anitos?|aninhos?)${LASTS}) `);
+const PREGNANT = / (?:embaraz[a-z]*|gravid[a-z]*|pregnan[a-z]*|gestacion|gestacao) /;
+const isBaby = (t: string): boolean => BABY.test(t) || (BABY_AGE.test(t) && !PREGNANT.test(t));
+const isChild = (t: string): boolean => CHILD.test(t) || CHILD_AGE.test(t) || isBaby(t);
 
 /** El niño como sujeto, y cualquier medicina (CR-6). */
 const CHILD_WORD = "(?:hij[oa]s?|nin[oa]s?|nen[ea]s?|bebes?|niet[oa]s?|sobrin[oa]s?|son|daughter|kid|kids|child|toddler|baby|boy|girl|grandson|granddaughter|nephew|niece|filh[oa]s?|crianca|menin[oa]|net[oa]s?|sobrinh[oa]s?)";
@@ -247,7 +260,7 @@ export function guideForStatement(text: string, leads = false): string | null {
   const t = foldText((text ?? "").slice(0, MAX_CHARS + 1));
   const hit = ruleFor(t);
   if (!hit?.key || (leads && !hit.leads)) return null;
-  const key = (hit.baby && BABY.test(t) && hit.baby) || (hit.child && CHILD.test(t) && hit.child) || hit.key;
+  const key = (hit.baby && isBaby(t) && hit.baby) || (hit.child && isChild(t) && hit.child) || hit.key;
   return ABOUT.test(t) && key !== "ninos-deshidratacion" ? null : key;
 }
 
@@ -270,7 +283,7 @@ export function withoutGuide(text: string): "health" | "other" | null {
 const OTHER_EXTRA_WORDS = 2;
 
 /** ¿Habla de un niño o de un bebé? */
-export const namesChild = (text: string): boolean => CHILD.test(foldText(text));
+export const namesChild = (text: string): boolean => isChild(foldText(text));
 
 /*
  * La guía de primeros auxilios que acompaña al texto de crisis (auditoría del
