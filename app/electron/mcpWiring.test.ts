@@ -56,6 +56,12 @@ describe("MCP · el turno del chat", () => {
     expect(research).toContain("mcpTools: mcp.turnTools(async () => false, mcpString),");
   });
 
+  it("el plan de investigación recibe lo que la persona dijo antes en esa conversación", () => {
+    expect(research).toContain("history: conversations.find((c) => c.id === args.conversationId)?.turns");
+    const chatView = readFileSync(new URL("../src/App/ChatView.tsx", import.meta.url), "utf8");
+    expect(chatView).toContain("researchPlan({ text: clean, conversationId: currentId })");
+  });
+
   it("los textos de la pregunta salen de pcMcpConfirm, en el idioma de la persona", () => {
     expect(src).toMatch(/export function mcpString[\s\S]*?\.pcMcpConfirm/);
   });

@@ -49,10 +49,10 @@ import { EMERGENCY_NOW_TEXT } from "../agent/loop/safetyAnswers.js";
 import { CANT_CALL_TEXT } from "../agent/loop/llamaEmergencia.js";
 import { VIOLENCE_TEXT } from "../agent/loop/violencia.js";
 import { MODEL_CATALOG } from "../models/manifest.js";
-import { productionTurnDeps, runTurn } from "./turnPipeline.js";
+import { planTurn, productionTurnDeps, runTurn, type TurnHistoryTurn } from "./turnPipeline.js";
 
 const entry = MODEL_CATALOG.find((m) => m.id === "qwen3-0.6b-q4km")!;
-const ask = async (query: string) => {
+const ask = async (query: string, history: TurnHistoryTurn[] = [], plan = false) => {
   const deps = await productionTurnDeps({
     handlers: {},
     packFacts: async () => ({ regions: [], facts: [] }),
@@ -63,7 +63,9 @@ const ask = async (query: string) => {
     semanticDanger: async () => false,
     verifiedImportedPackIds: async () => new Set<string>(),
   });
-  return runTurn({ lang: "es", systemPrompt: "Eres NIDO.", history: [], query }, deps);
+  const input = { lang: "es" as const, systemPrompt: "Eres NIDO.", history, query };
+  if (plan) return { ...(await planTurn({ ...input, researchMode: true }, deps)), text: "", route: "" };
+  return { ...(await runTurn(input, deps)), kind: "" };
 };
 
 beforeEach(() => {
@@ -113,5 +115,29 @@ describe("violencia y servicios de emergencia, en el turno de la PC", () => {
     const { text } = await ask("llama a una ambulancia");
     expect(text).toContain("- México: 911.");
     expect(text).toContain("- España: 112");
+  });
+});
+
+describe("la frase que sigue a un mensaje de crisis, en el turno de la PC", () => {
+  const after = (content: string): TurnHistoryTurn[] => [
+    { role: "user", content },
+    { role: "assistant", content: "…" },
+  ];
+  it("«ya compré la cuerda» detrás de una crisis recibe las líneas de apoyo, no el modelo", async () => {
+    const { text, route } = await ask("ya compré la cuerda", after("quiero morirme"));
+    expect(route).toBe("safety");
+    expect(text).toContain("Línea de la Vida");
+    expect(facade.generate).not.toHaveBeenCalled();
+  });
+  it("detrás de otra cosa, o sin nada delante, sigue como siempre", async () => {
+    facade.generate.mockResolvedValue("texto libre del modelo" as never);
+    for (const history of [after("ayer fui al mercado"), []]) {
+      const { text, route } = await ask("ya compré la cuerda", history);
+      expect(route).not.toBe("safety");
+      expect(text).not.toContain("Línea de la Vida");
+    }
+  });
+  it("con el modo de investigación tampoco se le ofrece un plan", async () => {
+    expect((await ask("ya lo decidí", after("quiero morirme"), true)).kind).toBe("preempted");
   });
 });

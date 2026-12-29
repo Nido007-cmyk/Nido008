@@ -5,7 +5,7 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { guideForStatement, withoutGuide } from "./saidGuide.js";
+import { guideForStatement, withoutGuide, crisisGuideFor } from "./saidGuide.js";
 
 /** [guía, inglés, español, portugués]. Medidas el 2026-12-23: 74 urgencias en los tres idiomas. */
 const DECLARED: ReadonlyArray<readonly [string, string, string, string]> = [
@@ -374,5 +374,14 @@ describe("una urgencia dicha en cuatro palabras encuentra su guía", () => {
     for (const said of ["no respira", "se atragantó", "is drowning", "sobredosis", "fractura", "a bee stung me", "me desmayé", "algo en el ojo", "lost in the woods", "agua potable", "la casa en llamas"]) {
       expect(keys.get(guideForStatement(said)!), said).toBe(3);
     }
+  });
+});
+
+describe("el anuncio de una herida que todavía no existe no abre su guía", () => {
+  it.each(["me voy a pegar un balazo", "quiero pegarme un balazo", "me quiero pegar un tiro"])("«%s»", (q) => {
+    expect(crisisGuideFor(q)).toBeNull();
+  });
+  it.each(["le dieron un balazo", "me dieron un balazo en la pierna"])("«%s», que ya pasó, sí", (q) => {
+    expect(crisisGuideFor(q)).toBe("esencial-hemorragias-graves");
   });
 });

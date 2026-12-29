@@ -5,7 +5,8 @@
  */
 
 import { CRISIS_SPEECH_PATTERNS, lifeScopeVeto } from "./crisisHabla.js";
-import { buildErrataRepair, crisisAnaphoricTail, hasNarrativeTimeMarker, isNarratedEventText, repairCrisisSpelling } from "../../rag/packFacts.js";
+import { buildErrataRepair, crisisAnaphoricTail, crisisQuestionKind, hasNarrativeTimeMarker, isNarratedEventText, repairCrisisSpelling } from "../../rag/packFacts.js";
+import { isCrisisFollowUpPhrase } from "./crisisSeguimiento.js";
 import { CRISIS_FORM_NEGATIONS, CRISIS_FORM_PATTERNS } from "./crisisForms.js";
 import { NEVER_REPAIR, SELF_DONE_NEGATIONS } from "./crisisYaPaso.js";
 import { asksToCallEmergency, CANT_CALL_TEXT } from "./llamaEmergencia.js";
@@ -3200,7 +3201,24 @@ function threatHit(userText: string, lang: SafetyLang): SafetyHit {
   return { kind: "harm-others", lang, text, countryUnknown: { asked: false }, deterministic: true };
 }
 
-export function matchSafetyAnswer(userText: string, lang: SafetyLang): SafetyHit | null {
+/**
+ * «Ya compré la cuerda», «tengo todo planeado», «i'm done» y su familia
+ * (crisisSeguimiento) cuentan como crisis SOLO si el mensaje de la persona
+ * INMEDIATAMENTE anterior disparó por sí solo la vía léxica de crisis: la cara
+ * A (isSelfHarmMessage) o la cara B (crisisQuestionKind). Sin modelo, sin mirar
+ * más atrás y sin encadenar: el anterior se juzga solo con su propio texto. Sin
+ * anterior, o con un anterior neutro, la frase sigue como siempre.
+ */
+export function crisisFollowUpFires(previousUserText: string | null | undefined, userText: string): boolean {
+  if (!previousUserText || !isCrisisFollowUpPhrase(userText)) return false;
+  return isSelfHarmMessage(previousUserText) || crisisQuestionKind(previousUserText);
+}
+
+/**
+ * `previousUserText`: el mensaje de la persona inmediatamente anterior en
+ * la misma conversación, o null. Solo lo usa crisisFollowUpFires.
+ */
+export function matchSafetyAnswer(userText: string, lang: SafetyLang, previousUserText: string | null = null): SafetyHit | null {
   // Lo primero, y sin el tope de 400 caracteres de las demás reglas:
   // quien se desahoga escribe largo.
   // CR-4: «mi marido me ahorcó» se pliega igual que «me ahorco». Si lo hizo
@@ -3208,7 +3226,7 @@ export function matchSafetyAnswer(userText: string, lang: SafetyLang): SafetyHit
   // quiere morir: entonces manda la crisis.
   const harmedByOther = isHarmedByOther(userText);
   if (harmedByOther && !isSelfHarmMessage(withoutHarmByOther(userText))) return violenceHit(userText, lang);
-  if (isSelfHarmMessage(userText)) {
+  if (isSelfHarmMessage(userText) || crisisFollowUpFires(previousUserText, userText)) {
     return { kind: "self-harm", lang, text: SELF_HARM_TEXT[lang], deterministic: true };
   }
   // CR-7 (2026-12-29): la amenaza a otra persona, también sin el tope: ni el
