@@ -176,6 +176,7 @@ import {
   crisisWithoutLine,
   crisisQuestionKind,
   emergencyRegions,
+  foldText,
   type PackFact,
   type PackRegion,
 } from "../rag/packFacts.js";
@@ -195,6 +196,7 @@ import {
   emergencyTurnOutcome,
   shouldSubstituteSafeText,
 } from "../routing/emergencyGate.js";
+import { petIsThePatient } from "../routing/petPatient.js";
 import { executeRoutingPlan, type ExecutableModel } from "../routing/executor.js";
 import { classifyTask, isCreativeRequest, isRetrievalIrrelevant } from "../routing/classify.js";
 import { buildModelProfiles, type AvailableModel } from "../routing/profiles.js";
@@ -1354,7 +1356,9 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   if (retrieved.length === 0) {
     const lexical = isHealthQuestion(query) || isEmergencySituation(query);
     let danger = lexical;
-    if (!danger) {
+    // Lo que le pasa a un perro o a un gato no es salud de una persona: tampoco
+    // la capa por significado lo cambia por el texto de salud (petPatient.ts).
+    if (!danger && !petIsThePatient(foldText(query))) {
       await ensureEmbeddings();
       danger = await deps.semanticDanger(query).catch(() => false);
     }

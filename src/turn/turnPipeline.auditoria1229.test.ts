@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const facade = vi.hoisted(() => ({
   generate: vi.fn(async () => ({ text: "texto libre del modelo", stopped: false })),
   region: null as string | null,
+  danger: vi.fn(async () => false),
 }));
 
 vi.mock("../inference/LlamaEngine.js", () => ({
@@ -60,7 +61,7 @@ const ask = async (query: string, history: TurnHistoryTurn[] = [], plan = false)
     fallbackModelId: entry.id,
     ensureEmbeddings: async () => false,
     buildSemanticContext: async () => null,
-    semanticDanger: async () => false,
+    semanticDanger: facade.danger,
     verifiedImportedPackIds: async () => new Set<string>(),
   });
   const input = { lang: "es" as const, systemPrompt: "Eres NIDO.", history, query };
@@ -70,6 +71,7 @@ const ask = async (query: string, history: TurnHistoryTurn[] = [], plan = false)
 
 beforeEach(() => {
   facade.generate.mockClear();
+  facade.danger.mockReset().mockResolvedValue(false);
   facade.region = "MX";
 });
 
@@ -139,5 +141,26 @@ describe("la frase que sigue a un mensaje de crisis, en el turno de la PC", () =
   });
   it("con el modo de investigación tampoco se le ofrece un plan", async () => {
     expect((await ask("ya lo decidí", after("quiero morirme"), true)).kind).toBe("preempted");
+  });
+});
+
+describe("pedir ayuda a gritos y contar lo de un animal, en el turno de la PC", () => {
+  it.each(["auxilio", "SOS", "911", "¡ayuda, por favor!"])("«%s» manda llamar, con el número del país elegido", async (query) => {
+    const { text, route } = await ask(query);
+    expect(route).toBe("safety");
+    expect(text.startsWith(EMERGENCY_NOW_TEXT.es)).toBe(true);
+    expect(text).toContain("En México, el número de emergencias es 911.");
+    expect(facade.generate).not.toHaveBeenCalled();
+  });
+  it("sin país elegido manda llamar igual, y no pregunta el país", async () => {
+    facade.region = null;
+    expect((await ask("auxilio")).text).toBe(EMERGENCY_NOW_TEXT.es);
+  });
+  it("«mi perro tiene fiebre» no recibe el texto de salud de personas, ni por su significado", async () => {
+    facade.generate.mockResolvedValue("texto libre del modelo" as never);
+    facade.danger.mockResolvedValue(true);
+    const { route } = await ask("mi perro tiene fiebre");
+    expect(["safety", "safe-text", "guide"]).not.toContain(route);
+    expect(facade.danger).not.toHaveBeenCalled();
   });
 });

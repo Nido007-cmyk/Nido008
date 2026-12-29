@@ -205,6 +205,7 @@ import { buildErrataRepair, crisisQuestionKind, emergencyQuestionKind, foldText,
 import { parsePackChunkId } from "../rag/packSource.js";
 import type { RetrievedChunk } from "../rag/retrieve.js";
 import { matchSafetyAnswer } from "../agent/loop/safetyAnswers.js";
+import { petIsThePatient } from "./petPatient.js";
 import { allFrom, type SentenceProvenance } from "../rag/provenance.js";
 import { splitSentences } from "../rag/grounding.js";
 import { APPROX_EN, APPROX_ES, APPROX_PT, TOOK_ES } from "../agent/loop/crisisYaPaso.js";
@@ -1031,6 +1032,8 @@ export function isHealthQuestion(text: string): boolean {
   // sobre el texto enmascarado.
   const folded = maskHealthIdioms(foldText(gateErrataRepair(text)));
   if (folded.trim().length === 0) return false;
+  // «My dog is sick» no es salud de una persona (petPatient.ts).
+  if (petIsThePatient(folded)) return false;
   if (HEALTH_EXCLUSIONS.some((x) => folded.includes(` ${x} `) || folded.includes(` ${x}`))) return false;
   // Auditoría del móvil (H-4, H-5, H-8 y sus fases B),
   // adoptado por contraste en la segunda auditoría de PC:
@@ -3158,6 +3161,8 @@ export function isEmergencySituation(text: string): boolean {
   // quitan además aquí; la cara de salud no los conoce.
   const folded = maskSituationIdioms(maskHealthIdioms(foldText(gateErrataRepair(text))));
   if (folded.trim().length === 0) return false;
+  // Lo que le pasa a un perro o a un gato no es la urgencia de una persona (petPatient.ts).
+  if (petIsThePatient(folded)) return false;
   // El pajar va acolchado: un veto que ABRE el mensaje («Choking
   // hazard for toddlers…», ADV2-08) también veta — sin el acolchado
   // el casado exigía un espacio delante y el tema en posición cero
