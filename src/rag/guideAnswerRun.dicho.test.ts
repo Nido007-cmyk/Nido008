@@ -143,3 +143,9 @@ describe("si nadie nombra a un niño, la guía es la de adultos", () => {
     }
   });
 });
+
+it("a un perro enfermo no le llega al modelo un artículo de personas, y sí la guía de perros y gatos", async () => {
+  const pets = chunk("pack:nido-campo:1", "First aid for dogs and cats", 0.7);
+  retrieveMock.mockImplementation(async (q: string) => (q === "first aid for dogs and cats" ? [pets] : [chunk("essentials:en:1", "Whooping cough", 0.74), NOTE]));
+  expect(await answerFromGuide("my dog is 3 years old and has a cough", "en")).toEqual({ answer: null, retrieved: [pets] });
+});
