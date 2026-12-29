@@ -24,7 +24,7 @@
  */
 
 import { didSomething, gateActionClaims } from "./actionClaims.js";
-import { expandReminders, multiReminderText } from "./reminderMulti.js";
+import { durationWithoutTime, expandReminders, multiReminderText } from "./reminderMulti.js";
 import { normalizeForRouting } from "./routingText.js";
 import { readNumbers } from "./numberReading.js";
 import { estimateTokens } from "./contextBudget.js";
@@ -1764,7 +1764,8 @@ async function runAgentLoopCore(
       return { stopped: false, timedOut: false, response: routerMessage("reminderSaveFailed", lang), intent, toolUses: [{ name: "create_reminder", result: "Error: no se guardó ningún recordatorio.", ok: false }] };
     }
     return {
-      stopped: false, timedOut: false, response: multiReminderText(done, failed, lang),
+      stopped: false, timedOut: false,
+      response: multiReminderText(done, failed, lang, multiReminders.find((a) => a.untilDays)?.untilDays, multiReminders.some((a) => a.runsOut)),
       intent,
       toolUses: done.map((d) => ({ name: "create_reminder", result: `Recordatorio creado vía pre-router determinístico: «${d.text}» (${d.when.trim()}).`, ok: true })),
     };
@@ -1783,6 +1784,14 @@ async function runAgentLoopCore(
     }
   }
   const reminderLang: RouterLang = options.lang === "en" || options.lang === "pt" ? options.lang : "es";
+  // «Tomar el antibiótico durante 7 días» sin hora se guardaba como un aviso
+  // de una vez, sin hora y con la duración en el título: se pide la hora.
+  if (reminderAction && !reminderAction.dueAt && !fillWithRepeat && !starterFill) {
+    const days = durationWithoutTime(userText);
+    if (days) {
+      return { stopped: false, timedOut: false, response: routerMessage("reminderDurationAskTime", reminderLang, { days: String(days) }), intent, toolUses: [], deterministic: true };
+    }
+  }
   // 0.1.32: fecha sin contenido («ponme un recordatorio para el lunes»):
   // se pregunta qué recordar en vez de mandar el turno al modelo.
   if (!reminderAction && fastPathAllowed("create_reminder")) {

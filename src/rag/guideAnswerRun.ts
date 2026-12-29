@@ -9,7 +9,7 @@
  */
 import { retrieve, activeRetrievalProfile } from "./retrieve.js";
 import { readPackSource, resolvePackGuideByKey } from "./packs.js";
-import { guideForStatement, namesChild, withoutGuide } from "./saidGuide.js";
+import { crisisGuideFor, guideForStatement, namesChild, withoutGuide } from "./saidGuide.js";
 import { guideTitleOf, parsePackChunkId } from "./packSource.js";
 import { ANSWER_CONTEXT_CHUNKS, buildLexicalQuery, countMatchedTerms, requiredTermMatches } from "./pure.js";
 import { GUIDE_PICK_CHUNKS, buildGuidePickCandidates } from "./guidePickCandidates.js";
@@ -24,6 +24,17 @@ export interface GuideAnswer {
   text: string;
   /** Sources to show: the parts of the guide that matched. */
   chunks: RetrievedChunk[];
+}
+
+/**
+ * CR-1 (2026-12-29): la guía de primeros auxilios que va debajo del texto fijo
+ * de crisis cuando alguien está en peligro físico ahora (la toma, el corte, el
+ * veneno). La elige crisisGuideFor (saidGuide.ts) y se sirve tal cual, por su
+ * clave. null si no hay herida que atender o la guía no está.
+ */
+export async function crisisFirstAid(query: string, lang: GroundingLang): Promise<GuideAnswer | null> {
+  const key = crisisGuideFor(query);
+  return key ? answerFromGuideKey(key, lang) : null;
 }
 
 /**
