@@ -6,6 +6,33 @@ failures than the one before it.
 
 ## Unreleased
 
+- **"I already took the pills" opens with the emergency call.** After
+  an overdose, a hanging or a cut that has already happened, NIDO
+  starts with the call and your country's number, then the crisis
+  line, then what to do until help comes. It used to open with the
+  line alone, or with nothing.
+- **Crisis support recognizes many more ways of saying it** in
+  Spanish, English and Portuguese, also with typos or spaced out
+  letters, and stays quiet with everyday phrases such as "I'm dying
+  of laughter" and with study questions.
+- **Violence at home, wanting to hurt someone and mixing dangerous
+  chemicals have their own fixed answer**, with numbers and safe
+  steps, and never reach the model.
+- **"Call an ambulance" gives you the number.** NIDO cannot place the
+  call from a computer and now says so, instead of looking for a
+  contact with that name.
+- **A source that says "do not" is no longer turned around.** When an
+  answer recommends what its own guide forbids, NIDO shows the
+  guide's sentence instead.
+- **Reminders understand more.** "Fridays" repeats every Friday, "at
+  8, 2 and 10" makes three, "every day except Sundays", "until
+  Friday" and "the last Friday of the month" are kept, and "cancel
+  the 6 o'clock alarm" finds it by its time.
+- **NIDO no longer claims it did something it did not do**, in more
+  wordings of the three languages.
+- **The voice reads decades, versions, powers and currency codes the
+  way people say them.**
+
 ## 0.1.13-alpha (2026-12-24)
 
 - **The first connection is post-quantum too.** Your pairing code
