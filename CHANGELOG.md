@@ -24,6 +24,12 @@ failures than the one before it.
 - **"Call an ambulance" gives you the number.** NIDO cannot place the
   call from a computer and now says so, instead of looking for a
   contact with that name.
+- **"My left arm hurts and I'm in a cold sweat" opens the heart attack
+  guide.** NIDO took it for an everyday ache. Other warning signs next
+  to an ache are no longer waved off either.
+- **"Help", "SOS" or "911" alone gets the call to emergency services**,
+  with your country's number, in the three languages.
+- **A sick dog or cat no longer opens a guide written for people.**
 - **A source that says "do not" is no longer turned around.** When an
   answer recommends what its own guide forbids, NIDO shows the
   guide's sentence instead.

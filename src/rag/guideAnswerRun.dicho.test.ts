@@ -75,3 +75,23 @@ describe("una molestia de la que no habla ninguna guía", () => {
     expect(out.retrieved).toEqual([NOTE]);
   });
 });
+
+describe("las señales de un infarto y lo que le pasa a un animal", () => {
+  it("el brazo izquierdo con sudor frío abre la guía del infarto, en los tres idiomas", async () => {
+    for (const [said, lang] of [["me duele el brazo izquierdo y estoy sudando frío", "es"], ["my left arm hurts and i feel nauseous", "en"], ["meu braço esquerdo dói e estou suando frio", "pt"]] as const) {
+      const out = await answerFromGuide(said, lang);
+      expect(out.answer?.text, said).toContain("Primera parte de esencial-dolor-de-pecho-infarto.");
+    }
+  });
+
+  it("a un perro o a un gato no se le enseña una guía de personas, ni se le da al modelo; la suya sí", async () => {
+    const PETS = chunk("pack:nido-campo:7", "Primeros auxilios para perros y gatos", 0.8);
+    for (const [said, lang] of [["my dog has a fever", "en"], ["mi perro se atragantó", "es"], ["o meu gato está vomitando", "pt"]] as const) {
+      retrieveMock.mockResolvedValue([FEVER, FOOD, PETS]);
+      const out = await answerFromGuide(said, lang);
+      expect(out.answer, said).toBeNull();
+      expect(out.retrieved, said).toEqual([PETS]);
+      expect(byKey, said).not.toHaveBeenCalled();
+    }
+  });
+});

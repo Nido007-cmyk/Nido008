@@ -9,6 +9,8 @@
  */
 import { retrieve, activeRetrievalProfile } from "./retrieve.js";
 import { readPackSource, resolvePackGuideByKey } from "./packs.js";
+import { petIsThePatient } from "../routing/petPatient.js";
+import { foldText } from "./packFacts.js";
 import { crisisGuideFor, guideForStatement, namesChild, withoutGuide } from "./saidGuide.js";
 import { guideTitleOf, parsePackChunkId } from "./packSource.js";
 import { ANSWER_CONTEXT_CHUNKS, buildLexicalQuery, countMatchedTerms, requiredTermMatches } from "./pure.js";
@@ -56,6 +58,12 @@ export async function answerFromGuide(
   try {
     // 0.1.60: «resúmeme la guía de RCP» busca por «la guía de RCP».
     const short = wantsShortGuide(query);
+    // A un perro o a un gato no se le enseña una guía de personas, ni la lee el
+    // modelo como fuente; la de NIDO Campo sí puede ir (petPatient.ts).
+    if (!short && petIsThePatient(foldText(query))) {
+      retrieved = await retrieve(retrievalQuery ?? query, ANSWER_CONTEXT_CHUNKS);
+      return { answer: null, retrieved: retrieved.filter((c) => !isEssentialsChunk(c.chunkId)) };
+    }
     retrieved = await retrieve(short ? stripShortRequest(query) : (retrievalQuery ?? query), ANSWER_CONTEXT_CHUNKS);
     // 0.1.86: packs the signed door imported and verified also travel the
     // literal route (their text passed the door's signature check, the same
