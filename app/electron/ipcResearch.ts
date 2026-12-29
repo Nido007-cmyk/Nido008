@@ -13,7 +13,7 @@ import { currentRateForEstimate, estimatePlanCost, planCoverage } from "../../sr
 import { researchBudget, type ResearchBudget } from "../../src/services/researchBudgets.js";
 import { getResearchReport } from "../../src/services/researchReports.js";
 import { loadAllPackFacts } from "../../src/rag/packs.js";
-import { benchAbort, handle, inFlightTurn, mcp, mcpString, prefs, session } from "./services.ts";
+import { benchAbort, conversations, handle, inFlightTurn, mcp, mcpString, prefs, session } from "./services.ts";
 
 /** Registra estos canales; installServices() la llama en su sitio de siempre. */
 export function registerResearchIpc(): void {
@@ -34,7 +34,7 @@ export function registerResearchIpc(): void {
   // si hay plan, la persona lo ve, lo edita y el envío lo trae
   // de vuelta en el payload de turn-send. Planear no crea
   // conversación ni toca el historial.
-  handle("nido:research-plan", async (_event, args: { text: string }) => {
+  handle("nido:research-plan", async (_event, args: { text: string; conversationId?: string | null }) => {
     if (!session) return { ok: false, reason: "locked" };
     if (inFlightTurn) return { ok: false, reason: "turn-in-flight" };
     const deps = await productionTurnDeps({
@@ -56,6 +56,9 @@ export function registerResearchIpc(): void {
         lang: prefs.lang,
         systemPrompt: "",
         researchMode: true,
+        // Lo que la persona dijo antes: «ya lo decidí» detrás de una crisis
+        // recibe la ayuda, no un plan de investigación (crisisSeguimiento.ts).
+        history: conversations.find((c) => c.id === args.conversationId)?.turns.map((t) => ({ role: t.role, content: t.text })),
       },
       deps,
     );

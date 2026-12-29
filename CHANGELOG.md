@@ -15,6 +15,9 @@ failures than the one before it.
   Spanish, English and Portuguese, also with typos or spaced out
   letters, and stays quiet with everyday phrases such as "I'm dying
   of laughter" and with study questions.
+- **NIDO listens to what comes right after.** "I have it all planned"
+  or "I bought a rope" says nothing alone. Right after a message
+  about wanting to die, it now gets the crisis lines.
 - **Violence at home, wanting to hurt someone and mixing dangerous
   chemicals have their own fixed answer**, with numbers and safe
   steps, and never reach the model.

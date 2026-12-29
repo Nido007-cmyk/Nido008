@@ -920,7 +920,7 @@ export function ChatView({
         setPlanning(true);
         setPhase("researchPlanPlanning");
         try {
-          const rp = await window.nido.researchPlan({ text: clean });
+          const rp = await window.nido.researchPlan({ text: clean, conversationId: currentId });
           if (rp?.ok && rp.outcome?.kind === "plan" && rp.outcome.plan) {
             setPendingPlan({ plan: rp.outcome.plan, text: clean });
             setDraft("");

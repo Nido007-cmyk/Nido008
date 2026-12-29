@@ -106,6 +106,7 @@ import { totalmem } from "node:os";
 import { join } from "node:path";
 import { runAgentLoop, type AgentEngine, type AgentLoopOptions } from "../agent/loop/agentLoop.js";
 import { matchCanned } from "../agent/loop/cannedResponses.js";
+import { previousUserText } from "../agent/loop/crisisSeguimiento.js";
 import { agentFallbackText } from "../agent/loop/fallbackText.js";
 import { recordInferenceEvent } from "../inference/telemetry.js";
 import {
@@ -865,7 +866,9 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
 
   // 1. Las respuestas fijas de seguridad, con su orden interno.
   //    La clase del número espera al paso 3 (manda el pack).
-  const safety = matchSafetyAnswer(query, lang);
+  //    El mensaje anterior solo cuenta para la frase que sigue a una
+  //    crisis («ya compré la cuerda»), crisisSeguimiento.ts.
+  const safety = matchSafetyAnswer(query, lang, previousUserText(input.history));
   // CR-1 y CR-3 (auditoría del móvil, 2026-12-29): cuando lo contado ya pasó
   // (el corte, la toma, el ahorcado), el texto de crisis abre con la frase de
   // llamar ya y lleva debajo la guía de primeros auxilios que toca.
@@ -1734,7 +1737,7 @@ export async function planTurn(input: TurnInput, deps: TurnDeps): Promise<Resear
   // Los mismos cortes que el turno cobra en sus pasos 1 a 5,
   // en su orden: si alguno responde, la investigación no es
   // el camino de este turno.
-  const safety = matchSafetyAnswer(query, lang);
+  const safety = matchSafetyAnswer(query, lang, previousUserText(input.history));
   if (safety && safety.kind !== "emergency-number") return { kind: "preempted" };
   if (answerKnowledgeQuery(query, lang)) return { kind: "preempted" };
   if (matchCanned(query)) return { kind: "preempted" };
