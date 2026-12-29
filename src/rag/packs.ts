@@ -314,6 +314,26 @@ export async function readPackSource(chunkId: string): Promise<PackSourceDoc | n
   return markUsedPart(guide, head.source ?? "", rows, ref.rowId);
 }
 
+/**
+ * La clave de la guía de la que salió un trozo («ninos-quemaduras») y las
+ * preguntas que esa guía lleva apuntadas. null si el pack no enlaza sus trozos
+ * con sus guías. Solo lectura.
+ */
+export async function guideOfChunk(chunkId: string): Promise<{ key: string; questions: string[] } | null> {
+  const ref = parsePackChunkId(chunkId);
+  const pack = ref && (await knowledgePacks()).find((p) => p.id === ref.packId);
+  const open = pack ? await openPack(pack) : null;
+  if (!ref || !open || open.formatVersion < 2) return null;
+  const guide = await open.db
+    .getFirstAsync<{ id: number; key: string }>("SELECT g.id, g.key FROM chunks c JOIN guides g ON g.id = c.guide WHERE c.id = ?", [ref.rowId])
+    .catch(() => null); // silencio-justificado: un pack con otro esquema no dice de qué guía es el trozo, y se sigue como antes
+  if (!guide) return null;
+  const rows = await open.db
+    .getAllAsync<{ keys: string | null }>("SELECT keys FROM chunks WHERE guide = ? ORDER BY id", [guide.id])
+    .catch(() => []); // silencio-justificado: un pack sin preguntas apuntadas sigue diciendo de qué guía es el trozo
+  return { key: guide.key, questions: rows.flatMap((r) => (r.keys ?? "").split("\n")).filter((q) => q.trim().length > 0) };
+}
+
 export interface PackGuideEntry {
   id: number;
   key: string;

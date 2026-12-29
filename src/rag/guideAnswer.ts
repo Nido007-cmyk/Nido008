@@ -29,7 +29,8 @@ import { guideTitleOf, parsePackChunkId, type PackSourceDoc } from "./packSource
 import { detectTextLang, splitSentences, type GroundingLang } from "./grounding.js";
 import type { SentenceProvenance } from "./provenance.js";
 import { BGE_SMALL_EN_PROFILE, guideMinScore, type EmbeddingProfile } from "./embeddingProfile.js";
-import { buildLexicalQuery, countMatchedTerms, requiredTermMatches } from "./pure.js";
+import { buildLexicalQuery, countExactMatchedTerms, countMatchedTerms, requiredTermMatches } from "./pure.js";
+import { namesChild } from "./saidGuide.js";
 import { isEmergencySituation } from "../routing/emergencyGate.js";
 
 /**
@@ -380,7 +381,31 @@ const CHILD_MENTION_WORDS = [
 
 function queryNamesChild(query: string): boolean {
   const words = foldForSense(query).split(/[^a-z0-9]+/).filter(Boolean);
-  return words.some((w) => CHILD_MENTION_WORDS.some((s) => w === s || w === `${s}s` || w === `${s}es`));
+  return words.some((w) => CHILD_MENTION_WORDS.some((s) => w === s || w === `${s}s` || w === `${s}es`)) || namesChild(query);
+}
+
+/**
+ * La guía de NIDO Esencial que habla de lo mismo que una de NIDO Niños: la de
+ * quien no nombra a un niño («qué hago si me quemo la mano» abría «Quemaduras en
+ * niños»), y la que se enseña si la colección de niños no está descargada. La
+ * deshidratación no tiene gemela.
+ */
+export const ADULT_GUIDE: Readonly<Record<string, string>> = {
+  "ninos-quemaduras": "esencial-quemaduras",
+  "ninos-atragantamiento-por-edades": "esencial-atragantamiento",
+  "ninos-fiebre-por-edad": "esencial-fiebre",
+  "ninos-golpes-caidas": "esencial-golpe-en-la-cabeza-y-columna",
+  "ninos-cuando-ir-a-urgencias": "esencial-signos-de-alarma",
+};
+
+/** ¿Se eligió una guía de niños para una pregunta que no nombra a ninguno? */
+export const isKidsGuideForAdult = (pick: RetrievedChunk, query: string): boolean => isKidsGuideChunk(pick.chunkId) && !queryNamesChild(query);
+
+/** La pregunta es, palabra por palabra, una de las que la guía lleva apuntadas: es de esa guía. */
+export function isOwnQuestion(query: string, questions: readonly string[]): boolean {
+  const terms = buildLexicalQuery(query)?.terms ?? [];
+  if (terms.length < 2) return false;
+  return questions.some((k) => countExactMatchedTerms(k, terms) === terms.length && (buildLexicalQuery(k)?.terms.length ?? 0) <= terms.length);
 }
 
 /**
@@ -551,6 +576,21 @@ export const WITHOUT_GUIDE: Record<GroundingLang, string> = {
   en: "NIDO has no guide about this, and it won't make up health advice. A pharmacist or your doctor can tell you what to take and how much. See a doctor if it doesn't get better in a few days, if it gets worse or if it worries you. What NIDO does have is when not to wait.",
   pt: "O NIDO não tem um guia sobre isso e não vai inventar um conselho de saúde. Um farmacêutico ou o seu médico podem dizer o que tomar e quanto. Marque uma consulta se não melhorar em alguns dias, se piorar ou se isso preocupar você. O que o NIDO tem é quando não se deve esperar.",
 };
+/**
+ * Con un niño, lo de esperar unos días no va delante de los signos de peligro.
+ * Primero la guía de cuándo ir a urgencias; al final, y solo «si no ves ninguno
+ * de estos signos», la cita si no mejora. Son los textos del móvil.
+ */
+export const CHILD_SIGNS_FIRST: Record<GroundingLang, string> = {
+  es: "NIDO no va a inventarte un consejo de salud para un niño. Mira primero estos signos de peligro.",
+  en: "NIDO won't make up health advice for a child. Check these danger signs first.",
+  pt: "O NIDO não vai inventar um conselho de saúde para uma criança. Veja primeiro estes sinais de perigo.",
+};
+export const CHILD_IF_NO_SIGNS: Record<GroundingLang, string> = {
+  es: "Si no ves ninguno de estos signos, un farmacéutico o su pediatra pueden decirte qué darle y cuánto. Pide cita si no mejora en unos días, si empeora o si te preocupa.",
+  en: "If you don't see any of these signs, a pharmacist or the child's doctor can tell you what to give and how much. See a doctor if it doesn't get better in a few days, if it gets worse or if it worries you.",
+  pt: "Se você não vir nenhum destes sinais, um farmacêutico ou o pediatra podem dizer o que dar e quanto. Marque uma consulta se não melhorar em alguns dias, se piorar ou se isso preocupar você.",
+};
 const SOURCE: Record<GroundingLang, string> = { es: "Fuentes de la guía", en: "Guide sources", pt: "Fontes do guia" };
 const CALL: Record<GroundingLang, string> = {
   es: "Si alguien está en peligro, llama primero al número de emergencias.",
@@ -658,6 +698,8 @@ export function guideAnswerProvenance(text: string): SentenceProvenance[] {
     Object.values(MORE_SHORT).includes(p) ||
     Object.values(CALL).includes(p) ||
     Object.values(WITHOUT_GUIDE).includes(p) ||
+    Object.values(CHILD_SIGNS_FIRST).includes(p) ||
+    Object.values(CHILD_IF_NO_SIGNS).includes(p) ||
     Object.values(SOURCE).some((s) => p.startsWith(`${s}: `));
   const out: SentenceProvenance[] = [];
   for (const para of text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)) {

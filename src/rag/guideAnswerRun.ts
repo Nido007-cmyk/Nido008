@@ -8,7 +8,7 @@
  * unrelated section never appears as source 1). Never throws.
  */
 import { retrieve, activeRetrievalProfile } from "./retrieve.js";
-import { readPackSource, resolvePackGuideByKey } from "./packs.js";
+import { guideOfChunk, readPackSource, resolvePackGuideByKey } from "./packs.js";
 import { petIsThePatient } from "../routing/petPatient.js";
 import { foldText } from "./packFacts.js";
 import { crisisGuideFor, guideForStatement, namesChild, withoutGuide } from "./saidGuide.js";
@@ -18,7 +18,7 @@ import { GUIDE_PICK_CHUNKS, buildGuidePickCandidates } from "./guidePickCandidat
 import type { RetrievedChunk } from "./retrieve.types.js";
 import type { GroundingLang, GroundingResult } from "./grounding.js";
 import type { SentenceProvenance } from "./provenance.js";
-import { composeGuideAnswer, isEssentialsChunk, isLiteralGuideChunk, pickGuideChunk, pickIsSignDenied, stripShortRequest, wantsShortGuide, WITHOUT_GUIDE, type LiteralRouteContext } from "./guideAnswer.js";
+import { ADULT_GUIDE, CHILD_IF_NO_SIGNS, CHILD_SIGNS_FIRST, composeGuideAnswer, isEssentialsChunk, isKidsGuideForAdult, isOwnQuestion, isLiteralGuideChunk, pickGuideChunk, pickIsSignDenied, stripShortRequest, wantsShortGuide, WITHOUT_GUIDE, type LiteralRouteContext } from "./guideAnswer.js";
 import { verifiedImportedPacks } from "../services/packImporter.js";
 import { isEmergencySituation } from "../routing/emergencyGate.js";
 
@@ -80,12 +80,15 @@ export async function answerFromGuide(
       : undefined;
     // Quien dice lo que le pasa a alguien va derecho a su guía (saidGuide.ts).
     const first = short ? null : guideForStatement(query, true);
-    const answer = first ? await answerFromGuideKey(first, lang) : null;
+    const answer = first ? await answerFromGuideOrTwin(first, lang) : null;
     if (answer) return { answer, retrieved };
     // Una molestia de la que no habla ninguna guía: se dice, y se enseña cuándo no hay que esperar.
     const none = short ? null : withoutGuide(query);
     if (none === "health") {
-      const signs = await answerFromGuideKey(namesChild(query) ? "ninos-cuando-ir-a-urgencias" : "esencial-signos-de-alarma", lang, true);
+      const child = namesChild(query);
+      const signs = await answerFromGuideOrTwin(child ? "ninos-cuando-ir-a-urgencias" : "esencial-signos-de-alarma", lang, true);
+      // Con un niño, los signos de peligro van primero y la cita si no mejora, al final.
+      if (signs && child) return { answer: { ...signs, text: withChildTail(`${CHILD_SIGNS_FIRST[lang]}\n\n${signs.text}`, lang) }, retrieved };
       if (signs) return { answer: { ...signs, text: `${WITHOUT_GUIDE[lang]}\n\n${signs.text}` }, retrieved };
     }
     // Ni se enseña la que más se parece ni se le da al modelo.
@@ -156,7 +159,7 @@ export async function answerFromGuide(
       if (!rescued) {
         // Una urgencia dicha en cuatro palabras no destaca en la búsqueda (saidGuide.ts).
         const said = guideForStatement(query);
-        return { answer: said ? await answerFromGuideKey(said, lang) : null, retrieved };
+        return { answer: said ? await answerFromGuideOrTwin(said, lang) : null, retrieved };
       }
       pick = rescued.pick;
       candidates = rescued.candidates;
@@ -228,6 +231,14 @@ export async function answerFromGuide(
         }
       }
     }
+    // Nadie nombra a un niño: la guía de adultos sobre lo mismo, salvo que la
+    // pregunta sea una de las que la de niños lleva apuntadas.
+    if (!short && isKidsGuideForAdult(pick, query)) {
+      const kids = await guideOfChunk(pick.chunkId);
+      const twin = kids && !isOwnQuestion(query, kids.questions) ? ADULT_GUIDE[kids.key] : undefined;
+      const forAdults = twin ? await answerFromGuideKey(twin, lang) : null;
+      if (forAdults) return { answer: forAdults, retrieved };
+    }
     const doc = await readPackSource(pick.chunkId);
     if (!doc) return { answer: null, retrieved };
     const sameGuide = candidates.filter((c) => c !== pick && guideTitleOf(c.title) === doc.title);
@@ -264,6 +275,20 @@ export async function answerFromGuideKey(guideKey: string, lang: GroundingLang, 
     console.warn("[guideAnswer]", e instanceof Error ? e.message : String(e));
     return null;
   }
+}
+
+/** La de niños viaja en una colección que se descarga: sin ella, su gemela de NIDO Esencial. */
+async function answerFromGuideOrTwin(guideKey: string, lang: GroundingLang, firstPart = false): Promise<GuideAnswer | null> {
+  const twin = ADULT_GUIDE[guideKey];
+  return (await answerFromGuideKey(guideKey, lang, firstPart)) ?? (twin ? answerFromGuideKey(twin, lang, firstPart) : null);
+}
+
+/** La cita si no mejora, al final de la guía y antes de la línea de fuentes. */
+function withChildTail(text: string, lang: GroundingLang): string {
+  const paras = text.split("\n\n");
+  const src = paras.findIndex((p) => /^(?:Fuentes de la guía|Guide sources|Fontes do guia): /.test(p));
+  paras.splice(src < 0 ? paras.length : src, 0, CHILD_IF_NO_SIGNS[lang]);
+  return paras.join("\n\n");
 }
 
 interface GuideIdentityGroup {
