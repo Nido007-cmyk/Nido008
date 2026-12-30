@@ -146,6 +146,17 @@ const CREATIVE_RE = new RegExp(
     "\\b(?:dame|sugi[eé]reme|sugiere|prop[oó]n(?:me)?|recomi[eé]ndame)\\s+(?:\\d+\\s+|unas?\\s+|algunas?\\s+|dos\\s+|tres\\s+|cinco\\s+)?ideas?\\b",
     "\\bqu[eé]\\s+puedo\\s+(?:cocinar|preparar|hacer\\s+de\\s+(?:comer|cenar|desayunar))\\b",
     "\\b(?:escr[ií]be(?:me)?|inv[eé]nta(?:me)?|redacta(?:me)?|crea(?:me)?)\\s+(?:un|una)\\s+(?:poema|cuento|historia|canci[oó]n|carta)\\b",
+    // 2026-12-30 (relevo, prueba rápida; puerto del móvil, PR #898): el mensaje corriente
+    // CON contenido también es una creación: «Escribe un mensaje corto y amable para mi
+    // vecina: mañana no puedo regar sus plantas» buscaba en los paquetes y traía «Setas
+    // venenosas». La señal de contenido es un adjetivo que describe el mensaje, o el
+    // texto dictado (tras los dos puntos, o con «diciendo»/«que diga»; el dictado solo
+    // vale para «mensaje», para que «escribe una nota: comprar leche» siga fuera). El
+    // mensaje pelado a una persona, sin adjetivo ni contenido, sigue fuera a propósito
+    // (decisión 2026-12-24): «escribe un mensaje a Ana» no entra.
+    "\\b(?:escr[ií]be(?:me)?|redacta(?:me)?|crea(?:me)?)\\s+(?:un|una)\\s+(?:mensaje|texto|correo|nota)\\s+(?:[^\\s]+\\s+){0,2}?(?:corto|corta|breve|amable|cordial|formal|sencillo|sencilla|bonito|bonita|cariñoso|cariñosa|largo|larga)\\b",
+    "\\b(?:escr[ií]be(?:me)?|redacta(?:me)?|crea(?:me)?)\\s+(?:un|una)\\s+mensaje\\b[^:]{0,60}?:\\s*\\S",
+    "\\b(?:escr[ií]be(?:me)?|redacta(?:me)?|crea(?:me)?)\\s+(?:un|una)\\s+mensaje\\s+(?:diciendo|que\\s+diga)\\b",
     // 2026-10-30 (prueba física): «Cuéntame un cuento largo sobre un zorro
     // que vive en un faro» no era creativo para esta lista y la respuesta
     // quedó capturada por un documento del propio usuario. La familia de
@@ -170,10 +181,30 @@ const CREATIVE_RE = new RegExp(
     "\\bwhat\\s+can\\s+i\\s+(?:cook|make\\s+for\\s+(?:dinner|lunch|breakfast))\\b",
     "\\bwrite\\s+(?:me\\s+)?(?:a|an)\\s+(?:poem|story|song|letter)\\b",
     "\\btell\\s+(?:me\\s+)?(?:a|an)\\s+(?:story|tale)\\b",
+    // 2026-12-30 (relevo, prueba rápida; puerto del móvil, PR #898): the ordinary message
+    // WITH content is a creation too: "Write a short, kind message to my neighbor: I
+    // can't water her plants tomorrow" retrieved guides. The content signal is a
+    // describing adjective or the dictated text (after a colon, or with "saying"/"that
+    // says"; dictation counts only for "message", so "write a note: buy milk" stays
+    // out). The bare message to a person, with neither, stays out on purpose
+    // (2026-12-24 decision): "write a message to Ana" does not match.
+    "\\b(?:write|compose|draft)\\s+(?:me\\s+)?(?:a|an)\\s+(?:short|kind|brief|friendly|formal|polite|nice|sweet|simple|long|quick)\\b\\s*(?:[^\\s]+\\s+){0,2}?(?:message|text|email|note)\\b",
+    "\\b(?:write|compose|draft)\\s+(?:me\\s+)?(?:a|an)\\s+(?:[^\\s]+\\s+){0,2}?message\\b[^:]{0,60}?:\\s*\\S",
+    "\\b(?:write|compose|draft)\\s+(?:me\\s+)?(?:a|an)\\s+(?:[^\\s]+\\s+){0,2}?message\\s+(?:saying|that\\s+says)\\b",
     // pt
     "\\b(?:me\\s+d[aáê]|sugira|sugere)\\s+(?:\\d+\\s+|algumas\\s+|umas\\s+|duas\\s+|tr[eê]s\\s+)?ideias?\\b",
     "\\bo\\s+que\\s+(?:eu\\s+)?posso\\s+(?:cozinhar|preparar|fazer\\s+para\\s+(?:o\\s+)?(?:jantar|almo[cç]o))\\b",
     "\\b(?:escreva|escreve)\\s+(?:um|uma)\\s+(?:poema|hist[oó]ria|can[cç][aã]o|carta)\\b",
+    // 2026-12-30 (relevo, prueba rápida; puerto del móvil, PR #898): a mensagem corrente
+    // COM conteúdo também é uma criação: «Escreva uma mensagem curta e gentil para minha
+    // vizinha: amanhã não posso regar as plantas dela» buscava nos pacotes. O sinal de
+    // conteúdo é um adjetivo que descreve a mensagem, ou o texto ditado (depois dos dois
+    // pontos, ou com «dizendo»; o ditado só vale para «mensagem»). A mensagem pelada a
+    // uma pessoa, sem adjetivo nem conteúdo, fica fora de propósito (decisão 2026-12-24):
+    // «escreva uma mensagem para a Ana» não entra.
+    "\\b(?:escreva|escreve|crie|cria|redija)(?:-me)?\\s+(?:um|uma)\\s+(?:mensagem|texto|e-mail|nota)\\s+(?:[^\\s]+\\s+){0,2}?(?:curta|curto|breve|gentil|am[aá]vel|formal|simples|carinhosa|carinhoso|longa|longo)\\b",
+    "\\b(?:escreva|escreve|crie|cria|redija)(?:-me)?\\s+(?:um|uma)\\s+mensagem\\b[^:]{0,60}?:\\s*\\S",
+    "\\b(?:escreva|escreve|crie|cria|redija)(?:-me)?\\s+(?:um|uma)\\s+mensagem\\s+(?:dizendo|explicando)\\b",
     // N-07 (pt): el infinitivo tras la cortesía («Podes escrever um
     // poema…?» → false; la forma «Você me escreve…» ya entraba por
     // subcadena de escreve). Mismo guarda: objeto creado de la lista.
