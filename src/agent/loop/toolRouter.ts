@@ -2412,13 +2412,29 @@ const MSG: Record<Key, Record<RouterLang, string>> = {
   },
 };
 
+/**
+ * El día con su preposición y su artículo: «el viernes, 17 de octubre» /
+ * "on Friday, October 17" / «na sexta-feira, 16 de outubro» /
+ * «no domingo, 18 de outubro». En portugués el «em» a secas suena a
+ * traducción: lo dicho es «na» con los días «-feira» (femeninos) y «no»
+ * con «sábado» y «domingo» (masculinos). La misma función que el móvil
+ * trae en su toolRouter (onDay); aquí faltaba y reminderWhen componía
+ * el portugués con «em», contra lo que su propio comentario prometía.
+ */
+export function onDay(d: Date, lang: RouterLang): string {
+  const day = formatDay(d, lang);
+  if (lang === "en") return `on ${day}`;
+  if (lang === "es") return `el ${day}`;
+  // Los días «-feira» son femeninos; «sábado» y «domingo», masculinos.
+  return `${d.getDay() === 0 || d.getDay() === 6 ? "no" : "na"} ${day}`;
+}
+
 /** " el viernes, 17 de octubre a las 10:00" / " on Friday, October 17 at 10:00 AM" / " na sexta-feira…" */
 export function reminderWhen(iso: string, lang: RouterLang): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  if (lang === "en") return ` on ${formatDay(d, lang)} at ${formatTime(d, lang)}`;
-  if (lang === "pt") return ` em ${formatDay(d, lang)} às ${formatTime(d, lang)}`;
-  return ` el ${formatDay(d, lang)} a las ${formatTime(d, lang)}`;
+  const at = lang === "en" ? "at" : lang === "pt" ? "às" : "a las";
+  return ` ${onDay(d, lang)} ${at} ${formatTime(d, lang)}`;
 }
 
 /** 0.1.32: « cada lunes a las 9:00» / « every day at 9:00» / « toda segunda-feira às 9:00». */
