@@ -12,6 +12,7 @@ import {
   formatDay,
   formatTime,
   noteTitleFrom,
+  onDay,
   reminderWhen,
   routerMessage,
   runToolAction,
@@ -643,8 +644,23 @@ describe("0.1.14 — reminderWhen localized", () => {
     const iso = new Date(2026, 9, 16, 10, 0).toISOString();
     expect(reminderWhen(iso, "es")).toBe(" el viernes, 16 de octubre a las 10:00");
     expect(reminderWhen(iso, "en")).toBe(" on Friday, October 16 at 10:00 AM");
-    expect(reminderWhen(iso, "pt")).toBe(" em sexta-feira, 16 de outubro às 10:00");
+    expect(reminderWhen(iso, "pt")).toBe(" na sexta-feira, 16 de outubro às 10:00");
     expect(reminderWhen("nope", "es")).toBe("");
+  });
+
+  it("pt: el artículo depende del género del día (no/na)", () => {
+    // sábado y domingo son masculinos; los días «-feira», femeninos.
+    expect(reminderWhen(new Date(2026, 9, 17, 10, 0).toISOString(), "pt")).toBe(" no sábado, 17 de outubro às 10:00");
+    expect(reminderWhen(new Date(2026, 9, 18, 10, 0).toISOString(), "pt")).toBe(" no domingo, 18 de outubro às 10:00");
+    expect(reminderWhen(new Date(2026, 9, 19, 10, 0).toISOString(), "pt")).toBe(" na segunda-feira, 19 de outubro às 10:00");
+  });
+
+  it("onDay compone la preposición en los tres idiomas", () => {
+    const fri = new Date(2026, 9, 16, 10, 0);
+    expect(onDay(fri, "es")).toBe("el viernes, 16 de octubre");
+    expect(onDay(fri, "en")).toBe("on Friday, October 16");
+    expect(onDay(fri, "pt")).toBe("na sexta-feira, 16 de outubro");
+    expect(onDay(new Date(2026, 9, 18, 10, 0), "pt")).toBe("no domingo, 18 de outubro");
   });
 });
 
