@@ -69,6 +69,29 @@ describe("buildLexicalQuery · de la pregunta a la consulta FTS5", () => {
     expect(lexicalPrefixOf("covid19")).toBeUndefined();
   });
 
+  it("la frase entera de encuadre no se busca (puerto del móvil, PR #898)", () => {
+    // Con y sin la frase se busca lo mismo, en los tres idiomas: la
+    // frase dice cómo se quiere la respuesta, no de qué trata.
+    expect(formas("explícame con palabras sencillas por qué se oxida el hierro")).toEqual(
+      formas("explícame por qué se oxida el hierro"),
+    );
+    expect(formas("explícame con palabras sencillas por qué se oxida el hierro")).not.toContain("palabras");
+    expect(formas("explícame con palabras sencillas por qué se oxida el hierro")).not.toContain("sencillas");
+    expect(formas("explain in plain words why iron rusts")).toEqual(formas("explain why iron rusts"));
+    expect(formas("explain in simple words why iron rusts")).toEqual(formas("explain why iron rusts"));
+    expect(formas("explica com palavras simples por que o ferro enferruja")).toEqual(
+      formas("explica por que o ferro enferruja"),
+    );
+    expect(formas("em poucas palavras, por que o ferro enferruja")).toEqual(formas("por que o ferro enferruja"));
+    expect(formas("en pocas palabras, por qué se oxida el hierro")).toEqual(
+      formas("por qué se oxida el hierro"),
+    );
+  });
+
+  it("sin la preposición de encuadre, «palabras» sigue siendo tema", () => {
+    expect(formas("qué palabras sencillas riman con corazón")).toContain("palabras");
+  });
+
   it("sin nada con significado devuelve null y la búsqueda léxica se salta", () => {
     expect(buildLexicalQuery("please explain this to me")).toBeNull();
     expect(buildLexicalQuery("¿qué es esto?")).toBeNull();

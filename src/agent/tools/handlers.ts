@@ -213,10 +213,20 @@ const deviceTime: ToolHandler = async () => {
   const time = formatTime(now, lang);
   const day = formatDay(now, lang);
   const year = now.getFullYear();
+  // La una es singular: «es la 1:06», «é 1:06». En el formato de 24 h
+  // que es/pt usan aquí solo la hora 1 lo es (las 13:06 siguen en
+  // plural). El móvil lo corrige sobre el texto compuesto con su
+  // singularOne; en PC la sede asentada por la vigía es esta frase, y
+  // se compone ya en singular.
+  const one = now.getHours() === 1;
   return L(
-    `Ahora son las ${time} del ${day} de ${year} (hora del dispositivo).`,
+    one
+      ? `Ahora es la ${time} del ${day} de ${year} (hora del dispositivo).`
+      : `Ahora son las ${time} del ${day} de ${year} (hora del dispositivo).`,
     `It is now ${time} on ${day}, ${year} (device time).`,
-    `Agora são ${time} de ${day} de ${year} (hora do dispositivo).`,
+    one
+      ? `Agora é ${time} de ${day} de ${year} (hora do dispositivo).`
+      : `Agora são ${time} de ${day} de ${year} (hora do dispositivo).`,
   );
 };
 
