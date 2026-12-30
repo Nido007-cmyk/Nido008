@@ -8,9 +8,9 @@
  * unrelated section never appears as source 1). Never throws.
  */
 import { retrieve, activeRetrievalProfile } from "./retrieve.js";
-import { guideOfChunk, readPackSource, resolvePackGuideByKey } from "./packs.js";
+import { fieldGuideEnds, guideOfChunk, readPackSource, resolvePackGuideByKey } from "./packs.js";
 import { petIsThePatient } from "../routing/petPatient.js";
-import { sourcesForPet } from "./petSources.js";
+import { PET_GUIDE_KEY, sourcesForPet } from "./petSources.js";
 import { foldText } from "./packFacts.js";
 import { crisisGuideFor, guideForStatement, namesChild, withoutGuide } from "./saidGuide.js";
 import { guideTitleOf, parsePackChunkId } from "./packSource.js";
@@ -64,7 +64,7 @@ export async function answerFromGuide(
     // NIDO Campo sí va (petSources.ts).
     if (!short && petIsThePatient(foldText(query))) {
       retrieved = await retrieve(retrievalQuery ?? query, ANSWER_CONTEXT_CHUNKS);
-      return { answer: null, retrieved: await sourcesForPet(retrieved, (q) => retrieve(q, GUIDE_PICK_CHUNKS), lang, ANSWER_CONTEXT_CHUNKS) };
+      return { answer: null, retrieved: await sourcesForPet(retrieved, () => fieldGuideEnds(PET_GUIDE_KEY, lang), ANSWER_CONTEXT_CHUNKS) };
     }
     retrieved = await retrieve(short ? stripShortRequest(query) : (retrievalQuery ?? query), ANSWER_CONTEXT_CHUNKS);
     // 0.1.86: packs the signed door imported and verified also travel the
