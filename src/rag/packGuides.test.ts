@@ -439,3 +439,19 @@ describe("ronda 14 · H-3 · el resolvedor por clave y el conjunto literal", () 
     expect(JSON.stringify(resolved?.doc)).toContain(RCP_BODIES.es);
   });
 });
+
+it("de la guía de perros y gatos: su comienzo y lo que NUNCA hay que hacer, en el idioma de la persona", async () => {
+  expect(await packs.fieldGuideEnds("campo-mascotas", "es")).toEqual([]); // sin NIDO Campo instalado
+  const campo = catalog.CORPUS_CATALOG.find((c) => c.id === "nido-campo-e5")!;
+  await packs.closeAllPacks();
+  vitalEntry = campo;
+  Object.assign(W(), {
+    installed: { filename: campo.filename, size: campo.sizeBytes },
+    guides: ["en", "es", "pt"].map((lang, i) => ({ ...GUIDE_1, id: i + 1, key: "campo-mascotas", lang, title: `guía ${lang}` })),
+    chunks: [10, 20, 30].flatMap((from, i) => ["principio", "medio", "nunca"].map((body, j) => ({ id: from + j, title: `guía ${i + 1}`, body, source: "", guide: i + 1 }))),
+  });
+  const got = await packs.fieldGuideEnds("campo-mascotas", "es");
+  expect(got.map((c) => [c.chunkId, c.body])).toEqual([["pack:nido-campo-e5:20", "principio"], ["pack:nido-campo-e5:22", "nunca"]]);
+  expect((await packs.fieldGuideEnds("campo-mascotas", "fr")).map((c) => c.chunkId)).toEqual(["pack:nido-campo-e5:10", "pack:nido-campo-e5:12"]);
+  expect(await packs.fieldGuideEnds("otra", "es")).toEqual([]);
+});

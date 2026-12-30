@@ -19,7 +19,8 @@ const retrieveMock = vi.fn();
 const byKey = vi.fn();
 const guideOf = vi.fn();
 vi.mock("./retrieve", () => ({ retrieve: (...a: unknown[]) => retrieveMock(...a), activeRetrievalProfile: () => BGE_SMALL_EN_PROFILE }));
-vi.mock("./packs", () => ({ readPackSource: async () => null, resolvePackGuideByKey: (...a: unknown[]) => byKey(...a), guideOfChunk: (...a: unknown[]) => guideOf(...a) }));
+const petGuide = vi.fn(async (..._a: unknown[]): Promise<unknown[]> => []);
+vi.mock("./packs", () => ({ fieldGuideEnds: (...a: unknown[]) => petGuide(...a), readPackSource: async () => null, resolvePackGuideByKey: (...a: unknown[]) => byKey(...a), guideOfChunk: (...a: unknown[]) => guideOf(...a) }));
 vi.mock("../services/packImporter", () => ({ verifiedImportedPacks: async () => new Map() }));
 
 import { answerFromGuide } from "./guideAnswerRun.js";
@@ -142,4 +143,12 @@ describe("si nadie nombra a un niño, la guía es la de adultos", () => {
       expect(byKey.mock.calls.map((c) => c[0]), said).not.toContain("esencial-quemaduras");
     }
   });
+});
+
+it("a un perro enfermo no le llega al modelo un artículo de personas, y sí la guía de perros y gatos", async () => {
+  const pets = chunk("pack:nido-campo:1", "First aid for dogs and cats", 0.7);
+  petGuide.mockResolvedValue([pets]);
+  retrieveMock.mockResolvedValue([chunk("essentials:en:1", "Whooping cough", 0.74), NOTE]);
+  expect(await answerFromGuide("my dog is 3 years old and has a cough", "en")).toEqual({ answer: null, retrieved: [pets] });
+  expect(petGuide).toHaveBeenCalledWith("campo-mascotas", "en");
 });
