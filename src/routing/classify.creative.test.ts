@@ -64,6 +64,50 @@ describe("la familia de «cuéntame»: creativa solo con objeto creado", () => {
   });
 });
 
+// 2026-12-30 (relevo, prueba rápida; puerto del móvil, PR #898): el
+// mensaje corriente CON contenido es una creación y no se busca en
+// las guías ni en los paquetes. La señal de contenido es un adjetivo
+// que describe el mensaje o el texto dictado (tras los dos puntos o
+// con «diciendo»/«saying»/«dizendo»); el mensaje pelado a una
+// persona, sin adjetivo ni contenido, sigue siendo un recado y NO
+// entra (decisión 2026-12-24): los casos de Ana quedan clavados
+// aquí, y el destinatario con posesivo, solo, tampoco basta. La
+// nota con la lista de la compra tras los dos puntos también sigue
+// fuera: el dictado solo vale para «mensaje».
+describe("mensajes corrientes con contenido: creativos", () => {
+  it.each([
+    // Las tres de la prueba rápida (quickSet, una por idioma).
+    "Escribe un mensaje corto y amable para mi vecina: mañana no puedo regar sus plantas.",
+    "Write a short, kind message to my neighbor: I can't water her plants tomorrow.",
+    "Escreva uma mensagem curta e gentil para minha vizinha: amanhã não posso regar as plantas dela.",
+    // Solo el adjetivo ya es contenido.
+    "escribe un mensaje breve para mi jefe",
+    "write a kind message for my sister",
+    "escreva uma mensagem gentil para o meu irmão",
+    // Solo el texto dictado ya es contenido.
+    "escribe un mensaje diciendo que llegaré tarde",
+    "write a message saying I will be late",
+    "escreva uma mensagem para a minha vizinha: amanhã não posso regar as plantas dela",
+  ])("%s", (q) => {
+    expect(isCreativeRequest(q)).toBe(true);
+    expect(isRetrievalIrrelevant(classifyTask(q))).toBe(true);
+  });
+
+  it.each([
+    // Sin adjetivo ni contenido dictado: un recado, sigue buscando.
+    "escribe un mensaje a Ana",
+    "write a message to Ana",
+    "escreva uma mensagem para a Ana",
+    "escribe un mensaje para mi vecina",
+    "write a message to my neighbor",
+    "escreva uma mensagem para minha vizinha",
+    "write a note: buy milk",
+    "escribe una nota: comprar leche",
+  ])("«%s» no es creativa", (q) => {
+    expect(isCreativeRequest(q)).toBe(false);
+  });
+});
+
 // Núcleo 3 · N-07: la petición creativa en forma cortés de pregunta.
 // La familia «cuentas» ya entraba (2026-10-30) y el inglés cortés
 // también (por subcadena); el hueco medido era es «me + verbo
