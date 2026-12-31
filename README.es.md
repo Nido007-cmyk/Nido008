@@ -144,7 +144,7 @@ en el primer issue de este repo.
 
 ## Instalación
 
-1. Descarga el instalador de Windows, `nido-pc.Windows.0.1.13.x64.exe`,
+1. Descarga el instalador de Windows, `nido-pc.Windows.0.1.14.x64.exe`,
    desde la [release
    v0.1.14-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.14-alpha),
    junto con su fichero `.sha256`.
@@ -152,7 +152,7 @@ en el primer issue de este repo.
    Símbolo del sistema, en la carpeta donde la guardaste:
 
    ```bat
-   certutil -hashfile nido-pc.Windows.0.1.13.x64.exe SHA256
+   certutil -hashfile nido-pc.Windows.0.1.14.x64.exe SHA256
    ```
 
    El valor tiene que coincidir exactamente con el fichero
@@ -207,7 +207,7 @@ abajo.
 
 NIDO PC está en desarrollo activo, versión 0.1.14. La última
 alfa pública, v0.1.14-alpha, está publicada en Releases con su
-instalador de Windows; sigue a la v0.1.12-alpha, la v0.1.11-alpha, la v0.1.10-alpha, la v0.1.9-alpha, la v0.1.8-alpha, la v0.1.7-alpha, la v0.1.6-alpha, la v0.1.5-alpha, la v0.1.4-alpha, la v0.1.3-alpha, la v0.1.2-alpha, la v0.1.1-alpha y la v0.1.0-alpha. El código de este repositorio es la propia
+instalador de Windows; sigue a la v0.1.13-alpha, la v0.1.12-alpha, la v0.1.11-alpha, la v0.1.10-alpha, la v0.1.9-alpha, la v0.1.8-alpha, la v0.1.7-alpha, la v0.1.6-alpha, la v0.1.5-alpha, la v0.1.4-alpha, la v0.1.3-alpha, la v0.1.2-alpha, la v0.1.1-alpha y la v0.1.0-alpha. El código de este repositorio es la propia
 rama de desarrollo: avanza por delante de la última alfa
 pública entre publicaciones. Hoy funciona: el chat, el catálogo de modelos con sus descargas
 verificadas, la memoria cifrada, el calendario, los

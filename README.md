@@ -128,7 +128,7 @@ in this repo's first issue.
 
 ## Install
 
-1. Download the Windows installer, `nido-pc.Windows.0.1.13.x64.exe`,
+1. Download the Windows installer, `nido-pc.Windows.0.1.14.x64.exe`,
    from the
    [v0.1.14-alpha release](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.14-alpha),
    together with its `.sha256` file.
@@ -136,7 +136,7 @@ in this repo's first issue.
    window, in the folder where you saved it:
 
    ```bat
-   certutil -hashfile nido-pc.Windows.0.1.13.x64.exe SHA256
+   certutil -hashfile nido-pc.Windows.0.1.14.x64.exe SHA256
    ```
 
    The value must match the `.sha256` file exactly. The
@@ -186,7 +186,7 @@ You can also build NIDO PC from source; see
 
 NIDO PC is in active development, version 0.1.14. The latest
 public alpha, v0.1.14-alpha, is published in Releases with its
-Windows installer; it follows v0.1.12-alpha, v0.1.11-alpha, v0.1.10-alpha, v0.1.9-alpha, v0.1.8-alpha, v0.1.7-alpha, v0.1.6-alpha, v0.1.5-alpha, v0.1.4-alpha, v0.1.3-alpha, v0.1.2-alpha, v0.1.1-alpha and v0.1.0-alpha. The code in this repository is the development
+Windows installer; it follows v0.1.13-alpha, v0.1.12-alpha, v0.1.11-alpha, v0.1.10-alpha, v0.1.9-alpha, v0.1.8-alpha, v0.1.7-alpha, v0.1.6-alpha, v0.1.5-alpha, v0.1.4-alpha, v0.1.3-alpha, v0.1.2-alpha, v0.1.1-alpha and v0.1.0-alpha. The code in this repository is the development
 branch itself: it moves ahead of the latest public alpha
 between releases. Working today: the chat, the model catalog with its verified
 downloads, the encrypted memory, the calendar, contacts and
