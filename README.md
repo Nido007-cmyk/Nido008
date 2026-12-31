@@ -12,7 +12,7 @@ what you already have works 100% offline.</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
-  <a href="https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.13-alpha"><img alt="Version: v0.1.13-alpha" src="https://img.shields.io/badge/version-v0.1.13--alpha-blue"></a>
+  <a href="https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.14-alpha"><img alt="Version: v0.1.14-alpha" src="https://img.shields.io/badge/version-v0.1.14--alpha-blue"></a>
   <a href="https://github.com/Nido007-cmyk/Nido008/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Nido007-cmyk/Nido008/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-3A563F">
 </p>
@@ -34,7 +34,7 @@ contexts, and the full tool catalog always present.
 **The model is for conversation. The help is not.**
 
 > **Fourteenth alpha.** The latest public alpha of NIDO PC,
-> [v0.1.13-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.13-alpha),
+> [v0.1.14-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.14-alpha),
 > is published in Releases with its Windows installer and its
 > verification hash. It is early alpha software: it can fail,
 > and it will change. If something breaks, please report it:
@@ -130,7 +130,7 @@ in this repo's first issue.
 
 1. Download the Windows installer, `nido-pc.Windows.0.1.13.x64.exe`,
    from the
-   [v0.1.13-alpha release](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.13-alpha),
+   [v0.1.14-alpha release](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.14-alpha),
    together with its `.sha256` file.
 2. Verify the download before opening it. In a Command Prompt
    window, in the folder where you saved it:
@@ -184,8 +184,8 @@ You can also build NIDO PC from source; see
 
 ## Status
 
-NIDO PC is in active development, version 0.1.13. The latest
-public alpha, v0.1.13-alpha, is published in Releases with its
+NIDO PC is in active development, version 0.1.14. The latest
+public alpha, v0.1.14-alpha, is published in Releases with its
 Windows installer; it follows v0.1.12-alpha, v0.1.11-alpha, v0.1.10-alpha, v0.1.9-alpha, v0.1.8-alpha, v0.1.7-alpha, v0.1.6-alpha, v0.1.5-alpha, v0.1.4-alpha, v0.1.3-alpha, v0.1.2-alpha, v0.1.1-alpha and v0.1.0-alpha. The code in this repository is the development
 branch itself: it moves ahead of the latest public alpha
 between releases. Working today: the chat, the model catalog with its verified

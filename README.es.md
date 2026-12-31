@@ -12,7 +12,7 @@ hace con lo que ya tienes funciona 100 % sin conexión.</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="Licencia: MIT" src="https://img.shields.io/badge/licencia-MIT-green"></a>
-  <a href="https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.13-alpha"><img alt="Versión: v0.1.13-alpha" src="https://img.shields.io/badge/versión-v0.1.13--alpha-blue"></a>
+  <a href="https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.14-alpha"><img alt="Versión: v0.1.14-alpha" src="https://img.shields.io/badge/versión-v0.1.14--alpha-blue"></a>
   <a href="https://github.com/Nido007-cmyk/Nido008/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Nido007-cmyk/Nido008/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Plataforma: Windows" src="https://img.shields.io/badge/plataforma-Windows-3A563F">
 </p>
@@ -36,7 +36,7 @@ siempre presente.
 **El modelo es para conversar. La ayuda no.**
 
 > **Decimocuarta alfa.** La última alfa pública de NIDO PC,
-> [v0.1.13-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.13-alpha),
+> [v0.1.14-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.14-alpha),
 > está publicada en Releases con su instalador de Windows y su
 > huella de verificación. Es software en alfa temprana: puede
 > fallar, y va a cambiar. Si algo se rompe, repórtalo, por
@@ -146,7 +146,7 @@ en el primer issue de este repo.
 
 1. Descarga el instalador de Windows, `nido-pc.Windows.0.1.13.x64.exe`,
    desde la [release
-   v0.1.13-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.13-alpha),
+   v0.1.14-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.14-alpha),
    junto con su fichero `.sha256`.
 2. Comprueba la descarga antes de abrirla. En una ventana de
    Símbolo del sistema, en la carpeta donde la guardaste:
@@ -205,8 +205,8 @@ abajo.
 
 ## Estado
 
-NIDO PC está en desarrollo activo, versión 0.1.13. La última
-alfa pública, v0.1.13-alpha, está publicada en Releases con su
+NIDO PC está en desarrollo activo, versión 0.1.14. La última
+alfa pública, v0.1.14-alpha, está publicada en Releases con su
 instalador de Windows; sigue a la v0.1.12-alpha, la v0.1.11-alpha, la v0.1.10-alpha, la v0.1.9-alpha, la v0.1.8-alpha, la v0.1.7-alpha, la v0.1.6-alpha, la v0.1.5-alpha, la v0.1.4-alpha, la v0.1.3-alpha, la v0.1.2-alpha, la v0.1.1-alpha y la v0.1.0-alpha. El código de este repositorio es la propia
 rama de desarrollo: avanza por delante de la última alfa
 pública entre publicaciones. Hoy funciona: el chat, el catálogo de modelos con sus descargas
