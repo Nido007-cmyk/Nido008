@@ -144,7 +144,7 @@ en el primer issue de este repo.
 
 ## Instalación
 
-1. Descarga el instalador de Windows, `nido-pc.Windows.0.1.13.x64.exe`,
+1. Descarga el instalador de Windows, `nido-pc.Windows.0.1.14.x64.exe`,
    desde la [release
    v0.1.14-alpha](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.14-alpha),
    junto con su fichero `.sha256`.
@@ -152,12 +152,12 @@ en el primer issue de este repo.
    Símbolo del sistema, en la carpeta donde la guardaste:
 
    ```bat
-   certutil -hashfile nido-pc.Windows.0.1.13.x64.exe SHA256
+   certutil -hashfile nido-pc.Windows.0.1.14.x64.exe SHA256
    ```
 
    El valor tiene que coincidir exactamente con el fichero
    `.sha256`. La huella SHA-256 del instalador es
-   `428e3d20cef376ba6fe39d7475d122e5c737a3c9d9fc6dc69c14f70c36bf4169`. Si el valor no coincide, borra la
+   `01cef711365e17dd7761e0641c5329159a880046a0e931ab34665dbe3b9c372d`. Si el valor no coincide, borra la
    descarga y bájala otra vez desde la página de la release.
 3. Abre el instalador. Windows enseñará un aviso de
    SmartScreen porque el instalador no lleva certificado
@@ -207,7 +207,7 @@ abajo.
 
 NIDO PC está en desarrollo activo, versión 0.1.14. La última
 alfa pública, v0.1.14-alpha, está publicada en Releases con su
-instalador de Windows; sigue a la v0.1.12-alpha, la v0.1.11-alpha, la v0.1.10-alpha, la v0.1.9-alpha, la v0.1.8-alpha, la v0.1.7-alpha, la v0.1.6-alpha, la v0.1.5-alpha, la v0.1.4-alpha, la v0.1.3-alpha, la v0.1.2-alpha, la v0.1.1-alpha y la v0.1.0-alpha. El código de este repositorio es la propia
+instalador de Windows; sigue a la v0.1.13-alpha, la v0.1.12-alpha, la v0.1.11-alpha, la v0.1.10-alpha, la v0.1.9-alpha, la v0.1.8-alpha, la v0.1.7-alpha, la v0.1.6-alpha, la v0.1.5-alpha, la v0.1.4-alpha, la v0.1.3-alpha, la v0.1.2-alpha, la v0.1.1-alpha y la v0.1.0-alpha. El código de este repositorio es la propia
 rama de desarrollo: avanza por delante de la última alfa
 pública entre publicaciones. Hoy funciona: el chat, el catálogo de modelos con sus descargas
 verificadas, la memoria cifrada, el calendario, los
@@ -219,7 +219,7 @@ profunda con sus informes guardados, la guía integrada, la API local opcional
 para otras apps de esta computadora y las herramientas MCP con
 un sí para cada llamada.
 
-En el último hito verificado (la corrida de CI sobre main, corrida 51494839249 sobre 3a862297, el commit del que se construyó la v0.1.13-alpha), la batería de pruebas pasó sin ningún fallo, en Windows y en Linux: 806 ficheros en verde y 18 saltados; 16040 pruebas en verde en Linux y 16035 en Windows, 10 fallos esperados y 154 (Linux) a 159 (Windows) saltadas (las suites que necesitan los archivos de modelos de la casa declaran su salto por su nombre).
+En el último hito verificado (la corrida de CI sobre main, corrida 52929850869 sobre 8942f054, el commit del que se construyó la v0.1.14-alpha), la batería de pruebas pasó sin ningún fallo, en Windows y en Linux: 819 ficheros en verde y 18 saltados; 16842 pruebas en verde en Linux y 16837 en Windows, 10 fallos esperados y 154 (Linux) a 159 (Windows) saltadas (las suites que necesitan los archivos de modelos de la casa declaran su salto por su nombre).
 
 La CI pública corre la batería entera, en Windows y en Linux,
 sobre lo que este repositorio publica: las suites que necesitan los archivos

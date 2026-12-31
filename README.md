@@ -128,7 +128,7 @@ in this repo's first issue.
 
 ## Install
 
-1. Download the Windows installer, `nido-pc.Windows.0.1.13.x64.exe`,
+1. Download the Windows installer, `nido-pc.Windows.0.1.14.x64.exe`,
    from the
    [v0.1.14-alpha release](https://github.com/Nido007-cmyk/Nido008/releases/tag/v0.1.14-alpha),
    together with its `.sha256` file.
@@ -136,11 +136,11 @@ in this repo's first issue.
    window, in the folder where you saved it:
 
    ```bat
-   certutil -hashfile nido-pc.Windows.0.1.13.x64.exe SHA256
+   certutil -hashfile nido-pc.Windows.0.1.14.x64.exe SHA256
    ```
 
    The value must match the `.sha256` file exactly. The
-   SHA-256 of the installer is `428e3d20cef376ba6fe39d7475d122e5c737a3c9d9fc6dc69c14f70c36bf4169`. If the
+   SHA-256 of the installer is `01cef711365e17dd7761e0641c5329159a880046a0e931ab34665dbe3b9c372d`. If the
    value does not match, delete the download and get it again
    from the release page.
 3. Run the installer. Windows will show a SmartScreen notice
@@ -186,7 +186,7 @@ You can also build NIDO PC from source; see
 
 NIDO PC is in active development, version 0.1.14. The latest
 public alpha, v0.1.14-alpha, is published in Releases with its
-Windows installer; it follows v0.1.12-alpha, v0.1.11-alpha, v0.1.10-alpha, v0.1.9-alpha, v0.1.8-alpha, v0.1.7-alpha, v0.1.6-alpha, v0.1.5-alpha, v0.1.4-alpha, v0.1.3-alpha, v0.1.2-alpha, v0.1.1-alpha and v0.1.0-alpha. The code in this repository is the development
+Windows installer; it follows v0.1.13-alpha, v0.1.12-alpha, v0.1.11-alpha, v0.1.10-alpha, v0.1.9-alpha, v0.1.8-alpha, v0.1.7-alpha, v0.1.6-alpha, v0.1.5-alpha, v0.1.4-alpha, v0.1.3-alpha, v0.1.2-alpha, v0.1.1-alpha and v0.1.0-alpha. The code in this repository is the development
 branch itself: it moves ahead of the latest public alpha
 between releases. Working today: the chat, the model catalog with its verified
 downloads, the encrypted memory, the calendar, contacts and
@@ -196,7 +196,7 @@ reminders, calendar and contact import and export in .ics and
 reports, the built-in guide, the optional local API for other
 apps on this computer and MCP tools with a yes for every call.
 
-At the last verified milestone (the CI run on main, run 51494839249 on 3a862297, the commit v0.1.13-alpha was built from), the test battery passed with no failures, on Windows and on Linux: 806 test files passing and 18 skipped; 16040 tests passing on Linux and 16035 on Windows, 10 expected failures and 154 (Linux) to 159 (Windows) skipped (the suites that need the house's own model files declare their skip by name).
+At the last verified milestone (the CI run on main, run 52929850869 on 8942f054, the commit v0.1.14-alpha was built from), the test battery passed with no failures, on Windows and on Linux: 819 test files passing and 18 skipped; 16842 tests passing on Linux and 16837 on Windows, 10 expected failures and 154 (Linux) to 159 (Windows) skipped (the suites that need the house's own model files declare their skip by name).
 
 The public CI runs the full battery, on Windows and on Linux,
 on what this repository ships: the suites that need the house's own model files
