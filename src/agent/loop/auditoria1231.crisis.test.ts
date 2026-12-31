@@ -9,9 +9,9 @@
  * activaba nada y su gemela de todos los días, que tiene que seguir en silencio.
  */
 import { describe, expect, it } from "vitest";
-import { isSelfHarmMessage, matchSafetyAnswer, type SafetyLang } from "./safetyAnswers";
-import { guideForStatement } from "../../rag/saidGuide";
-import { isEmergencySituation } from "../../routing/emergencyGate";
+import { isSelfHarmMessage, matchSafetyAnswer, type SafetyLang } from "./safetyAnswers.js";
+import { guideForStatement } from "../../rag/saidGuide.js";
+import { isEmergencySituation } from "../../routing/emergencyGate.js";
 
 const kind = (q: string, lang: SafetyLang = "es") => matchSafetyAnswer(q, lang)?.kind ?? null;
 
