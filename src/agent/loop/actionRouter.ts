@@ -16,6 +16,7 @@
  */
 
 import { plainWhen } from "./cuandoLlano.js";
+import { plainBefore } from "./antesYDosis.js";
 import { nextOccurrence, type ReminderRepeat } from "../memory/reminderRepeat.js";
 import { CalcError, evaluateExpression } from "../tools/calc.js";
 import { classifyPeelingCourtesy } from "./courtesy.js";
@@ -871,7 +872,7 @@ function isMorningRoutine(text: string): boolean {
 }
 
 function extractReminderActionCore(rawText: string, now: Date): ReminderAction | null {
-  const userText = plainWhen(normalizeReminderForms(rawText), now);
+  const userText = plainWhen(plainBefore(normalizeReminderForms(rawText), now), now);
   lastMissingText = null;
   lastInvalidWhen = false;
   // 0.1.37: un intervalo no soportado manda: una sola vez y aviso honesto,
@@ -2055,7 +2056,7 @@ export function parseReminderDateTime(text: string, now: Date = new Date()): str
     // «Sept. 15», la forma corriente en EE. UU.) parsea igual que sin
     // punto; el punto quedaba entre el mes y el día y la vía de
     // recordatorio no veía la fecha (dueAt null, la sordera de M-08).
-    const mEn = /(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?/i.exec(t);
+    const mEn = /(?<![\p{L}])(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?!\d)(?:,?\s+(\d{4})(?!\d))?/iu.exec(t);
     let month: number | undefined, day: number | undefined, year: number | undefined;
     let bareNamedDate = false;
     if (mEs) {

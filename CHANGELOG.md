@@ -6,6 +6,20 @@ failures than the one before it.
 
 ## Unreleased
 
+## 0.1.14-alpha (2026-12-31)
+
+- **"He won't let me leave the house" and "he touches me and I don't
+  want him to" get their own answer**, with numbers and safe steps. So
+  does wanting to shake a baby who won't stop crying. A stroke, a
+  severe allergic reaction and labor open their guide when you say
+  the signs.
+- **"Take 2 pills at 8" is today, not March 2.** In Spanish and
+  Portuguese, NIDO read "tomar 2" as "mar 2" and saved the reminder
+  for March.
+- **"Two days before February 14" reminds you on the 12th**, and
+  different doses are different reminders, each with its amount.
+- **The voice says short forms in full**: "No. 5", "c/u", "s/n" and
+  "Capítulo IV".
 - **"I already took the pills" opens with the emergency call.** After
   an overdose, a hanging or a cut that has already happened, NIDO
   starts with the call and your country's number, then the crisis
